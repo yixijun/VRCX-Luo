@@ -12,6 +12,7 @@ export const useFeedStore = defineStore('Feed', () => {
     const vrcxStore = useVrcxStore();
 
     const feedTableData = shallowRef([]);
+    let lookupVersion = 0;
     const feedTable = ref({
         search: '',
         dateFrom: '',
@@ -26,7 +27,9 @@ export const useFeedStore = defineStore('Feed', () => {
     watch(
         () => watchState.isLoggedIn,
         (isLoggedIn) => {
+            lookupVersion++;
             feedTableData.value = [];
+            feedTable.value.loading = false;
             if (isLoggedIn) {
                 initFeedTable();
             }
@@ -35,14 +38,23 @@ export const useFeedStore = defineStore('Feed', () => {
     );
 
     watch(
-        () => accountHub.viewMode,
+        [
+            () => accountHub.viewMode,
+            () => accountHub.isMergedView ? accountHub.allUserPrefixes.join(',') : ''
+        ],
         () => {
+            lookupVersion++;
             if (watchState.isLoggedIn) {
                 feedTableData.value = [];
                 initFeedTable();
             }
-        }
+        },
+        { flush: 'sync' }
     );
+
+    watch(() => accountHub.selectedFeedRevision, () => {
+        if (watchState.isLoggedIn && accountHub.viewMode !== 'primary') initFeedTable();
+    });
 
     watch(
         () => watchState.isFavoritesLoaded,
@@ -144,56 +156,56 @@ export const useFeedStore = defineStore('Feed', () => {
         return true;
     }
 
-    async function feedTableLookup() {
-        await configRepository.setString(
-            'VRCX_feedTableFilters',
-            JSON.stringify(feedTable.value.filter)
-        );
-        await configRepository.setBool(
-            'VRCX_feedTableVIPFilter',
-            feedTable.value.vip
-        );
+    async function loadFeed(persistFilters) {
+        const version = ++lookupVersion;
+        const secondary = accountHub.selectedSecondary;
+        const prefixes = secondary ? [secondary.userPrefix]
+            : accountHub.isMergedView ? accountHub.allUserPrefixes : [];
+        const search = feedTable.value.search.trim();
+        const { dateFrom, dateTo, vip, filter } = feedTable.value;
         feedTable.value.loading = true;
         try {
-            let vipList = [];
-            if (feedTable.value.vip) {
-                vipList = Array.from(friendStore.localFavoriteFriends.values());
+            if (persistFilters) {
+                await configRepository.setString('VRCX_feedTableFilters', JSON.stringify(filter));
+                await configRepository.setBool('VRCX_feedTableVIPFilter', vip);
             }
-            const search = feedTable.value.search.trim();
-            const { dateFrom, dateTo } = feedTable.value;
+            if (version !== lookupVersion) return;
 
             let rows;
-            if (
-                accountHub.isMergedView &&
-                accountHub.allUserPrefixes.length > 1
-            ) {
-                // Merged mode: aggregate across all account prefixes
+            if (prefixes.length) {
                 rows = await lookupAggregatedFeed(
-                    accountHub.allUserPrefixes,
-                    feedTable.value.filter,
-                    vrcxStore.maxTableSize
+                    prefixes,
+                    filter,
+                    search || dateFrom || dateTo ? vrcxStore.searchLimit : vrcxStore.maxTableSize,
+                    { search, dateFrom, dateTo }
                 );
-            } else {
+            } else if (accountHub.viewMode === 'primary') {
+                const vipList = vip ? Array.from(friendStore.localFavoriteFriends.values()) : [];
                 rows =
                     search || dateFrom || dateTo
                         ? await database.searchFeedDatabase(
                               search,
-                              feedTable.value.filter,
+                              filter,
                               vipList,
                               vrcxStore.searchLimit,
                               dateFrom,
                               dateTo
                           )
                         : await database.lookupFeedDatabase(
-                              feedTable.value.filter,
+                              filter,
                               vipList
                           );
+            } else {
+                rows = [];
             }
-            feedTableData.value = [];
-            feedTableData.value = [...feedTableData.value, ...rows];
+            if (version === lookupVersion) feedTableData.value = rows;
         } finally {
-            feedTable.value.loading = false;
+            if (version === lookupVersion) feedTable.value.loading = false;
         }
+    }
+
+    function feedTableLookup() {
+        return loadFeed(true);
     }
 
     /**
@@ -202,6 +214,7 @@ export const useFeedStore = defineStore('Feed', () => {
      * @param {object} feed The feed entry to add.
      */
     function addFeedEntry(feed) {
+        if (accountHub.selectedSecondary) return;
         if (
             feedTable.value.filter.length > 0 &&
             !feedTable.value.filter.includes(feed.type)
@@ -209,7 +222,7 @@ export const useFeedStore = defineStore('Feed', () => {
             return;
         }
         if (
-            feedTable.value.vip &&
+            !accountHub.isMergedView && feedTable.value.vip &&
             !friendStore.localFavoriteFriends.has(feed.userId)
         ) {
             return;
@@ -229,7 +242,14 @@ export const useFeedStore = defineStore('Feed', () => {
         ) {
             return;
         }
-        feedTableData.value = [feed, ...feedTableData.value];
+        const primary = accountHub.isMergedView ? accountHub.primarySession : undefined;
+        const row = primary ? {
+            ...feed,
+            $accountId: primary.userId,
+            $accountColor: accountHub.getAccountColor(primary.userId),
+            $accountLabel: primary.label || primary.userId
+        } : feed;
+        feedTableData.value = [row, ...feedTableData.value];
         sweepFeed();
     }
 
@@ -240,10 +260,8 @@ export const useFeedStore = defineStore('Feed', () => {
         }
     }
 
-    async function initFeedTable() {
-        feedTable.value.loading = true;
-        await feedTableLookup();
-        feedTable.value.loading = false;
+    function initFeedTable() {
+        return loadFeed(false).catch((error) => console.error('[Feed] Failed to load account data', error));
     }
 
     return {

@@ -16,7 +16,7 @@ VRCX-Luo 是一个面向 VRChat 的桌面辅助应用：渲染层使用 Vue 3，
 | CEF host | Windows CEF/.NET 宿主，负责桌面窗口、系统能力和 VR overlay 相关能力 | `Dotnet/Cef/`、`Dotnet/Overlay/` |
 | Electron host | Electron 主进程与 .NET bridge，负责 IPC、窗口、托盘和 Linux/macOS 宿主能力 | `src-electron/`、`Dotnet/VRCX-Electron*.csproj` |
 | Capability | Renderer 可以请求的宿主能力，例如剪贴板、文件选择、窗口和 .NET 方法 | `src/services/`、`src/ipc-electron/`、`src-electron/` |
-| Account session | 当前登录用户及其请求、好友缓存、数据库上下文的运行时会话 | `src/stores/accountSession.js`、`src/stores/accountHub.js` |
+| Account session | 当前登录用户及其请求、好友缓存、数据库上下文的运行时会话 | `src/services/accountSession.js`、`src/services/accountHub.js` |
 
 ## 领域词汇
 
@@ -48,7 +48,7 @@ VRCX-Luo 是一个面向 VRChat 的桌面辅助应用：渲染层使用 Vue 3，
 2. Update loop、WebSocket 重连、pending-offline 等任务保持原周期、停止清理和并发顺序。
 3. CEF 与 Electron 的 capability 通过同一安全契约校验；Renderer 来源、方法 allowlist 和参数 envelope 不可绕过。
 4. 根 `Version` 是唯一人工版本来源；package/lock 同步由门禁确认，跨宿主依赖漂移先报告再评估。
-5. 多账户运行时改动在 B-02/M-05 重新授权前暂停；不得为了类型或文档“顺手”替换 `dbVars`、会话生命周期或聚合行为。
+5. B-02/M-05 按 ADR-0004 分阶段实施。多账户视图以显式账号范围读取好友和 Feed，主账号 Store 和 `dbVars` 由主账号生命周期管理。
 6. 每个逻辑切片独立验证并提交到本地 Git；测试失败只回滚当前切片，不覆盖用户已有工作。每轮修改完成后提交本地 Git，并重启 `build/Cef` 测试版验证；除非用户明确要求，不自动推送。
 
 ## 维护导航

@@ -242,6 +242,7 @@
     "view": {
         "login": {
             "savedAccounts": "已儲存的帳號",
+            "secondaryLoginFailed": "無法登入副帳號 {name}。",
             "login": "登入",
             "register": "註冊",
             "forgotPassword": "忘記密碼？",
@@ -3799,6 +3800,8 @@
         "game_last_session": "上次活動",
         "game_last_offline": "離線時間",
         "servers": "伺服器",
+        "account_view_scope": "副帳號和合併檢視以唯讀方式顯示好友和動態。",
+        "disconnect_secondary": "中斷副帳號 {name} 的連線",
         "servers_ok": "VRChat 伺服器運作正常",
         "servers_issue": "VRChat 伺服器發生問題",
         "steamvr": "SteamVR",

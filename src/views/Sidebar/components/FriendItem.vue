@@ -1,7 +1,8 @@
 <template>
     <div
-        class="box-border flex items-center p-1.5 text-[13px] cursor-pointer hover:bg-muted/50 hover:rounded-lg"
-        @click="showUserDialog(friend.id)">
+        class="box-border flex items-center p-1.5 text-[13px]"
+        :class="{ 'cursor-pointer hover:bg-muted/50 hover:rounded-lg': !readOnly }"
+        @click="!readOnly && showUserDialog(friend.id)">
         <template v-if="friend.ref">
             <div class="relative inline-block flex-none size-9 mr-2.5" :class="friendStatusClass">
                 <Avatar class="size-full rounded-full">
@@ -52,6 +53,9 @@
                                 " />
                         </div>
                     </template>
+                    <span v-else-if="readOnly" class="extra block truncate text-xs" :title="locationProp">
+                        {{ friend.ref.worldName || locationProp }}
+                    </span>
                     <Location
                         v-else
                         class="extra block truncate text-xs!"
@@ -64,7 +68,7 @@
         <template v-else-if="!friend.ref">
             <span>{{ friend.name || friend.id }}</span>
             <Button
-                v-if="!isRefreshFriendsLoading"
+                v-if="!readOnly && !isRefreshFriendsLoading"
                 size="sm"
                 variant="ghost"
                 class="mr-1 w-6 h-6 text-xs"
@@ -95,7 +99,8 @@
     const props = defineProps({
         friend: { type: Object, required: true },
         isGroupByInstance: Boolean,
-        isFavorite: Boolean
+        isFavorite: Boolean,
+        readOnly: Boolean
     });
 
     const { hideNicknames, sidebarCosmetics } = storeToRefs(useAppearanceSettingsStore());

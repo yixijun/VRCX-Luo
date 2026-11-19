@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 
 const mocks = vi.hoisted(() => ({
+    hub: { selectedSecondary: undefined, isMergedView: false },
     autoFollowStore: {
         isActive: { value: false },
         stopFollow: vi.fn(),
@@ -87,6 +88,9 @@ const mocks = vi.hoisted(() => ({
         warning: vi.fn()
     }
 }));
+
+vi.mock('../../../../services/accountHub.js', () => ({ accountHub: mocks.hub }));
+vi.mock('../../../../components/IconFrame.vue', () => ({ default: { template: '<span />' } }));
 
 vi.mock('pinia', async (importOriginal) => {
     const actual = await importOriginal();
@@ -220,12 +224,13 @@ vi.mock('../../../../components/Location.vue', () => ({
 
 vi.mock('../FriendItem.vue', () => ({
     default: {
-        props: ['friend'],
-        template: '<div data-testid="friend-item">{{ friend.id }}</div>'
+        props: { friend: Object, readOnly: Boolean },
+        template: '<div data-testid="friend-item" :data-read-only="String(readOnly)">{{ friend.id }}</div>'
     }
 }));
 
-vi.mock('lucide-vue-next', () => ({
+vi.mock('lucide-vue-next', async (importOriginal) => ({
+    ...(await importOriginal()),
     ChevronDown: { template: '<span data-testid="chevron" />' },
     Clock: { template: '<span data-testid="clock" />' },
     Navigation: { template: '<span data-testid="navigation" />' },
@@ -259,6 +264,7 @@ function makeFriend(id, location = 'wrld_online:1') {
 
 describe('FriendsSidebar.vue', () => {
     beforeEach(() => {
+        mocks.hub.selectedSecondary = undefined;
         mocks.friendStore.allFavoriteOnlineFriends.value = [];
         mocks.friendStore.allFavoriteFriendIds.value = new Set();
         mocks.friendStore.onlineFriends.value = [];
@@ -293,6 +299,21 @@ describe('FriendsSidebar.vue', () => {
         expect(wrapper.text()).toContain('side_panel.online');
         expect(wrapper.findAll('[data-testid="friend-item"]').length).toBe(1);
         expect(wrapper.text()).toContain('usr_online');
+    });
+
+    test('shows only the selected secondary friends with primary account actions disabled', async () => {
+        mocks.friendStore.onlineFriends.value = [makeFriend('usr_primary_friend')];
+        mocks.hub.selectedSecondary = {
+            friendsCache: new Map([['usr_secondary_friend', makeFriend('usr_secondary_friend')]])
+        };
+        const wrapper = mount(FriendsSidebar);
+        await flushPromises();
+        const friend = wrapper.get('[data-testid="friend-item"]');
+        expect(friend.text()).toBe('usr_secondary_friend');
+        expect(friend.attributes('data-read-only')).toBe('true');
+        expect(wrapper.text()).not.toContain('usr_primary_friend');
+        expect(wrapper.text()).not.toContain('side_panel.me');
+        wrapper.unmount();
     });
 
     test('sorts offline friends by most recent offline time first', async () => {

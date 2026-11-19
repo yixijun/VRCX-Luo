@@ -306,6 +306,7 @@
             "settings": "设置",
             "language": "语言",
             "loginSelected": "登录已选择的 {count} 个账号",
+            "secondaryLoginFailed": "无法登录副账号 {name}。",
             "field": {
                 "username": "用户名或邮箱地址",
                 "password": "密码",
@@ -4410,6 +4411,8 @@
         "secret": "TOTP 密钥",
         "placeholder": "Base32 密钥或 otpauth://totp/…",
         "local_storage": "密钥在本机加密并按账号保存。备份中的密钥无法在其他系统用户下解密。",
+        "account_view_scope": "副账号和合并视图只读显示好友和动态。",
+        "disconnect_secondary": "断开副账号 {name}",
         "saved": "已保存密钥。留空可保留，输入新密钥可替换。",
         "remove": "移除已保存的密钥",
         "save": "保存密钥",

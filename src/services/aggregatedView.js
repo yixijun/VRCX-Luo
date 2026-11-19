@@ -44,12 +44,13 @@ export function mergeFriends(primarySortedFriends) {
                 if (!existing.$accountIds.includes(session.userId)) {
                     existing.$accountIds.push(session.userId);
                 }
-                // Prefer the 'online' state
+                // Keep the presence and profile from the same observer.
                 if (ctx.state === 'online' && existing.state !== 'online') {
-                    existing.state = 'online';
-                    if (ctx.ref?.location && ctx.ref.location !== 'offline') {
-                        existing.ref = existing.ref || ctx.ref;
-                    }
+                    merged.set(userId, {
+                        ...ctx,
+                        $accountIds: existing.$accountIds,
+                        $accountColor: accountHub.getAccountColor(session.userId)
+                    });
                 }
             } else {
                 merged.set(userId, {
@@ -76,7 +77,7 @@ const BASE_COLUMNS = [
     'previous_current_avatar_image_url', 'previous_current_avatar_thumbnail_image_url'
 ].join(', ');
 
-function buildUnionSelectsForPrefix(prefix, filters) {
+function buildUnionSelectsForPrefix(prefix, filters, options) {
     let gps = true, status = true, bio = true, avatar = true, online = true, offline = true;
 
     if (filters.length > 0) {
@@ -93,25 +94,34 @@ function buildUnionSelectsForPrefix(prefix, filters) {
 
     const selects = [];
     const N = '@perTable';
+    const dateFilter = [options.dateFrom && 'created_at >= @dateFrom', options.dateTo && 'created_at <= @dateTo'].filter(Boolean);
+    const filterRows = (...fields) => {
+        const conditions = [...dateFilter];
+        if (options.search) {
+            const searchFields = /^(wrld_|grp_)/i.test(options.search) ? fields.filter((field) => field === 'location') : fields;
+            conditions.push(searchFields.length ? `(${searchFields.map((field) => `${field} LIKE @search`).join(' OR ')})` : '0');
+        }
+        return conditions.length ? `AND ${conditions.join(' AND ')}` : '';
+    };
 
     if (gps) {
         selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'GPS' AS type, location, world_name, previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_gps WHERE 1=1 ORDER BY id DESC LIMIT ${N})`
+            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'GPS' AS type, location, world_name, previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_gps WHERE 1=1 ${filterRows('display_name', 'world_name', 'group_name', 'location')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
         );
     }
     if (status) {
         selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Status' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, status, status_description, previous_status, previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_status WHERE 1=1 ORDER BY id DESC LIMIT ${N})`
+            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Status' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, status, status_description, previous_status, previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_status WHERE 1=1 ${filterRows('display_name', 'status', 'status_description', 'previous_status_description')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
         );
     }
     if (bio) {
         selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Bio' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, bio, previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_bio WHERE 1=1 ORDER BY id DESC LIMIT ${N})`
+            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Bio' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, bio, previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_bio WHERE 1=1 ${filterRows('display_name', 'bio', 'previous_bio')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
         );
     }
     if (avatar) {
         selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Avatar' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, owner_id, avatar_name, current_avatar_image_url, current_avatar_thumbnail_image_url, previous_current_avatar_image_url, previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_avatar WHERE 1=1 ORDER BY id DESC LIMIT ${N})`
+            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Avatar' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, owner_id, avatar_name, current_avatar_image_url, current_avatar_thumbnail_image_url, previous_current_avatar_image_url, previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_avatar WHERE 1=1 ${filterRows('display_name', 'avatar_name')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
         );
     }
     if (online || offline) {
@@ -119,7 +129,7 @@ function buildUnionSelectsForPrefix(prefix, filters) {
         if (online && !offline) typeFilter = "AND type = 'Online'";
         else if (offline && !online) typeFilter = "AND type = 'Offline'";
         selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, type, location, world_name, NULL AS previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_online_offline WHERE 1=1 ${typeFilter} ORDER BY id DESC LIMIT ${N})`
+            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, type, location, world_name, NULL AS previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_online_offline WHERE 1=1 ${filterRows('display_name', 'world_name', 'group_name', 'location')} ${typeFilter} ORDER BY created_at DESC, id DESC LIMIT ${N})`
         );
     }
 
@@ -199,14 +209,16 @@ function parseDbRow(dbRow) {
  * @param {string[]} prefixes  DB table prefixes for all accounts
  * @param {string[]} filters   Feed type filters ([], ['GPS'], ['Online','Offline'], ...)
  * @param {number}   [limit=500]
+ * @param {{ search?: string, dateFrom?: string, dateTo?: string }} [options]
  * @returns {Promise<object[]>}
  */
-export async function lookupAggregatedFeed(prefixes, filters = [], limit = 500) {
+export async function lookupAggregatedFeed(prefixes, filters = [], limit = 500, options = {}) {
     if (!prefixes || prefixes.length === 0) return [];
 
     const allSelects = [];
-    for (const prefix of prefixes) {
-        const selects = buildUnionSelectsForPrefix(prefix, filters);
+    for (const prefix of new Set(prefixes)) {
+        if (!/^[a-z_][a-z0-9_]*$/i.test(prefix)) throw new Error('Invalid account database prefix');
+        const selects = buildUnionSelectsForPrefix(prefix, filters, options);
         allSelects.push(...selects);
     }
 
@@ -218,7 +230,10 @@ export async function lookupAggregatedFeed(prefixes, filters = [], limit = 500) 
         `SELECT ${BASE_COLUMNS} FROM (${allSelects.join(' UNION ALL ')}) ORDER BY created_at DESC, id DESC LIMIT @limit`,
         {
             '@perTable': limit,
-            '@limit': limit
+            '@limit': limit,
+            ...(options.search ? { '@search': `%${options.search}%` } : {}),
+            ...(options.dateFrom ? { '@dateFrom': options.dateFrom } : {}),
+            ...(options.dateTo ? { '@dateTo': options.dateTo } : {})
         }
     );
     return rows;

@@ -131,6 +131,10 @@
                                 <ItemMedia @click.stop>
                                     <div class="flex items-center cursor-pointer" @click.stop>
                                         <button
+                                            type="button"
+                                            :aria-label="user.user.displayName"
+                                            :aria-pressed="getAccountOrderIndex(user.user.id) >= 0"
+                                            :disabled="multiLoginLoading || loginForm.loading"
                                             class="relative flex items-center justify-center size-5 mr-2 rounded-full border text-[10px] font-bold transition-all shrink-0"
                                             :class="
                                                 getAccountOrderIndex(user.user.id) >= 0
@@ -237,6 +241,7 @@
     import { storeToRefs } from 'pinia';
     import { toTypedSchema } from '@vee-validate/zod';
     import { useI18n } from 'vue-i18n';
+    import { toast } from 'vue-sonner';
     import { z } from 'zod';
     import {
         useAppearanceSettingsStore,
@@ -260,7 +265,8 @@
     const router = useRouter();
     const route = useRoute();
     const { loginForm } = storeToRefs(useAuthStore());
-    const { relogin, deleteSavedLogin, login, getAllSavedCredentials } = useAuthStore();
+    const { relogin, deleteSavedLogin, login, getAllSavedCredentials, waitForLoginComplete, checkPrimaryPassword } =
+        useAuthStore();
     const { noUpdater, pendingVRCXUpdate } = storeToRefs(useVRCXUpdaterStore());
 
     const appearanceSettingsStore = useAppearanceSettingsStore();
@@ -315,6 +321,7 @@
      * @param user
      */
     async function clickSavedLogin(user) {
+        if (multiLoginLoading.value || loginForm.value.loading) return;
         try {
             await relogin(user);
         } catch {
@@ -375,7 +382,7 @@
      * Log in the first selected account normally, then add the rest as secondary sessions.
      */
     async function clickMultiLogin() {
-        if (selectedAccountOrder.value.length < 2) return;
+        if (multiLoginLoading.value || selectedAccountOrder.value.length < 2) return;
         multiLoginLoading.value = true;
         try {
             const creds = Object.values(savedCredentials.value);
@@ -385,23 +392,28 @@
 
             // Login primary account the normal way
             await relogin(primaryEntry);
-            if (!watchState.isLoggedIn) return;
+            if (!(await waitForLoginComplete(primaryId))) return;
+            const primarySession = accountHub.primarySession;
 
             // Login secondary accounts via accountHub
             for (const secId of secondaryIds) {
+                if (accountHub.primarySession !== primarySession) return;
                 const secEntry = creds.find((c) => c.user.id === secId);
                 if (secEntry) {
                     try {
-                        await accountHub.addSession(secEntry);
+                        await accountHub.addSession(secEntry, checkPrimaryPassword);
                     } catch (e) {
-                        console.warn('[MultiLogin] Failed to add secondary session:', secId, e);
+                        if (accountHub.primarySession !== primarySession) return;
+                        toast.error(t('view.login.secondaryLoginFailed', { name: secEntry.user.displayName || secId }));
                     }
                 }
             }
 
-            if (accountHub.hasSecondarySessions) {
+            if (accountHub.primarySession === primarySession && accountHub.hasSecondarySessions) {
                 accountHub.switchToMerged();
             }
+        } catch (error) {
+            console.warn('[MultiLogin] Primary login failed', error);
         } finally {
             multiLoginLoading.value = false;
         }

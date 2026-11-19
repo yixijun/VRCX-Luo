@@ -16,6 +16,7 @@
             </Button>
         </PopoverTrigger>
         <PopoverContent side="bottom" align="end" class="w-56 p-1">
+            <p class="px-2 py-1.5 text-xs text-muted-foreground">{{ t('status_bar.account_view_scope') }}</p>
             <button
                 type="button"
                 class="flex w-full items-center gap-2 px-2 py-1.5 rounded text-left text-xs cursor-pointer hover:bg-accent"
@@ -26,29 +27,37 @@
                 </span>
                 <span class="min-w-0 flex-1 truncate">{{ t('status_bar.view_merged') }}</span>
             </button>
-            <button
-                v-for="[id, session] in allSessions"
-                :key="id"
-                type="button"
-                class="flex w-full items-center gap-2 px-2 py-1.5 rounded text-left text-xs cursor-pointer hover:bg-accent"
-                :class="{ 'bg-accent': currentViewMode === `account:${id}` || (id === primaryId && currentViewMode === 'primary') }"
-                @click="selectViewMode(id)">
-                <Avatar class="size-7">
-                    <AvatarImage v-if="sessionAvatar(session)" :src="sessionAvatar(session)" class="object-cover" />
-                    <AvatarFallback class="text-[10px]">{{ sessionInitial(session) }}</AvatarFallback>
-                </Avatar>
-                <span
-                    class="inline-block size-2 rounded-full shrink-0"
-                    :style="{ background: getAccountColor(id) }" />
-                <span class="min-w-0 flex-1 truncate">{{ sessionLabel(session, id) }}</span>
-                <span v-if="id === primaryId" class="text-muted-foreground text-[10px]">P</span>
-            </button>
+            <div v-for="[id, session] in allSessions" :key="id" class="flex items-center gap-1">
+                <button
+                    type="button"
+                    class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 rounded text-left text-xs cursor-pointer hover:bg-accent"
+                    :class="{ 'bg-accent': currentViewMode === `account:${id}` || (id === primaryId && currentViewMode === 'primary') }"
+                    @click="selectViewMode(id)">
+                    <Avatar class="size-7">
+                        <AvatarImage v-if="sessionAvatar(session)" :src="sessionAvatar(session)" class="object-cover" />
+                        <AvatarFallback class="text-[10px]">{{ sessionInitial(session) }}</AvatarFallback>
+                    </Avatar>
+                    <span class="inline-block size-2 rounded-full shrink-0" :style="{ background: getAccountColor(id) }" />
+                    <span class="min-w-0 flex-1 truncate">{{ sessionLabel(session, id) }}</span>
+                    <span v-if="id === primaryId" class="text-muted-foreground text-[10px]">P</span>
+                </button>
+                <Button
+                    v-if="id !== primaryId"
+                    size="icon-sm"
+                    variant="ghost"
+                    :title="t('status_bar.disconnect_secondary', { name: sessionLabel(session, id) })"
+                    :aria-label="t('status_bar.disconnect_secondary', { name: sessionLabel(session, id) })"
+                    @click="accountHub.removeSession(id)">
+                    <LogOut class="size-3.5" />
+                </Button>
+            </div>
         </PopoverContent>
     </Popover>
 </template>
 
 <script setup>
     import { computed, ref } from 'vue';
+    import { LogOut } from 'lucide-vue-next';
     import { useI18n } from 'vue-i18n';
     import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
     import { Button } from '@/components/ui/button';

@@ -147,7 +147,8 @@
                         </template>
 
                         <template v-else-if="item.row.type === 'friend-item'">
-                            <ContextMenu>
+                            <FriendItem v-if="isAccountProjection" :friend="item.row.friend" read-only />
+                            <ContextMenu v-else>
                                 <ContextMenuTrigger as-child>
                                     <FriendItem
                                         :friend="item.row.friend"
@@ -306,7 +307,7 @@
     const appearanceSettingsStore = useAppearanceSettingsStore();
     const { presenceEnter, presenceLeave } = useFriendPresenceMotion(
         () => [...onlineFriends.value, ...activeFriends.value, ...offlineFriends.value],
-        () => appearanceSettingsStore.animationsEnabled && !accountHub.isMergedView
+        () => appearanceSettingsStore.animationsEnabled && !accountHub.isMergedView && !accountHub.selectedSecondary
     );
     const {
         isSidebarGroupByInstance,
@@ -567,29 +568,17 @@
         }
     }
 
-    function buildMergedRows() {
+    const isAccountProjection = computed(() => Boolean(accountHub.selectedSecondary || accountHub.isMergedView));
+
+    function buildAccountRows() {
         const rows = [];
-
-        rows.push(
-            buildToggleRow({
-                key: 'me-header',
-                label: t('side_panel.me'),
-                expanded: isFriendsGroupMe.value,
-                headerPadding: '0 0 5px',
-                onClick: toggleFriendsGroupMe
-            })
-        );
-
-        if (isFriendsGroupMe.value) {
-            rows.push({ type: 'me-item', key: `me:${currentUser.value?.id ?? 'me'}` });
-        }
-
-        const mergedMap = mergeFriends(sortedFriends.value);
+        const account = accountHub.selectedSecondary;
+        const friends = account ? account.friendsCache : mergeFriends(sortedFriends.value);
         const online = [];
         const active = [];
         const offline = [];
 
-        for (const ctx of mergedMap.values()) {
+        for (const ctx of friends.values()) {
             const state = ctx.state || 'offline';
             if (state === 'online') online.push(ctx);
             else if (state === 'active') active.push(ctx);
@@ -651,9 +640,8 @@
     }
 
     const virtualRows = computed(() => {
-        // In merged view, show aggregated friends from all accounts
-        if (accountHub.isMergedView && accountHub.hasSecondarySessions) {
-            return buildMergedRows();
+        if (isAccountProjection.value) {
+            return buildAccountRows();
         }
 
         const rows = [];

@@ -48,6 +48,14 @@ const getUserStore = () => {
 const expandedRow = ({ row }) => {
     const original = row.original;
     const type = original.type;
+    if (original.$accountId && ['GPS', 'Online', 'Offline'].includes(type)) {
+        return (
+            <div class="space-y-1 break-all pl-5 text-sm">
+                {original.previousLocation ? <div>{original.previousLocation}</div> : null}
+                <div>{original.location}</div>
+            </div>
+        );
+    }
     const { showFullscreenImageDialog } = useGalleryStore();
     if (type === 'GPS') {
         return (
@@ -328,6 +336,16 @@ export const columns = [
         meta: { label: () => t('table.feed.user') },
         cell: ({ row }) => {
             const original = row.original;
+            if (original.$accountId) {
+                return (
+                    <div class="flex min-w-0 items-center gap-2">
+                        <span class="truncate">{original.displayName || original.userId}</span>
+                        <Badge variant="secondary" class="max-w-24 truncate" title={original.$accountLabel}>
+                            {original.$accountLabel || original.$accountId}
+                        </Badge>
+                    </div>
+                );
+            }
             const friend = getFriendStore().friends.get(original.userId);
             const userRef =
                 getUserStore().cachedUsers.get(original.userId) ||
@@ -365,6 +383,9 @@ export const columns = [
         cell: ({ row }) => {
             const original = row.original;
             const type = original.type;
+            if (original.$accountId && original.location && ['GPS', 'Online', 'Offline'].includes(type)) {
+                return <span class="block truncate" title={original.location}>{original.worldName || original.location}</span>;
+            }
             if (type === 'GPS') {
                 return original.location ? (
                     <div class="w-full min-w-0 truncate">
@@ -437,6 +458,7 @@ export const columns = [
             }
 
             if (type === 'Avatar') {
+                if (original.$accountId) return <span class="block truncate">{original.avatarName}</span>;
                 return (
                     <div class="w-full min-w-0 truncate">
                         <AvatarInfo

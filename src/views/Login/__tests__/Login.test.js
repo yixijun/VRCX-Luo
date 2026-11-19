@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import { createTestingPinia } from '@pinia/testing';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 
 vi.mock('../../../views/Feed/Feed.vue', () => ({
@@ -90,6 +90,9 @@ vi.mock('@vee-validate/zod', () => ({ toTypedSchema: vi.fn((s) => s) }));
 
 import Login from '../Login.vue';
 import en from '../../../localization/en.json';
+import configRepository from '../../../services/config';
+import { accountHub } from '../../../services/accountHub.js';
+import { useAuthStore } from '../../../stores/auth';
 
 const i18n = createI18n({
     locale: 'en',
@@ -221,6 +224,67 @@ describe('Login.vue', () => {
             const wrapper = mountLogin();
             const divider = wrapper.find('.x-vertical-divider');
             expect(divider.exists()).toBe(false);
+        });
+
+        test('waits for the primary account before opening secondary sessions', async () => {
+            const primary = {
+                user: { id: 'usr_primary', displayName: 'Primary' },
+                loginParams: {}
+            };
+            const secondary = {
+                user: { id: 'usr_secondary', displayName: 'Secondary' },
+                loginParams: {}
+            };
+            const entries = { usr_primary: primary, usr_secondary: secondary };
+            configRepository.getString.mockImplementation((key, fallback) =>
+                key === 'savedCredentials'
+                    ? JSON.stringify(entries)
+                    : (fallback ?? '{}')
+            );
+            const primaryReady = Promise.withResolvers();
+            const addSession = vi
+                .spyOn(accountHub, 'addSession')
+                .mockResolvedValue(undefined);
+            const wrapper = mountLogin();
+            const auth = useAuthStore();
+            auth.relogin.mockResolvedValue(undefined);
+            auth.waitForLoginComplete.mockReturnValue(primaryReady.promise);
+            try {
+                await flushPromises();
+                await wrapper
+                    .get('button[aria-label="Primary"]')
+                    .trigger('click');
+                await wrapper
+                    .get('button[aria-label="Secondary"]')
+                    .trigger('click');
+                const loginSelected = wrapper
+                    .findAll('button')
+                    .find(
+                        (button) =>
+                            button.text() === 'Login 2 selected accounts'
+                    );
+                await loginSelected.trigger('click');
+                expect(auth.relogin).toHaveBeenCalledWith(
+                    expect.objectContaining({ user: primary.user })
+                );
+                expect(auth.waitForLoginComplete).toHaveBeenCalledWith(
+                    'usr_primary'
+                );
+                expect(addSession).not.toHaveBeenCalled();
+
+                primaryReady.resolve(true);
+                await flushPromises();
+                expect(addSession).toHaveBeenCalledWith(
+                    expect.objectContaining({ user: secondary.user }),
+                    auth.checkPrimaryPassword
+                );
+            } finally {
+                addSession.mockRestore();
+                configRepository.getString.mockImplementation(
+                    (_key, fallback) => fallback ?? '{}'
+                );
+                wrapper.unmount();
+            }
         });
     });
 

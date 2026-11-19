@@ -73,7 +73,8 @@
                                 <Toggle
                                     variant="outline"
                                     size="sm"
-                                    :model-value="feedTable.vip"
+                                    :model-value="isPrimaryView && feedTable.vip"
+                                    :disabled="!isPrimaryView"
                                     @update:modelValue="
                                         (v) => {
                                             feedTable.vip = v;
@@ -133,8 +134,10 @@
     import { TooltipWrapper } from '../../components/ui/tooltip';
     import { columns as baseColumns } from './columns.jsx';
     import { useVrcxVueTable } from '../../lib/table/useVrcxVueTable';
+    import { accountHub } from '../../services/accountHub.js';
     const { feedTable, feedTableData } = storeToRefs(useFeedStore());
     const { feedTableLookup } = useFeedStore();
+    const isPrimaryView = computed(() => accountHub.viewMode === 'primary');
     const appearanceSettingsStore = useAppearanceSettingsStore();
     const { weekStartsOn } = storeToRefs(appearanceSettingsStore);
     const vrcxStore = useVrcxStore();
@@ -267,8 +270,9 @@
      * @param row
      */
     function getFeedRowId(row) {
-        if (row?.id != null) return `id:${row.id}`;
-        if (row?.rowId != null) return `row:${row.rowId}:${row.type}`;
+        const scope = row?.$accountId ? `${row.$accountId}:` : '';
+        if (row?.id != null) return `${scope}id:${row.id}`;
+        if (row?.rowId != null) return `${scope}row:${row.rowId}:${row.type}`;
 
         const type = row?.type ?? '';
         const createdAt = row?.created_at ?? row?.createdAt ?? '';
@@ -276,7 +280,7 @@
         const location = row?.location ?? row?.details?.location ?? '';
         const message = row?.message ?? '';
 
-        return `${type}:${createdAt}:${userId}:${location}:${message}`;
+        return `${scope}${type}:${createdAt}:${userId}:${location}:${message}`;
     }
 
     const { table, pagination, sorting } = useVrcxVueTable({

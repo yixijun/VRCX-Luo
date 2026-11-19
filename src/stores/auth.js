@@ -7,8 +7,9 @@ import {
     runLogoutFlow
 } from '../coordinators/authCoordinator';
 import { AppDebug } from '../services/appConfig';
+import { accountHub } from '../services/accountHub.js';
 import { authRequest } from '../api';
-import { database } from '../services/database';
+import { database, dbVars } from '../services/database';
 import { showLoginGreeting } from '../services/loginNotification';
 import { links } from '../shared/constants/link';
 import { initWebsocket } from '../services/websocket';
@@ -75,6 +76,7 @@ export const useAuthStore = defineStore('Auth', () => {
     /** @type {import('vue').Ref<import('../services/totpSecrets').TotpIdentity | null>} */
     const activeTotpIdentity = ref(null);
     let totpChallengeVersion = 0;
+    let loginCompletion = Promise.resolve();
     const totpAccountId = ref('');
     const currentTotpIdentity = computed(() =>
         totpAccountId.value === userStore.currentUser.id
@@ -143,16 +145,7 @@ export const useAuthStore = defineStore('Auth', () => {
         ([isLoggedIn, currentUser], [oldIsLoggedIn, oldCurrentUser]) => {
             twoFactorAuthDialogVisible.value = false;
             if (isLoggedIn) {
-                // Ignore watcher if we are in a hot-swapped secondary account context.
-                const { accountHub } = require('../services/accountHub.js');
-                if (
-                    accountHub.primaryId &&
-                    currentUser.id &&
-                    currentUser.id !== accountHub.primaryId
-                ) {
-                    return;
-                }
-
+                accountHub.updatePrimaryInfo(currentUser);
                 totpAccountId.value = currentUser.id;
                 resetLoginNetworkIssueHintState();
                 updateStoredUser(currentUser);
@@ -1188,15 +1181,29 @@ export const useAuthStore = defineStore('Auth', () => {
     /**
      *
      */
-    async function loginComplete() {
-        await database.initUserTables(userStore.currentUser.id);
-        advancedSettingsStore.runAvatarAutoCleanup(userStore.currentUser.id);
+    function loginComplete() {
+        loginCompletion = finishLogin(userStore.currentUser.id, totpChallengeVersion);
+        return loginCompletion;
+    }
+
+    async function waitForLoginComplete(userId) {
+        if (authenticatedUserId.value !== userId) return false;
+        await loginCompletion;
+        return watchState.isLoggedIn && accountHub.primaryId === userId;
+    }
+
+    async function finishLogin(userId, version) {
+        await database.initUserTables(userId);
+        if (version !== totpChallengeVersion || userStore.currentUser.id !== userId) return;
+        advancedSettingsStore.runAvatarAutoCleanup(userId);
         await trackedNonFriendsStore.loadTrackedNonFriends();
         await manualRelationsStore.loadManualRelations();
+        if (version !== totpChallengeVersion || userStore.currentUser.id !== userId) return;
+        accountHub.setPrimary(userId, dbVars.userPrefix);
         watchState.isLoggedIn = true;
         AppApi.CheckGameRunning(); // restore state from hot-reload
 
-        activityStore.startFullCacheBuild(userStore.currentUser.id);
+        activityStore.startFullCacheBuild(userId);
     }
 
     /**
@@ -1271,6 +1278,7 @@ export const useAuthStore = defineStore('Auth', () => {
         handleLogoutEvent,
         handleCurrentUserUpdate,
         loginComplete,
+        waitForLoginComplete,
         getAllSavedCredentials,
         getSavedCredentials,
         setCachedConfig,

@@ -299,6 +299,7 @@
             "settings": "Settings",
             "language": "Language",
             "loginSelected": "Login {count} selected accounts",
+            "secondaryLoginFailed": "Could not sign in to {name}.",
             "field": {
                 "username": "Username or Email",
                 "password": "Password",
@@ -4346,6 +4347,8 @@
         "secret": "TOTP key",
         "placeholder": "Base32 key or otpauth://totp/…",
         "local_storage": "Keys are encrypted on this device and scoped to each account. Backups cannot be decrypted by a different system user.",
+        "account_view_scope": "Secondary and merged views show friends and Feed in read-only mode.",
+        "disconnect_secondary": "Disconnect {name}",
         "saved": "Key saved. Leave blank to keep it, or enter a new key to replace it.",
         "remove": "Remove saved key",
         "save": "Save key",

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -40,7 +41,7 @@ namespace VRCX
         private SocketsHttpHandler _httpHandler;
 
         // Secondary account clients: Map<accountId, (client, cookies)>
-        private readonly Dictionary<string, (HttpClient client, CookieContainer cookies)> _secondaryClients = new();
+        private readonly ConcurrentDictionary<string, (HttpClient client, CookieContainer cookies)> _secondaryClients = new();
 
         static WebApi()
         {
@@ -416,16 +417,14 @@ namespace VRCX
             }
             var client = new HttpClient(handler);
             client.DefaultRequestHeaders.Add("User-Agent", Program.Version);
-            _secondaryClients[accountId] = (client, cookies);
+            if (!_secondaryClients.TryAdd(accountId, (client, cookies)))
+                client.Dispose();
         }
 
         public void DestroySecondaryClient(string accountId)
         {
-            if (_secondaryClients.TryGetValue(accountId, out var entry))
-            {
+            if (_secondaryClients.TryRemove(accountId, out var entry))
                 entry.client.Dispose();
-                _secondaryClients.Remove(accountId);
-            }
         }
 
         public string GetSecondaryCookies(string accountId)

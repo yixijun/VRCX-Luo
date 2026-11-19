@@ -50,4 +50,26 @@ describe('aggregated view account metadata', () => {
             $accountLabel: 'Secondary'
         });
     });
+
+    it('binds scoped filters and only reads the requested account tables', async () => {
+        sqliteService.execute.mockResolvedValue(undefined);
+        await lookupAggregatedFeed(['usrsecondary'], ['GPS'], 10, {
+            search: 'wrld_example',
+            dateFrom: '2026-11-01'
+        });
+
+        const [, sql, params] = sqliteService.execute.mock.lastCall;
+        expect(sql).toContain('FROM usrsecondary_feed_gps');
+        expect(sql).toContain('location LIKE @search');
+        expect(sql).toContain('created_at >= @dateFrom');
+        expect(sql).not.toContain('usrprimary');
+        expect(sql).not.toContain('wrld_example');
+        expect(params).toMatchObject({
+            '@search': '%wrld_example%',
+            '@dateFrom': '2026-11-01'
+        });
+        await expect(
+            lookupAggregatedFeed(['bad-prefix'], [], 10)
+        ).rejects.toThrow('Invalid account database prefix');
+    });
 });
