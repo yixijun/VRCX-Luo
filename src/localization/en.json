@@ -2716,6 +2716,7 @@
         },
         "invite_to_group": {
             "header": "Invite To Group",
+            "add_friends_by_instance": "Add Friends by Instance",
             "description": "Don't spam invite users, you'll get rate limited.",
             "choose_group_placeholder": "Choose Group",
             "groups_with_invite_permission": "Groups with Invite Permission",

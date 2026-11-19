@@ -22,9 +22,37 @@
                     class="mr-2 mt-2"
                     variant="outline"
                     :disabled="inviteDialog.loading || !friendsInInstance.length"
-                    @click="addFriendsInInstanceToInvite"
+                    @click="addRoomFriendsToInvite(friendsInInstance)"
                     >{{ t('dialog.invite.add_friends_in_instance') }}</Button
                 >
+                <DropdownMenu>
+                    <DropdownMenuTrigger as-child>
+                        <Button
+                            size="sm"
+                            class="mr-2 mt-2"
+                            variant="outline"
+                            :disabled="inviteDialog.loading || !roomGroups.length">
+                            {{ t('dialog.invite.add_friends_by_instance') }}
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" class="w-80 max-w-[calc(100vw-2rem)]">
+                        <DropdownMenuItem
+                            v-for="group in roomGroups"
+                            :key="group.location"
+                            class="flex-col items-start gap-1"
+                            @select="addRoomFriendsToInvite(group.friends)">
+                            <div class="flex w-full min-w-0 items-center justify-between gap-2">
+                                <Location
+                                    :location="group.location"
+                                    :link="false"
+                                    disable-tooltip
+                                    class="pointer-events-none min-w-0" />
+                                <span class="shrink-0 text-muted-foreground">{{ group.friends.length }}</span>
+                            </div>
+                            <span class="w-full break-words text-xs text-muted-foreground">{{ group.names }}</span>
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
                 <DropdownMenu>
                     <DropdownMenuTrigger as-child>
                         <Button
@@ -187,30 +215,50 @@
         params: {}
     });
 
-    const friendsInInstance = computed(() => {
-        const user = currentUser.value;
-        if (!user?.id || (accountHub.primaryId && accountHub.primaryId !== user.id)) return [];
+    function getRoomKey(location) {
+        const room = parseLocation(location);
+        return room.isRealInstance && room.worldId && room.instanceId ? `${room.worldId}:${room.instanceId}` : '';
+    }
 
-        const localRoom = lastLocation.value;
-        const useLocalRoom = isGameRunning.value && !advancedSettingsStore.gameLogDisabled && localRoom.location;
-        const room = parseLocation(useLocalRoom ? localRoom.location : user.$locationTag);
-        if (!room.isRealInstance || !room.worldId || !room.instanceId) return [];
+    const useLocalRoom = computed(
+        () => isGameRunning.value && !advancedSettingsStore.gameLogDisabled && !!lastLocation.value.location
+    );
+    const currentRoomKey = computed(() =>
+        getRoomKey(useLocalRoom.value ? lastLocation.value.location : currentUser.value?.$locationTag)
+    );
 
-        const roomFriends = [];
+    const friendsByRoom = computed(() => {
+        const rooms = new Map();
+        const userId = currentUser.value?.id;
+        if (!userId || (accountHub.primaryId && accountHub.primaryId !== userId)) return rooms;
+
+        const { playerList, friendList } = lastLocation.value;
         for (const friend of friends.value.values()) {
-            if (friend.id === user.id) continue;
-            const player = useLocalRoom && (localRoom.playerList.get(friend.id) ?? localRoom.friendList.get(friend.id));
-            if (player) {
-                roomFriends.push({ ...friend, name: friend.name || player.displayName });
-            } else if (friend.state === 'online') {
-                const presence = parseLocation(friend.ref?.location);
-                if (presence.worldId === room.worldId && presence.instanceId === room.instanceId) {
-                    roomFriends.push(friend);
-                }
-            }
+            if (friend.id === userId) continue;
+            const player = useLocalRoom.value && (playerList.get(friend.id) ?? friendList.get(friend.id));
+            const roomKey = player
+                ? currentRoomKey.value
+                : getRoomKey(friend.state === 'online' ? friend.ref?.location : '');
+            if (!roomKey) continue;
+
+            const members = rooms.get(roomKey) ?? [];
+            members.push(player ? { ...friend, name: friend.name || player.displayName } : friend);
+            rooms.set(roomKey, members);
         }
-        return roomFriends;
+        return rooms;
     });
+
+    const friendsInInstance = computed(() => friendsByRoom.value.get(currentRoomKey.value) ?? []);
+    const roomGroups = computed(() =>
+        [...friendsByRoom.value]
+            .filter(([, members]) => members.length > 1)
+            .map(([location, members]) => ({
+                location,
+                friends: members,
+                names: members.map((friend) => friend.ref?.displayName || friend.name || friend.id).join(', ')
+            }))
+            .sort((a, b) => b.friends.length - a.friends.length)
+    );
 
     const friendSections = computed(() => [
         {
@@ -341,12 +389,10 @@
         }
     }
 
-    /**
-     *
-     */
-    function addFriendsInInstanceToInvite() {
+    function addRoomFriendsToInvite(roomFriends) {
         const D = props.inviteDialog;
-        for (const friend of friendsInInstance.value) {
+        if (D.loading) return;
+        for (const friend of roomFriends) {
             if (!D.userIds.includes(friend.id)) {
                 D.userIds.push(friend.id);
             }

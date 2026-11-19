@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -65,14 +65,15 @@ vi.mock('@/components/ui/dialog', () => {
 import InviteDialog from './InviteDialog.vue';
 
 function openInvite() {
-    const inviteDialog = {
+    const inviteDialog = reactive({
         visible: true,
         loading: false,
         worldId: 'wrld_destination:456',
         worldName: 'Destination',
         userIds: []
-    };
+    });
     const wrapper = mount(InviteDialog, {
+        attachTo: document.body,
         props: { inviteDialog },
         global: { stubs: { Location: true, VirtualCombobox: true } }
     });
@@ -172,6 +173,73 @@ describe('InviteDialog room friends', () => {
             'usr_at_location',
             'usr_in_both'
         ]);
+        wrapper.unmount();
+    });
+
+    it('selects a group in another instance and sends those friends to the chosen destination', async () => {
+        const onlineFriend = (id, displayName, location) => ({
+            id,
+            state: 'online',
+            ref: { displayName, location }
+        });
+        friends.value.set(
+            'usr_other_instance',
+            onlineFriend('usr_other_instance', 'Alice', 'wrld_room:999')
+        );
+        friends.value.set(
+            'usr_remote_b',
+            onlineFriend('usr_remote_b', 'Blake', 'wrld_room:999&shortName=abc')
+        );
+        friends.value.set(
+            'usr_remote_c',
+            onlineFriend('usr_remote_c', 'Casey', 'wrld_room:888')
+        );
+        friends.value.set(
+            'usr_private_a',
+            onlineFriend('usr_private_a', 'Private A', 'private')
+        );
+        friends.value.set(
+            'usr_private_b',
+            onlineFriend('usr_private_b', 'Private B', 'private')
+        );
+
+        const { wrapper, button, inviteDialog } = openInvite();
+        const groupTrigger = button('add_friends_by_instance');
+        await groupTrigger.trigger('keydown', { key: 'Enter' });
+        await flushPromises();
+        expect(groupTrigger.attributes('aria-expanded')).toBe('true');
+        const groups = [...document.querySelectorAll('[role="menuitem"]')];
+        expect(
+            groups.some(
+                (item) =>
+                    item.textContent.includes('Casey') ||
+                    item.textContent.includes('Private A')
+            )
+        ).toBe(false);
+        const remoteGroup = groups.find((item) =>
+            item.textContent.includes('Alice')
+        );
+        expect(remoteGroup.textContent).toContain('Blake');
+        remoteGroup.click();
+        await flushPromises();
+        expect(inviteDialog.userIds).toEqual([
+            'usr_other_instance',
+            'usr_remote_b'
+        ]);
+        expect(mocks.sendInvite).not.toHaveBeenCalled();
+
+        await button('invite').trigger('click');
+        await flushPromises();
+        expect(mocks.sendInvite.mock.calls).toEqual(
+            ['usr_other_instance', 'usr_remote_b'].map((id) => [
+                {
+                    instanceId: inviteDialog.worldId,
+                    worldId: inviteDialog.worldId,
+                    worldName: 'Destination'
+                },
+                id
+            ])
+        );
         wrapper.unmount();
     });
 });

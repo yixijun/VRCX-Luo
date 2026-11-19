@@ -2738,6 +2738,7 @@
         },
         "invite_to_group": {
             "header": "邀请好友加入群组",
+            "add_friends_by_instance": "按好友房间添加",
             "description": "请不要滥用邀请功能，短时间内邀请大量玩家加入群组会导致你的账号被封禁。",
             "choose_group_placeholder": "选择群组",
             "groups_with_invite_permission": "有邀请权限的群组",

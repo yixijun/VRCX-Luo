@@ -2115,6 +2115,7 @@
             "friends_in_instance": "在房間裡的好友"
         },
         "invite_to_group": {
+            "add_friends_by_instance": "依好友房間新增",
             "header": "邀請到群組",
             "description": "別一直刷邀請用戶，你會被速率限制",
             "choose_group_placeholder": "選擇群組",
