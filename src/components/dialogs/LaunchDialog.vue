@@ -167,14 +167,7 @@
     import { toast } from 'vue-sonner';
     import { useI18n } from 'vue-i18n';
 
-    import {
-        useFriendStore,
-        useGameStore,
-        useInviteStore,
-        useLaunchStore,
-        useLocationStore,
-        useModalStore
-    } from '../../stores';
+    import { useGameStore, useInviteStore, useLaunchStore, useModalStore } from '../../stores';
     import { getLaunchURL, isRealInstance, parseLocation } from '../../shared/utils';
     import { useInviteChecks } from '../../composables/useInviteChecks';
     import { instanceRequest, queryRequest } from '../../api';
@@ -187,8 +180,6 @@
 
     const modalStore = useModalStore();
 
-    const { friends } = storeToRefs(useFriendStore());
-    const { lastLocation } = storeToRefs(useLocationStore());
     const { launchGame, tryOpenInstanceInVrc } = useLaunchStore();
     const { launchDialogData } = storeToRefs(useLaunchStore());
 
@@ -226,8 +217,7 @@
         loading: false,
         worldId: '',
         worldName: '',
-        userIds: [],
-        friendsInInstance: []
+        userIds: []
     });
 
     const isVisible = computed({
@@ -275,15 +265,6 @@
                 D.userIds = [];
                 D.worldId = L.tag;
                 D.worldName = args.ref.name;
-                D.friendsInInstance = [];
-                const friendsInCurrentInstance = lastLocation.value.friendList;
-                for (const friend of friendsInCurrentInstance.values()) {
-                    const ctx = friends.value.get(friend.userId);
-                    if (typeof ctx?.ref === 'undefined') {
-                        continue;
-                    }
-                    D.friendsInInstance.push(ctx);
-                }
                 D.visible = true;
             });
     }

@@ -574,7 +574,7 @@
         parseLocation
     } from '../../../shared/utils';
     import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
-    import { useFriendStore, useGroupStore, useLaunchStore, useLocationStore, useUserStore } from '../../../stores';
+    import { useFriendStore, useGroupStore, useLaunchStore, useUserStore } from '../../../stores';
     import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group';
     import { instanceRequest, queryRequest } from '../../../api';
     import { VirtualCombobox } from '../../ui/virtual-combobox';
@@ -596,9 +596,8 @@
 
     const { t } = useI18n();
 
-    const { friends, vipFriends, onlineFriends, activeFriends, offlineFriends } = storeToRefs(useFriendStore());
+    const { vipFriends, onlineFriends, activeFriends, offlineFriends } = storeToRefs(useFriendStore());
     const { currentUserGroups } = storeToRefs(useGroupStore());
-    const { lastLocation } = storeToRefs(useLocationStore());
     const { showLaunchDialog } = useLaunchStore();
     const { currentUser } = storeToRefs(useUserStore());
 
@@ -618,8 +617,7 @@
         loading: false,
         worldId: '',
         worldName: '',
-        userIds: [],
-        friendsInInstance: []
+        userIds: []
     });
 
     const instanceCreatableGroups = computed(() => {
@@ -784,15 +782,6 @@
                 D.userIds = [];
                 D.worldId = L.tag;
                 D.worldName = args.ref.name;
-                D.friendsInInstance = [];
-                const friendsInCurrentInstance = lastLocation.value.friendList;
-                for (const friend of friendsInCurrentInstance.values()) {
-                    const ctx = friends.value.get(friend.userId);
-                    if (typeof ctx?.ref === 'undefined') {
-                        continue;
-                    }
-                    D.friendsInInstance.push(ctx);
-                }
                 D.visible = true;
             });
     }

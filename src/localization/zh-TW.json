@@ -2108,7 +2108,7 @@
             "header": "邀請用戶",
             "select_placeholder": "選擇好友",
             "add_self": "新增自己",
-            "add_friends_in_instance": "新增房間內的好友",
+            "add_friends_in_instance": "全選目前房間好友",
             "add_favorite_friends": "新增收藏的好友",
             "invite_with_message": "邀請訊息",
             "invite": "邀請",

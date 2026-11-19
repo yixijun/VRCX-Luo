@@ -2730,7 +2730,7 @@
             "header": "邀请",
             "select_placeholder": "选择好友",
             "add_self": "添加自己",
-            "add_friends_in_instance": "在房间中添加好友",
+            "add_friends_in_instance": "全选当前房间好友",
             "add_favorite_friends": "添加星标",
             "invite_with_message": "发送带消息的邀请",
             "invite": "邀请",

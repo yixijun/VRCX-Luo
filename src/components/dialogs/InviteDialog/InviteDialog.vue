@@ -21,7 +21,7 @@
                     size="sm"
                     class="mr-2 mt-2"
                     variant="outline"
-                    :disabled="inviteDialog.friendsInInstance.length === 0"
+                    :disabled="inviteDialog.loading || !friendsInInstance.length"
                     @click="addFriendsInInstanceToInvite"
                     >{{ t('dialog.invite.add_friends_in_instance') }}</Button
                 >
@@ -130,14 +130,18 @@
     import { useI18n } from 'vue-i18n';
 
     import {
+        useAdvancedSettingsStore,
         useFavoriteStore,
         useFriendStore,
         useGalleryStore,
+        useGameStore,
         useInviteStore,
+        useLocationStore,
         useModalStore,
         useUserStore
     } from '../../../stores';
     import { parseLocation } from '../../../shared/utils';
+    import { accountHub } from '../../../services/accountHub.js';
     import { useUserDisplay } from '../../../composables/useUserDisplay';
     import { instanceRequest, notificationRequest } from '../../../api';
     import { VirtualCombobox } from '../../ui/virtual-combobox';
@@ -159,6 +163,9 @@
         storeToRefs(favoriteStore);
     const { refreshInviteMessageTableData } = useInviteStore();
     const { currentUser } = storeToRefs(useUserStore());
+    const { lastLocation } = storeToRefs(useLocationStore());
+    const { isGameRunning } = storeToRefs(useGameStore());
+    const advancedSettingsStore = useAdvancedSettingsStore();
     const { clearInviteImageUpload } = useGalleryStore();
 
     const modalStore = useModalStore();
@@ -180,11 +187,36 @@
         params: {}
     });
 
+    const friendsInInstance = computed(() => {
+        const user = currentUser.value;
+        if (!user?.id || (accountHub.primaryId && accountHub.primaryId !== user.id)) return [];
+
+        const localRoom = lastLocation.value;
+        const useLocalRoom = isGameRunning.value && !advancedSettingsStore.gameLogDisabled && localRoom.location;
+        const room = parseLocation(useLocalRoom ? localRoom.location : user.$locationTag);
+        if (!room.isRealInstance || !room.worldId || !room.instanceId) return [];
+
+        const roomFriends = [];
+        for (const friend of friends.value.values()) {
+            if (friend.id === user.id) continue;
+            const player = useLocalRoom && (localRoom.playerList.get(friend.id) ?? localRoom.friendList.get(friend.id));
+            if (player) {
+                roomFriends.push({ ...friend, name: friend.name || player.displayName });
+            } else if (friend.state === 'online') {
+                const presence = parseLocation(friend.ref?.location);
+                if (presence.worldId === room.worldId && presence.instanceId === room.instanceId) {
+                    roomFriends.push(friend);
+                }
+            }
+        }
+        return roomFriends;
+    });
+
     const friendSections = computed(() => [
         {
             key: 'friendsInInstance',
             label: t('dialog.invite.friends_in_instance'),
-            friends: props.inviteDialog?.friendsInInstance ?? []
+            friends: friendsInInstance.value
         },
         {
             key: 'vip',
@@ -314,7 +346,7 @@
      */
     function addFriendsInInstanceToInvite() {
         const D = props.inviteDialog;
-        for (const friend of D.friendsInInstance) {
+        for (const friend of friendsInInstance.value) {
             if (!D.userIds.includes(friend.id)) {
                 D.userIds.push(friend.id);
             }
@@ -432,5 +464,3 @@
             });
     }
 </script>
-
-}) .catch(() => {});
