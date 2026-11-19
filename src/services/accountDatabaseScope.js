@@ -1,4 +1,5 @@
 export const unassignedDatabaseScope = 'unassigned';
+export const deviceConfigDatabaseScope = 'device-config';
 
 export function computeUserPrefix(userId) {
     if (typeof userId !== 'string' || !/^[a-z0-9_-]+$/i.test(userId)) {

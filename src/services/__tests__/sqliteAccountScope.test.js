@@ -4,7 +4,8 @@ vi.mock('../../plugins/i18n', () => ({ i18n: {} }));
 vi.mock('../../shared/utils', () => ({ openExternalLink: vi.fn() }));
 vi.mock('../../stores', () => ({ useModalStore: vi.fn() }));
 
-import { SQLiteService } from '../sqlite.js';
+import sqliteService, { SQLiteService } from '../sqlite.js';
+import { ConfigRepository } from '../config.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,4 +34,24 @@ it('pins the primary connection and uses the explicitly selected file for other 
     expect(native.Execute).toHaveBeenCalledExactlyOnceWith('SELECT * FROM memos', null, 'secondary-file');
     expect(native.MigrateAccount).toHaveBeenCalledExactlyOnceWith('primary-file');
     expect(() => service.setPrimaryScope(secondary.scope)).toThrow('fresh renderer');
+});
+
+it('keeps saved-account settings on the original device database before and after sign-in', async () => {
+    const native = {
+        Execute: vi.fn(async (_sql, _args, scope) => scope === 'device-config' ? [['saved account data']] : []),
+        ExecuteNonQuery: vi.fn(async () => 1)
+    };
+    vi.stubGlobal('SQLite', native);
+    const config = new ConfigRepository();
+    await config.init();
+    expect(await config.getString('savedCredentials')).toBe('saved account data');
+    const previousScope = sqliteService.scope;
+    try {
+        sqliteService.setPrimaryScope('primary-file');
+        await config.setString('lastUserLoggedIn', 'usr_primary');
+        expect(await config.getString('savedCredentials')).toBe('saved account data');
+    } finally {
+        sqliteService.scope = previousScope;
+    }
+    expect(native.ExecuteNonQuery.mock.calls.map(([, , scope]) => scope)).toEqual(['device-config', 'device-config']);
 });

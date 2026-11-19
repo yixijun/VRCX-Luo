@@ -17,8 +17,6 @@ import { AppDebug, logWebRequest } from '../services/appConfig';
 import { database } from '../services/database';
 import { projectArchivedGameLog } from '../services/database/gameLogArchiveProjection';
 import { accountHub } from '../services/accountHub.js';
-import sqliteService from '../services/sqlite';
-import { unassignedDatabaseScope } from '../services/accountDatabaseScope.js';
 import {
     runLastLocationResetFlow,
     runUpdateCurrentUserLocationFlow
@@ -670,7 +668,7 @@ export async function getGameLogTable() {
             await gameLogService.setDateTill(resume);
         }
     });
-    await database.initTables(sqliteService.forScope(unassignedDatabaseScope));
+    if (!(await useVrcxStore().waitForDatabaseInit())) return;
     if (!(await configRepository.getBool('VRCX_gameLogDisabled', false))) {
         const resume = Date.parse(await configRepository.getString('VRCX_gameLogRecordingResumeAt', ''));
         const start = new Date(Number.isFinite(resume) ? resume : Date.now() - 86400000).toJSON();

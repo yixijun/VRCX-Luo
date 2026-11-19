@@ -4,6 +4,11 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 
+const databaseStartup = vi.hoisted(() => ({
+    initUnassignedTables: vi.fn(async () => {}),
+    cleanLegendFromFriendLog: vi.fn(async () => {})
+}));
+
 vi.mock('../../../views/Feed/Feed.vue', () => ({
     default: { template: '<div />' }
 }));
@@ -33,11 +38,11 @@ vi.mock('vue-router', async (importOriginal) => {
 vi.mock('../../../plugins/interopApi', () => ({ initInteropApi: vi.fn() }));
 vi.mock('../../../services/database', () => ({
     database: new Proxy(
-        {},
+        databaseStartup,
         {
-            get: (_target, prop) => {
+            get: (target, prop) => {
                 if (prop === '__esModule') return false;
-                return vi.fn().mockResolvedValue(null);
+                return target[prop] ?? vi.fn().mockResolvedValue(null);
             }
         }
     )
@@ -93,6 +98,7 @@ import en from '../../../localization/en.json';
 import configRepository from '../../../services/config';
 import { accountHub } from '../../../services/accountHub.js';
 import { useAuthStore } from '../../../stores/auth';
+import { useVrcxStore } from '../../../stores/vrcx';
 
 const i18n = createI18n({
     locale: 'en',
@@ -220,6 +226,24 @@ describe('Login.vue', () => {
     });
 
     describe('saved accounts section', () => {
+        test('waits for the cold-start schema before running legacy repairs', async () => {
+            const schemaReady = Promise.withResolvers();
+            databaseStartup.initUnassignedTables.mockReturnValueOnce(schemaReady.promise);
+            const wrapper = mountLogin();
+            const startup = useVrcxStore().waitForDatabaseInit();
+            try {
+                await flushPromises();
+                expect(databaseStartup.initUnassignedTables).toHaveBeenCalledOnce();
+                expect(databaseStartup.cleanLegendFromFriendLog).not.toHaveBeenCalled();
+                schemaReady.resolve();
+                expect(await startup).toBe(true);
+                expect(databaseStartup.cleanLegendFromFriendLog).toHaveBeenCalledOnce();
+            } finally {
+                schemaReady.resolve();
+                wrapper.unmount();
+            }
+        });
+
         test('does not render saved accounts when credentials are empty', () => {
             const wrapper = mountLogin();
             const divider = wrapper.find('.x-vertical-divider');

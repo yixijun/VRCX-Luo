@@ -1,4 +1,5 @@
 import sqliteService from './sqlite.js';
+import { deviceConfigDatabaseScope } from './accountDatabaseScope.js';
 /**
  *
  * @param key
@@ -8,15 +9,19 @@ function transformKey(key) {
 }
 
 class ConfigRepository {
+    get connection() {
+        return sqliteService.forScope(deviceConfigDatabaseScope);
+    }
+
     async init() {
-        await sqliteService.executeNonQuery(
+        await this.connection.executeNonQuery(
             'CREATE TABLE IF NOT EXISTS configs (`key` TEXT PRIMARY KEY, `value` TEXT)'
         );
     }
 
     async remove(key) {
         const _key = transformKey(key);
-        await sqliteService.executeNonQuery(
+        await this.connection.executeNonQuery(
             `DELETE FROM configs WHERE key = @key`,
             {
                 '@key': _key
@@ -32,7 +37,7 @@ class ConfigRepository {
     async getString(key, defaultValue = null) {
         const _key = transformKey(key);
         let value = undefined;
-        await sqliteService.execute(
+        await this.connection.execute(
             (row) => {
                 value = row[0];
             },
@@ -56,7 +61,7 @@ class ConfigRepository {
     async setString(key, value) {
         const _key = transformKey(key);
         const _value = String(value);
-        await sqliteService.executeNonQuery(
+        await this.connection.executeNonQuery(
             `INSERT OR REPLACE INTO configs (key, value) VALUES (@key, @value)`,
             {
                 '@key': _key,

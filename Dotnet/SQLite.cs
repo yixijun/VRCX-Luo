@@ -76,7 +76,7 @@ namespace VRCX
         }
 
         private SQLiteConnection ConnectionFor(string? scope) =>
-            scope == null ? m_Connection : m_Accounts.GetConnection(scope);
+            scope is null or "device-config" ? m_Connection : m_Accounts.GetConnection(scope);
 
         public string ExecuteJson(string sql, IDictionary<string, object>? args = null, string? scope = null)
         {

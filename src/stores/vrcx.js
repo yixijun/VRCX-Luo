@@ -241,9 +241,12 @@ export const useVrcxStore = defineStore('Vrcx', () => {
      *
      */
     async function updateDatabaseVersion() {
-        // requires dbVars.userPrefix to be already set
         const databaseVersion = 18;
-        if (state.databaseVersion < databaseVersion) {
+        try {
+            // A new archive needs its tables even if device settings already
+            // record the latest database version.
+            await database.initUnassignedTables();
+            if (state.databaseVersion >= databaseVersion) return true;
             databaseUpgradeState.value = {
                 visible: state.databaseVersion > 0,
                 fromVersion: state.databaseVersion,
@@ -252,41 +255,34 @@ export const useVrcxStore = defineStore('Vrcx', () => {
             console.log(
                 `Updating database from ${state.databaseVersion} to ${databaseVersion}...`
             );
-            try {
-                await database.cleanLegendFromFriendLog(); // fix friendLog spammed with crap
-                await database.fixGameLogTraveling(); // fix bug with gameLog location being set as traveling
-                await database.fixNegativeGPS(); // fix GPS being a negative value due to VRCX bug with traveling
-                await database.fixBrokenLeaveEntries(); // fix user instance timer being higher than current user location timer
-                await database.fixBrokenGroupInvites(); // fix notification v2 in wrong table
-                await database.fixBrokenNotifications(); // fix notifications being null
-                await database.fixBrokenGroupChange(); // fix spam group left & name change
-                await database.fixCancelFriendRequestTypo(); // fix CancelFriendRequst typo
-                await database.fixBrokenGameLogDisplayNames(); // fix gameLog display names "DisplayName (userId)"
-                await database.upgradeDatabaseVersion(); // update database version
-                await database.vacuum(); // succ
-                await database.optimize();
-                await configRepository.setInt(
-                    'VRCX_databaseVersion',
-                    databaseVersion
-                );
-                console.log('Database update complete.');
-                state.databaseVersion = databaseVersion;
-                databaseUpgradeState.value.visible = false;
-            } catch (err) {
-                console.error(err);
-                databaseUpgradeState.value.visible = false;
-                await modalStore.alert({
-                    title: t('message.database.upgrade_failed_title'),
-                    description: t(
-                        'message.database.upgrade_failed_description'
-                    ),
-                    dismissible: false
-                });
-                AppApi.ShowDevTools();
-                return false;
-            }
+            await database.cleanLegendFromFriendLog();
+            await database.fixGameLogTraveling();
+            await database.fixNegativeGPS();
+            await database.fixBrokenLeaveEntries();
+            await database.fixBrokenGroupInvites();
+            await database.fixBrokenNotifications();
+            await database.fixBrokenGroupChange();
+            await database.fixCancelFriendRequestTypo();
+            await database.fixBrokenGameLogDisplayNames();
+            await database.upgradeDatabaseVersion();
+            await database.vacuum();
+            await database.optimize();
+            await configRepository.setInt('VRCX_databaseVersion', databaseVersion);
+            console.log('Database update complete.');
+            state.databaseVersion = databaseVersion;
+            databaseUpgradeState.value.visible = false;
+            return true;
+        } catch (err) {
+            console.error(err);
+            databaseUpgradeState.value.visible = false;
+            await modalStore.alert({
+                title: t('message.database.upgrade_failed_title'),
+                description: t('message.database.upgrade_failed_description'),
+                dismissible: false
+            });
+            AppApi.ShowDevTools();
+            return false;
         }
-        return true;
     }
 
     async function waitForDatabaseInit() {

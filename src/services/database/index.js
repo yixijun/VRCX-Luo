@@ -85,6 +85,10 @@ const database = {
         );
     },
 
+    initUnassignedTables() {
+        return this.initTables(sqliteService.forScope(unassignedDatabaseScope));
+    },
+
     async initTables(connection = sqliteService) {
         await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_location (id INTEGER PRIMARY KEY, created_at TEXT, location TEXT, world_id TEXT, world_name TEXT, time INTEGER, group_name TEXT, UNIQUE(created_at, location))`
