@@ -216,6 +216,13 @@
         </SettingsGroup>
 
         <SettingsGroup :title="t('view.settings.advanced_groups.database.header')">
+            <SettingsItem
+                :label="t('view.settings.advanced.advanced.sqlite_table_size.account_archive')"
+                :description="t('view.settings.advanced.advanced.sqlite_table_size.account_archive_description')">
+                <Button size="sm" variant="outline" @click="openAccountArchive">
+                    {{ t('view.settings.advanced.advanced.sqlite_table_size.account_archive_open') }}
+                </Button>
+            </SettingsItem>
             <SettingsItem :label="t('view.settings.advanced.advanced.sqlite_table_size.refresh')">
                 <Button size="sm" variant="outline" @click="getSqliteTableSizes">{{
                     t('view.settings.advanced.advanced.sqlite_table_size.refresh')
@@ -453,13 +460,23 @@
     import { authRequest, queryRequest } from '@/api';
     import { disableGameLogDialog } from '@/coordinators/gameLogCoordinator';
     import { clearVRCXCache } from '@/coordinators/vrcxCoordinator';
-    import { openExternalLink } from '@/shared/utils';
+    import { openExternalLink, openFolderGeneric } from '@/shared/utils';
+    import { toast } from 'vue-sonner';
     import { CRASH_RECOVERY_POLICY } from '@/shared/crashRecovery';
     import PhotonSettings from '../PhotonSettings.vue';
     import RegistryBackupDialog from '../../../Tools/dialogs/RegistryBackupDialog.vue';
     import SettingsGroup from '../SettingsGroup.vue';
     import SettingsItem from '../SettingsItem.vue';
     const { t } = useI18n();
+
+    async function openAccountArchive() {
+        try {
+            openFolderGeneric(await SQLite.GetLegacyBackupPath());
+        } catch (error) {
+            console.error('[AccountDatabase] Could not open the account archive', error);
+            toast.error(t('message.database.upgrade_failed_title'));
+        }
+    }
 
     const advancedSettingsStore = useAdvancedSettingsStore();
     const { enablePrimaryPasswordChange } = useAuthStore();

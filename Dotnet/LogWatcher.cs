@@ -24,13 +24,14 @@ namespace VRCX
         private static readonly Logger logger = LogManager.GetCurrentClassLogger();
         private Dictionary<string, LogContext> m_LogContextMap; // <FileName, LogContext>
         private DirectoryInfo m_LogDirectoryInfo;
-        private List<string[]> m_LogList;
-        private ReaderWriterLockSlim m_LogListLock;
         private bool m_FirstRun = true;
         private bool m_ResetLog;
-        private bool threadActive;
+        private volatile bool threadActive;
         private Thread? m_Thread;
         private DateTime tillDate;
+        private readonly object m_UpdateLock = new();
+        private readonly List<ArchivedGameLog> m_PendingArchive = new();
+        private readonly string m_LiveRun = Guid.NewGuid().ToString("N");
         public bool VrcClosedGracefully;
         private readonly ConcurrentQueue<string> m_LogQueue = new ConcurrentQueue<string>(); // for electron
         private static readonly Regex CleanId = new("[^a-zA-Z0-9_\\-~:()]", RegexOptions.Compiled);
@@ -49,8 +50,6 @@ namespace VRCX
             var logPath = Program.AppApiInstance.GetVRChatAppDataLocation();
             m_LogDirectoryInfo = new DirectoryInfo(logPath);
             m_LogContextMap = new Dictionary<string, LogContext>();
-            m_LogListLock = new ReaderWriterLockSlim();
-            m_LogList = new List<string[]>();
             m_Thread = new Thread(ThreadLoop)
             {
                 IsBackground = true
@@ -75,9 +74,17 @@ namespace VRCX
 
         public void SetDateTill(string date)
         {
-            tillDate = DateTime.Parse(date, CultureInfo.InvariantCulture, DateTimeStyles.None).ToUniversalTime();
-            threadActive = true;
-            logger.Info("SetDateTill: {0}", tillDate.ToLocalTime());
+            lock (m_UpdateLock)
+            {
+                tillDate = DateTime.Parse(date, CultureInfo.InvariantCulture, DateTimeStyles.None).ToUniversalTime();
+                threadActive = true;
+                logger.Info("SetDateTill: {0}", tillDate.ToLocalTime());
+            }
+        }
+
+        public void StopRecording()
+        {
+            lock (m_UpdateLock) threadActive = false;
         }
 
         private void ThreadLoop()
@@ -102,20 +109,19 @@ namespace VRCX
         /// </summary>
         private void Update()
         {
+            lock (m_UpdateLock)
+            {
+                if (threadActive && FlushArchive()) UpdateCore();
+            }
+        }
+
+        private void UpdateCore()
+        {
             if (m_ResetLog)
             {
                 m_FirstRun = true;
                 m_ResetLog = false;
                 m_LogContextMap.Clear();
-                m_LogListLock.EnterWriteLock();
-                try
-                {
-                    m_LogList.Clear();
-                }
-                finally
-                {
-                    m_LogListLock.ExitWriteLock();
-                }
             }
 
             var deletedNameSet = new HashSet<string>(m_LogContextMap.Keys);
@@ -137,14 +143,17 @@ namespace VRCX
                     if (DateTime.Compare(fileInfo.LastWriteTimeUtc, tillDate) < 0)
                         continue;
 
-                    if (m_LogContextMap.TryGetValue(fileInfo.Name, out var logContext))
+                    var source = $"{fileInfo.CreationTimeUtc.Ticks}:{fileInfo.Name}";
+                    if (m_LogContextMap.TryGetValue(fileInfo.Name, out var logContext) &&
+                        logContext.Source == source && logContext.Position <= fileInfo.Length)
                     {
                         deletedNameSet.Remove(fileInfo.Name);
                     }
                     else
                     {
-                        logContext = new LogContext();
-                        m_LogContextMap.Add(fileInfo.Name, logContext);
+                        logContext = new LogContext { Source = source };
+                        deletedNameSet.Remove(fileInfo.Name);
+                        m_LogContextMap[fileInfo.Name] = logContext;
                     }
 
                     if (logContext.Length == fileInfo.Length)
@@ -152,6 +161,7 @@ namespace VRCX
 
                     logContext.Length = fileInfo.Length;
                     ParseLog(fileInfo, logContext);
+                    if (!FlushArchive()) return;
                 }
             }
 
@@ -184,6 +194,7 @@ namespace VRCX
                         logContext.Position = stream.Position;
                         break;
                     }
+                    logContext.Line++;
 
                     if (line.Length == 0)
                     {
@@ -211,6 +222,11 @@ namespace VRCX
                         ))
                     {
                         lineDate = lineDate.ToUniversalTime();
+                        if (logContext.Ownership.Observe(line.Substring(34), lineDate, logContext.Line))
+                        {
+                            logContext.CurrentLocation = "";
+                            continue;
+                        }
                         // check if date is older than last database entry
                         if (DateTime.Compare(lineDate, tillDate) <= 0)
                         {
@@ -285,25 +301,35 @@ namespace VRCX
 
         private void AppendLog(string[] item)
         {
-            m_LogListLock.EnterWriteLock();
+            if (!m_LogContextMap.TryGetValue(item[0], out var context)) return;
+            if (item[2] == "location") context.CurrentLocation = item[3];
+            m_PendingArchive.Add(new ArchivedGameLog(context.Ownership.Owner, context.Source, context.Line,
+                context.CurrentLocation, JsonSerializer.Serialize(item), m_FirstRun ? "" : m_LiveRun));
+            if (item[2] is "vrc-quit" or "location-destination") context.CurrentLocation = "";
+            if (item[2] == "vrc-quit") context.Ownership.Reset();
+        }
+
+        private bool FlushArchive()
+        {
+            if (m_PendingArchive.Count == 0) return true;
             try
             {
-                if (!m_FirstRun)
-                {
-                    var logLine = JsonSerializer.Serialize(item);
+                SQLite.Instance.ArchiveGameLogs(m_PendingArchive);
+                var last = m_PendingArchive[^1];
+                m_PendingArchive.Clear();
+                var logLine = JsonSerializer.Serialize(new { run = m_LiveRun, source = last.Source, owner = last.Owner, live = !m_FirstRun });
 #if LINUX
-                    m_LogQueue.Enqueue(logLine);
+                m_LogQueue.Enqueue(logLine);
 #else
-                    if (MainForm.Instance != null && MainForm.Instance.Browser != null)
-                        MainForm.Instance.Browser.ExecuteScriptAsync("window?.$bridge?.addGameLogEvent", logLine);
+                if (MainForm.Instance != null && MainForm.Instance.Browser != null)
+                    MainForm.Instance.Browser.ExecuteScriptAsync("window?.$bridge?.addGameLogEvent", logLine);
 #endif
-                }
-
-                m_LogList.Add(item);
+                return true;
             }
-            finally
+            catch (Exception exception)
             {
-                m_LogListLock.ExitWriteLock();
+                logger.Error(exception, "Could not archive VRChat game logs");
+                return false;
             }
         }
 
@@ -1378,41 +1404,6 @@ namespace VRCX
             return true;
         }
 
-        public string[][] Get()
-        {
-            Update();
-
-            if (m_ResetLog == false &&
-                m_LogList.Count > 0)
-            {
-                m_LogListLock.EnterWriteLock();
-                try
-                {
-                    string[][] items;
-
-                    if (m_LogList.Count > 1000)
-                    {
-                        items = new string[1000][];
-                        m_LogList.CopyTo(0, items, 0, 1000);
-                        m_LogList.RemoveRange(0, 1000);
-                    }
-                    else
-                    {
-                        items = m_LogList.ToArray();
-                        m_LogList.Clear();
-                    }
-
-                    return items;
-                }
-                finally
-                {
-                    m_LogListLock.ExitWriteLock();
-                }
-            }
-
-            return new string[][] { };
-        }
-
         private static (string DisplayName, string UserId) ParseUserInfo(string userInfo)
         {
             string userDisplayName;
@@ -1436,6 +1427,10 @@ namespace VRCX
 
         private class LogContext
         {
+            public string Source = "";
+            public GameLogOwnership Ownership = new();
+            public string CurrentLocation = "";
+            public long Line;
             public bool AudioDeviceChanged;
             public string LastAudioDevice;
             public readonly HashSet<string> VideoPlaybackErrors = new(50);

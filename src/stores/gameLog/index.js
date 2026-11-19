@@ -1232,6 +1232,7 @@ export const useGameLogStore = defineStore('GameLog', () => {
         gameLogIsFriend,
         gameLogIsFavorite,
         gameLogTableLookup,
+        initGameLogTable,
         addGameLog,
         addGamelogLocationToDatabase,
 

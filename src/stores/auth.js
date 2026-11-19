@@ -1182,7 +1182,16 @@ export const useAuthStore = defineStore('Auth', () => {
      *
      */
     function loginComplete() {
-        loginCompletion = finishLogin(userStore.currentUser.id, totpChallengeVersion);
+        const version = totpChallengeVersion;
+        loginCompletion = finishLogin(userStore.currentUser.id, version).catch((error) => {
+            console.error('[AccountDatabase] Could not initialize account storage', error);
+            if (version === totpChallengeVersion) {
+                void modalStore.alert({
+                    title: t('message.database.upgrade_failed_title'),
+                    description: t('message.database.upgrade_failed_description')
+                });
+            }
+        });
         return loginCompletion;
     }
 
@@ -1193,13 +1202,14 @@ export const useAuthStore = defineStore('Auth', () => {
     }
 
     async function finishLogin(userId, version) {
-        await database.initUserTables(userId);
-        if (version !== totpChallengeVersion || userStore.currentUser.id !== userId) return;
+        const isCurrent = () => version === totpChallengeVersion && userStore.currentUser.id === userId;
+        const scope = await database.initUserTables(userId, AppDebug.endpointDomain, isCurrent);
+        if (!scope || !isCurrent()) return;
         advancedSettingsStore.runAvatarAutoCleanup(userId);
         await trackedNonFriendsStore.loadTrackedNonFriends();
         await manualRelationsStore.loadManualRelations();
-        if (version !== totpChallengeVersion || userStore.currentUser.id !== userId) return;
-        accountHub.setPrimary(userId, dbVars.userPrefix);
+        if (!isCurrent()) return;
+        accountHub.setPrimary(userId, dbVars.userPrefix, scope);
         watchState.isLoggedIn = true;
         AppApi.CheckGameRunning(); // restore state from hot-reload
 

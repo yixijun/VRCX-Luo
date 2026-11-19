@@ -40,7 +40,7 @@ export const useFeedStore = defineStore('Feed', () => {
     watch(
         [
             () => accountHub.viewMode,
-            () => accountHub.isMergedView ? accountHub.allUserPrefixes.join(',') : ''
+            () => accountHub.isMergedView ? accountHub.allSessions.map((session) => session.databaseScope).join(',') : ''
         ],
         () => {
             lookupVersion++;
@@ -159,8 +159,8 @@ export const useFeedStore = defineStore('Feed', () => {
     async function loadFeed(persistFilters) {
         const version = ++lookupVersion;
         const secondary = accountHub.selectedSecondary;
-        const prefixes = secondary ? [secondary.userPrefix]
-            : accountHub.isMergedView ? accountHub.allUserPrefixes : [];
+        const accounts = secondary ? [secondary]
+            : accountHub.isMergedView ? accountHub.allSessions : [];
         const search = feedTable.value.search.trim();
         const { dateFrom, dateTo, vip, filter } = feedTable.value;
         feedTable.value.loading = true;
@@ -172,9 +172,9 @@ export const useFeedStore = defineStore('Feed', () => {
             if (version !== lookupVersion) return;
 
             let rows;
-            if (prefixes.length) {
+            if (accounts.length) {
                 rows = await lookupAggregatedFeed(
-                    prefixes,
+                    accounts,
                     filter,
                     search || dateFrom || dateTo ? vrcxStore.searchLimit : vrcxStore.maxTableSize,
                     { search, dateFrom, dateTo }

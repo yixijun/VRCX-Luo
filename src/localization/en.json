@@ -1625,6 +1625,9 @@
                         "show_console": "Show Console"
                     },
                     "sqlite_table_size": {
+                        "account_archive": "Account database archive",
+                        "account_archive_description": "The folder contains the original database backup and a separate file for unassigned game logs.",
+                        "account_archive_open": "Open archive folder",
                         "header": "SQLite Table Size",
                         "refresh": "Refresh",
                         "gps": "GPS:",
@@ -4347,7 +4350,7 @@
         "secret": "TOTP key",
         "placeholder": "Base32 key or otpauth://totp/…",
         "local_storage": "Keys are encrypted on this device and scoped to each account. Backups cannot be decrypted by a different system user.",
-        "account_view_scope": "Secondary and merged views show friends and Feed in read-only mode.",
+        "account_view_scope": "Secondary and merged views show friends and Feed. Memos, favorites, and GameLog use the primary account.",
         "disconnect_secondary": "Disconnect {name}",
         "saved": "Key saved. Leave blank to keep it, or enter a new key to replace it.",
         "remove": "Remove saved key",

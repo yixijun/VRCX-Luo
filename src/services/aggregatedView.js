@@ -136,7 +136,7 @@ function buildUnionSelectsForPrefix(prefix, filters, options) {
     return selects;
 }
 
-function parseDbRow(dbRow) {
+function parseDbRow(dbRow, account) {
     const prefix = dbRow[0];
     const type = dbRow[5];
     const row = {
@@ -149,23 +149,9 @@ function parseDbRow(dbRow) {
     };
 
     // Attempt to map prefix to an accountId if it belongs to one of our sessions
-    row.$accountId = null;
-    row.$accountColor = null;
-    row.$accountLabel = null;
-    const session = accountHub.allSessions.find(s => {
-        /** @type {{ userPrefix?: string, dbPrefix?: string }} */
-        const account = s;
-        return (account.userPrefix || account.dbPrefix) === prefix;
-    });
-    if (session) {
-        row.$accountId = session.userId;
-        row.$accountColor = accountHub.getAccountColor(session.userId);
-        row.$accountLabel = session.label || session.userInfo?.displayName || session.userId;
-    } else if (prefix === accountHub.primaryPrefix) {
-        row.$accountId = accountHub.primaryId;
-        row.$accountColor = accountHub.getAccountColor(accountHub.primaryId);
-        row.$accountLabel = 'Primary';
-    }
+    row.$accountId = account.userId;
+    row.$accountColor = accountHub.getAccountColor(account.userId);
+    row.$accountLabel = account.label || account.userInfo?.displayName || account.userId;
 
     switch (type) {
         case 'GPS':
@@ -205,36 +191,34 @@ function parseDbRow(dbRow) {
 }
 
 /**
- * Query the merged feed from all active account prefixes.
- * @param {string[]} prefixes  DB table prefixes for all accounts
+ * Read each account from its own SQLite file, then project a combined view.
+ * @param {{userId: string, userPrefix: string, databaseScope: string, label?: string, userInfo?: {displayName?: string}}[]} accounts
  * @param {string[]} filters   Feed type filters ([], ['GPS'], ['Online','Offline'], ...)
  * @param {number}   [limit=500]
  * @param {{ search?: string, dateFrom?: string, dateTo?: string }} [options]
  * @returns {Promise<object[]>}
  */
-export async function lookupAggregatedFeed(prefixes, filters = [], limit = 500, options = {}) {
-    if (!prefixes || prefixes.length === 0) return [];
-
-    const allSelects = [];
-    for (const prefix of new Set(prefixes)) {
-        if (!/^[a-z_][a-z0-9_]*$/i.test(prefix)) throw new Error('Invalid account database prefix');
-        const selects = buildUnionSelectsForPrefix(prefix, filters, options);
-        allSelects.push(...selects);
-    }
-
-    if (allSelects.length === 0) return [];
-
-    const rows = [];
-    await sqliteService.execute(
-        (dbRow) => { rows.push(parseDbRow(dbRow)); },
-        `SELECT ${BASE_COLUMNS} FROM (${allSelects.join(' UNION ALL ')}) ORDER BY created_at DESC, id DESC LIMIT @limit`,
-        {
-            '@perTable': limit,
-            '@limit': limit,
-            ...(options.search ? { '@search': `%${options.search}%` } : {}),
-            ...(options.dateFrom ? { '@dateFrom': options.dateFrom } : {}),
-            ...(options.dateTo ? { '@dateTo': options.dateTo } : {})
-        }
-    );
-    return rows;
+export async function lookupAggregatedFeed(accounts, filters = [], limit = 500, options = {}) {
+    const byScope = new Map(accounts.map((account) => [account.databaseScope, account]));
+    const args = {
+        '@perTable': limit,
+        '@limit': limit,
+        ...(options.search ? { '@search': `%${options.search}%` } : {}),
+        ...(options.dateFrom ? { '@dateFrom': options.dateFrom } : {}),
+        ...(options.dateTo ? { '@dateTo': options.dateTo } : {})
+    };
+    const results = await Promise.all([...byScope.values()].map(async (account) => {
+        if (!/^[a-z_][a-z0-9_]*$/i.test(account.userPrefix)) throw new Error('Invalid account database prefix');
+        if (!account.databaseScope) throw new Error('No account database is bound');
+        const selects = buildUnionSelectsForPrefix(account.userPrefix, filters, options);
+        if (!selects.length) return [];
+        const rows = [];
+        await sqliteService.forScope(account.databaseScope).execute(
+            (dbRow) => { rows.push(parseDbRow(dbRow, account)); },
+            `SELECT ${BASE_COLUMNS} FROM (${selects.join(' UNION ALL ')}) ORDER BY created_at DESC, id DESC LIMIT @limit`,
+            args
+        );
+        return rows;
+    }));
+    return results.flat().sort((a, b) => b.created_at.localeCompare(a.created_at) || b.rowId - a.rowId).slice(0, limit);
 }

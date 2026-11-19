@@ -18,6 +18,7 @@ import { AppDebug } from './appConfig';
 import webApiService from './webapi.js';
 import * as workerTimers from 'worker-timers';
 import { useModalStore } from '../stores/modal';
+import { computeUserPrefix } from './accountDatabaseScope.js';
 
 // ── Utility ────────────────────────────────────────────────────────────────────
 
@@ -60,6 +61,7 @@ export class AccountSession {
         this.userId = userId;
         /** e.g. "usr1234abc" → "usr1234abc" (underscores/dashes stripped, leading digit → "_X") */
         this.userPrefix = computeUserPrefix(userId);
+        this.databaseScope = '';
         this.userInfo = reactive({ id: userId, displayName: '' });
         this.label = '?';
         /** @type {Map<string, SecondaryFriendContext>} */
@@ -158,9 +160,10 @@ export class AccountSession {
         this.label = currentUser.displayName || this.userId;
 
         // Initialise DB tables for this account
-        this._sqlite = (await import('./sqlite.js')).default;
+        const { openAccountDatabase } = await import('./database/index.js');
         this._checkOpen();
-        await this._initTables();
+        this._sqlite = await openAccountDatabase(this.userId, this._apiEndpoint);
+        this.databaseScope = this._sqlite.scope;
         this._checkOpen();
 
         // Load friends list
@@ -338,35 +341,6 @@ export class AccountSession {
     }
 
     // ── DB helpers ────────────────────────────────────────────────────────────
-
-    async _initTables() {
-        const p = this.userPrefix;
-        const sqliteService = this._sqlite;
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${p}_feed_gps (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, location TEXT, world_name TEXT, previous_location TEXT, time INTEGER, group_name TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${p}_feed_status (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, status TEXT, status_description TEXT, previous_status TEXT, previous_status_description TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${p}_feed_bio (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, bio TEXT, previous_bio TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${p}_feed_avatar (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, owner_id TEXT, avatar_name TEXT, current_avatar_image_url TEXT, current_avatar_thumbnail_image_url TEXT, previous_current_avatar_image_url TEXT, previous_current_avatar_thumbnail_image_url TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${p}_feed_online_offline (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, type TEXT, location TEXT, world_name TEXT, time INTEGER, group_name TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE INDEX IF NOT EXISTS ${p}_feed_online_offline_user_created_idx ON ${p}_feed_online_offline (user_id, created_at)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${p}_friend_log_current (user_id TEXT PRIMARY KEY, display_name TEXT, trust_level TEXT, friend_number INTEGER)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${p}_notifications (id TEXT PRIMARY KEY, created_at TEXT, type TEXT, sender_user_id TEXT, sender_username TEXT, receiver_user_id TEXT, message TEXT, world_id TEXT, world_name TEXT, image_url TEXT, invite_message TEXT, request_message TEXT, response_message TEXT, expired INTEGER)`
-        );
-    }
 
     _writeGPS(userId, displayName, location, worldName, previousLocation, groupName) {
         const p = this.userPrefix;
@@ -621,18 +595,4 @@ export class AccountSession {
             }
         }, 5 * 60 * 1000);
     }
-}
-
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-export function computeUserPrefix(userId) {
-    if (typeof userId !== 'string' || !/^[a-z0-9_-]+$/i.test(userId)) {
-        throw new Error('Invalid account ID');
-    }
-    let prefix = userId.replaceAll('-', '').replaceAll('_', '');
-    if (!prefix) throw new Error('Invalid account database prefix');
-    if (/^\d/.test(prefix)) {
-        prefix = '_' + prefix;
-    }
-    return prefix;
 }

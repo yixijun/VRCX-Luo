@@ -25,7 +25,6 @@ import {
 } from '../coordinators/userCoordinator';
 import { useFavoriteStore } from './favorite';
 import { useFriendStore } from './friend';
-import { useGameLogStore } from './gameLog';
 import { useInstanceStore } from './instance';
 import { useLocationStore } from './location';
 import { useModalStore } from './modal';
@@ -43,7 +42,6 @@ export const usePhotonStore = defineStore('Photon', () => {
     const userStore = useUserStore();
     const friendStore = useFriendStore();
     const instanceStore = useInstanceStore();
-    const gameLogStore = useGameLogStore();
     const modalStore = useModalStore();
     const notificationStore = useNotificationStore();
     const locationStore = useLocationStore();
@@ -1112,8 +1110,7 @@ export const usePhotonStore = defineStore('Photon', () => {
                     type: 'ChatBoxMessage',
                     text
                 };
-                notificationStore.queueGameLogNoty(entry);
-                gameLogStore.addGameLog(entry);
+                void addPhotonEventToGameLog(entry);
                 break;
             case 70:
                 // Portal Spawn
@@ -1379,16 +1376,10 @@ export const usePhotonStore = defineStore('Photon', () => {
     }
 
     async function addPhotonEventToGameLog(entry) {
-        notificationStore.queueGameLogNoty(entry);
-        let persistedEntry;
-        if (entry.type === 'PortalSpawn') {
-            persistedEntry =
-                await database.addGamelogPortalSpawnToDatabase(entry);
-        } else if (entry.type === 'Event') {
-            persistedEntry = await database.addGamelogEventToDatabase(entry);
-        }
-        if (persistedEntry) {
-            gameLogStore.addGameLog(persistedEntry);
+        try {
+            await database.archiveUnassignedGameLog({ ...entry, location: '' });
+        } catch (error) {
+            console.error('[GameLog] Could not archive a Photon event', error);
         }
     }
 
@@ -1731,8 +1722,7 @@ export const usePhotonStore = defineStore('Photon', () => {
                     imageUrl: avatar.imageUrl,
                     thumbnailImageUrl: avatar.thumbnailImageUrl
                 };
-                notificationStore.queueGameLogNoty(entry);
-                gameLogStore.addGameLog(entry);
+                void addPhotonEventToGameLog(entry);
                 addEntryPhotonEvent({
                     photonId,
                     displayName: user.displayName,

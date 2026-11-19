@@ -12,6 +12,7 @@ import { watchState } from '../services/watchState';
 import { accountHub } from '../services/accountHub';
 import configRepository from '../services/config';
 import webApiService from '../services/webapi';
+import sqliteService from '../services/sqlite';
 /**
  * Runs the shared logout side effects (including goodbye notification).
  */
@@ -37,13 +38,16 @@ export async function runLogoutFlow() {
     await authStore.updateStoredUser(userStore.currentUser);
     await queryCache.cancelAll();
     queryCache.clear();
-    webApiService.clearCookies();
+    await webApiService.clearCookies();
     authStore.loginForm.lastUserLoggedIn = '';
     await configRepository.remove('lastUserLoggedIn');
     authStore.setAttemptingAutoLogin(false);
     authStore.state.autoLoginAttempts.clear();
     closeWebSocket();
     await redirectToLogin();
+    // A renderer keeps its first account's database binding. Any pending work
+    // can complete only against that binding before the next sign-in.
+    if (sqliteService.hasPrimaryScope) window.location.reload();
 }
 
 /**

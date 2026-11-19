@@ -20,6 +20,10 @@ import { userProfile } from './userProfile.js';
 import { worldFavorites } from './worldFavorites.js';
 import { printFavorites } from './printFavorites.js';
 import sqliteService from '../sqlite.js';
+import {
+    computeUserPrefix,
+    unassignedDatabaseScope
+} from '../accountDatabaseScope.js';
 const dbVars = {
     userId: '',
     userPrefix: '',
@@ -58,194 +62,94 @@ const database = {
         dbVars.searchTableSize = limit;
     },
 
-    async initUserTables(userId) {
+    async initUserTables(userId, endpoint, isCurrent = () => true) {
+        const connection = await openAccountDatabase(userId, endpoint);
+        if (!isCurrent()) return undefined;
+        sqliteService.setPrimaryScope(connection.scope);
         dbVars.userId = userId;
-        dbVars.userPrefix = userId.replaceAll('-', '').replaceAll('_', '');
-        // Fix escape, add underscore if prefix starts with a number
-        if (dbVars.userPrefix.match(/^\d/)) {
-            dbVars.userPrefix = '_' + dbVars.userPrefix;
-        }
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_feed_gps (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, location TEXT, world_name TEXT, previous_location TEXT, time INTEGER, group_name TEXT)`
+        dbVars.userPrefix = computeUserPrefix(userId);
+        return connection.scope;
+    },
+
+    async archiveUnassignedGameLog(entry) {
+        const connection = sqliteService.forScope(unassignedDatabaseScope);
+        await connection.executeNonQuery(
+            'CREATE TABLE IF NOT EXISTS unassigned_external_events (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL)'
         );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_feed_status (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, status TEXT, status_description TEXT, previous_status TEXT, previous_status_description TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_feed_bio (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, bio TEXT, previous_bio TEXT, bio_links TEXT, previous_bio_links TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_feed_avatar (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, owner_id TEXT, avatar_name TEXT, current_avatar_image_url TEXT, current_avatar_thumbnail_image_url TEXT, previous_current_avatar_image_url TEXT, previous_current_avatar_thumbnail_image_url TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_feed_online_offline (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, type TEXT, location TEXT, world_name TEXT, time INTEGER, group_name TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_feed_online_offline_user_created_idx ON ${dbVars.userPrefix}_feed_online_offline (user_id, created_at)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_feed_gps_user_created_idx ON ${dbVars.userPrefix}_feed_gps (user_id, created_at)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_feed_status_user_created_idx ON ${dbVars.userPrefix}_feed_status (user_id, created_at)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_activity_sync_state_v2 (
-                user_id TEXT PRIMARY KEY,
-                updated_at TEXT NOT NULL DEFAULT '',
-                is_self INTEGER NOT NULL DEFAULT 0,
-                source_last_created_at TEXT NOT NULL DEFAULT '',
-                pending_session_start_at INTEGER,
-                cached_range_days INTEGER NOT NULL DEFAULT 0
-            )`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_activity_sessions_v2 (
-                session_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT NOT NULL,
-                start_at INTEGER NOT NULL,
-                end_at INTEGER NOT NULL,
-                is_open_tail INTEGER NOT NULL DEFAULT 0,
-                source_revision TEXT NOT NULL DEFAULT ''
-            )`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_activity_sessions_v2_user_start_idx ON ${dbVars.userPrefix}_activity_sessions_v2 (user_id, start_at)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_activity_sessions_v2_user_end_idx ON ${dbVars.userPrefix}_activity_sessions_v2 (user_id, end_at)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_activity_bucket_cache_v2 (
-                user_id TEXT NOT NULL,
-                target_user_id TEXT NOT NULL DEFAULT '',
-                range_days INTEGER NOT NULL,
-                view_kind TEXT NOT NULL,
-                exclude_key TEXT NOT NULL DEFAULT '',
-                bucket_version INTEGER NOT NULL DEFAULT 1,
-                raw_buckets_json TEXT NOT NULL DEFAULT '[]',
-                normalized_buckets_json TEXT NOT NULL DEFAULT '[]',
-                built_from_cursor TEXT NOT NULL DEFAULT '',
-                summary_json TEXT NOT NULL DEFAULT '{}',
-                built_at TEXT NOT NULL DEFAULT '',
-                PRIMARY KEY (user_id, target_user_id, range_days, view_kind, exclude_key)
-            )`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_friend_log_current (user_id TEXT PRIMARY KEY, display_name TEXT, trust_level TEXT, friend_number INTEGER)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_friend_log_history (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, user_id TEXT, display_name TEXT, previous_display_name TEXT, trust_level TEXT, previous_trust_level TEXT, friend_number INTEGER)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE INDEX IF NOT EXISTS ${dbVars.userPrefix}_friend_log_history_user_id_idx ON ${dbVars.userPrefix}_friend_log_history (user_id)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_notifications (id TEXT PRIMARY KEY, created_at TEXT, type TEXT, sender_user_id TEXT, sender_username TEXT, receiver_user_id TEXT, message TEXT, world_id TEXT, world_name TEXT, image_url TEXT, invite_message TEXT, request_message TEXT, response_message TEXT, expired INTEGER)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_notifications_v2 (id TEXT PRIMARY KEY, created_at TEXT, updated_at TEXT, expires_at TEXT, type TEXT, link TEXT, link_text TEXT, message TEXT, title TEXT, image_url TEXT, seen INTEGER, sender_user_id TEXT, sender_username TEXT, data TEXT, responses TEXT, details TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_moderation (user_id TEXT PRIMARY KEY, updated_at TEXT, display_name TEXT, block INTEGER, mute INTEGER)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_avatar_history (avatar_id TEXT PRIMARY KEY, created_at TEXT, time INTEGER)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_notes (user_id TEXT PRIMARY KEY, display_name TEXT, note TEXT, created_at TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_mutual_graph_friends (friend_id TEXT PRIMARY KEY)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_mutual_graph_links (friend_id TEXT NOT NULL, mutual_id TEXT NOT NULL, PRIMARY KEY(friend_id, mutual_id))`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_mutual_graph_links_old (friend_id TEXT NOT NULL, mutual_id TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY(friend_id, mutual_id))`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_mutual_graph_friends_old (friend_id TEXT PRIMARY KEY, last_updated TEXT NOT NULL)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_mutual_graph_meta (friend_id TEXT PRIMARY KEY, last_fetched_at TEXT, opted_out INTEGER DEFAULT 0)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_tracked_nonfriends (user_id TEXT PRIMARY KEY, display_name TEXT, added_at TEXT)`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_manual_relations_MANUEL (user_id_a TEXT NOT NULL, user_id_b TEXT NOT NULL, relation_type TEXT NOT NULL DEFAULT 'friend', added_at TEXT, PRIMARY KEY(user_id_a, user_id_b))`
-        );
-        await sqliteService.executeNonQuery(
-            `CREATE TABLE IF NOT EXISTS ${dbVars.userPrefix}_user_profile (user_id TEXT PRIMARY KEY, bio TEXT, bio_links TEXT, updated_at TEXT)`
+        await connection.executeNonQuery(
+            'INSERT INTO unassigned_external_events (created_at, payload) VALUES (@date, @payload)',
+            {
+                '@date': entry.created_at,
+                '@payload': JSON.stringify(entry)
+            }
         );
     },
 
-    async initTables() {
-        await sqliteService.executeNonQuery(
+    async initTables(connection = sqliteService) {
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_location (id INTEGER PRIMARY KEY, created_at TEXT, location TEXT, world_id TEXT, world_name TEXT, time INTEGER, group_name TEXT, UNIQUE(created_at, location))`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE INDEX IF NOT EXISTS gamelog_location_created_at_idx ON gamelog_location (created_at)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE INDEX IF NOT EXISTS idx_gamelog_location_world_created ON gamelog_location (world_id, created_at)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER, UNIQUE(created_at, type, display_name))`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE INDEX IF NOT EXISTS idx_gamelog_jl_location ON gamelog_join_leave (location)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE INDEX IF NOT EXISTS idx_gamelog_jl_user_created ON gamelog_join_leave (user_id, created_at)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE INDEX IF NOT EXISTS idx_gamelog_jl_display_created ON gamelog_join_leave (display_name, created_at)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_portal_spawn (id INTEGER PRIMARY KEY, created_at TEXT, display_name TEXT, location TEXT, user_id TEXT, instance_id TEXT, world_name TEXT, UNIQUE(created_at, display_name))`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_video_play (id INTEGER PRIMARY KEY, created_at TEXT, video_url TEXT, video_name TEXT, video_id TEXT, location TEXT, display_name TEXT, user_id TEXT, UNIQUE(created_at, video_url))`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_resource_load (id INTEGER PRIMARY KEY, created_at TEXT, resource_url TEXT, resource_type TEXT, location TEXT, UNIQUE(created_at, resource_url))`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_event (id INTEGER PRIMARY KEY, created_at TEXT, data TEXT, UNIQUE(created_at, data))`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_external (id INTEGER PRIMARY KEY, created_at TEXT, message TEXT, display_name TEXT, user_id TEXT, location TEXT, UNIQUE(created_at, message))`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS cache_avatar (id TEXT PRIMARY KEY, added_at TEXT, author_id TEXT, author_name TEXT, created_at TEXT, description TEXT, image_url TEXT, name TEXT, release_status TEXT, thumbnail_image_url TEXT, updated_at TEXT, version INTEGER)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS cache_world (id TEXT PRIMARY KEY, added_at TEXT, author_id TEXT, author_name TEXT, created_at TEXT, description TEXT, image_url TEXT, name TEXT, release_status TEXT, thumbnail_image_url TEXT, updated_at TEXT, version INTEGER)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS favorite_world (id INTEGER PRIMARY KEY, created_at TEXT, world_id TEXT, group_name TEXT)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS favorite_print (id INTEGER PRIMARY KEY, print_id TEXT UNIQUE, created_at TEXT)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS favorite_avatar (id INTEGER PRIMARY KEY, created_at TEXT, avatar_id TEXT, group_name TEXT)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS favorite_friend (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, group_name TEXT)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS memos (user_id TEXT PRIMARY KEY, edited_at TEXT, memo TEXT)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS world_memos (world_id TEXT PRIMARY KEY, edited_at TEXT, memo TEXT)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS avatar_memos (avatar_id TEXT PRIMARY KEY, edited_at TEXT, memo TEXT)`
         );
-        await sqliteService.executeNonQuery(
+        await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS avatar_tags (avatar_id TEXT NOT NULL, tag TEXT NOT NULL, color TEXT, PRIMARY KEY (avatar_id, tag))`
         );
     },
@@ -267,5 +171,131 @@ const database = {
     }
 };
 
+async function openAccountDatabase(userId, endpoint) {
+    const prefix = computeUserPrefix(userId);
+    const connection = await sqliteService.openAccount(userId, endpoint);
+    await database.initTables(connection);
+    await createAccountTables(connection, prefix);
+    await connection.migrateAccount();
+    return connection;
+}
+
+async function createAccountTables(connection, prefix) {
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_feed_gps (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, location TEXT, world_name TEXT, previous_location TEXT, time INTEGER, group_name TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_feed_status (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, status TEXT, status_description TEXT, previous_status TEXT, previous_status_description TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_feed_bio (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, bio TEXT, previous_bio TEXT, bio_links TEXT, previous_bio_links TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_feed_avatar (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, owner_id TEXT, avatar_name TEXT, current_avatar_image_url TEXT, current_avatar_thumbnail_image_url TEXT, previous_current_avatar_image_url TEXT, previous_current_avatar_thumbnail_image_url TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_feed_online_offline (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, type TEXT, location TEXT, world_name TEXT, time INTEGER, group_name TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE INDEX IF NOT EXISTS ${prefix}_feed_online_offline_user_created_idx ON ${prefix}_feed_online_offline (user_id, created_at)`
+    );
+    await connection.executeNonQuery(
+        `CREATE INDEX IF NOT EXISTS ${prefix}_feed_gps_user_created_idx ON ${prefix}_feed_gps (user_id, created_at)`
+    );
+    await connection.executeNonQuery(
+        `CREATE INDEX IF NOT EXISTS ${prefix}_feed_status_user_created_idx ON ${prefix}_feed_status (user_id, created_at)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_activity_sync_state_v2 (
+                user_id TEXT PRIMARY KEY,
+                updated_at TEXT NOT NULL DEFAULT '',
+                is_self INTEGER NOT NULL DEFAULT 0,
+                source_last_created_at TEXT NOT NULL DEFAULT '',
+                pending_session_start_at INTEGER,
+                cached_range_days INTEGER NOT NULL DEFAULT 0
+            )`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_activity_sessions_v2 (
+                session_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                start_at INTEGER NOT NULL,
+                end_at INTEGER NOT NULL,
+                is_open_tail INTEGER NOT NULL DEFAULT 0,
+                source_revision TEXT NOT NULL DEFAULT ''
+            )`
+    );
+    await connection.executeNonQuery(
+        `CREATE INDEX IF NOT EXISTS ${prefix}_activity_sessions_v2_user_start_idx ON ${prefix}_activity_sessions_v2 (user_id, start_at)`
+    );
+    await connection.executeNonQuery(
+        `CREATE INDEX IF NOT EXISTS ${prefix}_activity_sessions_v2_user_end_idx ON ${prefix}_activity_sessions_v2 (user_id, end_at)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_activity_bucket_cache_v2 (
+                user_id TEXT NOT NULL,
+                target_user_id TEXT NOT NULL DEFAULT '',
+                range_days INTEGER NOT NULL,
+                view_kind TEXT NOT NULL,
+                exclude_key TEXT NOT NULL DEFAULT '',
+                bucket_version INTEGER NOT NULL DEFAULT 1,
+                raw_buckets_json TEXT NOT NULL DEFAULT '[]',
+                normalized_buckets_json TEXT NOT NULL DEFAULT '[]',
+                built_from_cursor TEXT NOT NULL DEFAULT '',
+                summary_json TEXT NOT NULL DEFAULT '{}',
+                built_at TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (user_id, target_user_id, range_days, view_kind, exclude_key)
+            )`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_friend_log_current (user_id TEXT PRIMARY KEY, display_name TEXT, trust_level TEXT, friend_number INTEGER)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_friend_log_history (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, user_id TEXT, display_name TEXT, previous_display_name TEXT, trust_level TEXT, previous_trust_level TEXT, friend_number INTEGER)`
+    );
+    await connection.executeNonQuery(
+        `CREATE INDEX IF NOT EXISTS ${prefix}_friend_log_history_user_id_idx ON ${prefix}_friend_log_history (user_id)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_notifications (id TEXT PRIMARY KEY, created_at TEXT, type TEXT, sender_user_id TEXT, sender_username TEXT, receiver_user_id TEXT, message TEXT, world_id TEXT, world_name TEXT, image_url TEXT, invite_message TEXT, request_message TEXT, response_message TEXT, expired INTEGER)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_notifications_v2 (id TEXT PRIMARY KEY, created_at TEXT, updated_at TEXT, expires_at TEXT, type TEXT, link TEXT, link_text TEXT, message TEXT, title TEXT, image_url TEXT, seen INTEGER, sender_user_id TEXT, sender_username TEXT, data TEXT, responses TEXT, details TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_moderation (user_id TEXT PRIMARY KEY, updated_at TEXT, display_name TEXT, block INTEGER, mute INTEGER)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_avatar_history (avatar_id TEXT PRIMARY KEY, created_at TEXT, time INTEGER)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_notes (user_id TEXT PRIMARY KEY, display_name TEXT, note TEXT, created_at TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_friends (friend_id TEXT PRIMARY KEY)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_links (friend_id TEXT NOT NULL, mutual_id TEXT NOT NULL, PRIMARY KEY(friend_id, mutual_id))`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_links_old (friend_id TEXT NOT NULL, mutual_id TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY(friend_id, mutual_id))`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_friends_old (friend_id TEXT PRIMARY KEY, last_updated TEXT NOT NULL)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_meta (friend_id TEXT PRIMARY KEY, last_fetched_at TEXT, opted_out INTEGER DEFAULT 0)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_tracked_nonfriends (user_id TEXT PRIMARY KEY, display_name TEXT, added_at TEXT)`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_manual_relations_MANUEL (user_id_a TEXT NOT NULL, user_id_b TEXT NOT NULL, relation_type TEXT NOT NULL DEFAULT 'friend', added_at TEXT, PRIMARY KEY(user_id_a, user_id_b))`
+    );
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_user_profile (user_id TEXT PRIMARY KEY, bio TEXT, bio_links TEXT, updated_at TEXT)`
+    );
+}
+
 window.database = database;
-export { database, dbVars };
+export { database, dbVars, openAccountDatabase };

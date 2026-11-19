@@ -1,6 +1,6 @@
 /** Registry of authenticated sessions and the selected friends/Feed scope. */
 import { markRaw, reactive } from 'vue';
-import { AccountSession, computeUserPrefix } from './accountSession.js';
+import { AccountSession } from './accountSession.js';
 
 const colors = [
     '#4ade80',
@@ -13,7 +13,7 @@ const colors = [
     '#f87171'
 ];
 
-/** @typedef {{ userId: string, userPrefix: string, userInfo: { id: string, displayName: string }, label: string, friendsCache: Map<string, object> }} PrimarySession */
+/** @typedef {{ userId: string, userPrefix: string, databaseScope: string, userInfo: { id: string, displayName: string }, label: string, friendsCache: Map<string, object> }} PrimarySession */
 const state = reactive({
     /** @type {Map<string, PrimarySession | AccountSession>} */
     sessions: new Map(),
@@ -88,13 +88,14 @@ export const accountHub = {
         );
     },
 
-    setPrimary(userId, userPrefix) {
+    setPrimary(userId, userPrefix, databaseScope = '') {
         if (state.primaryId === userId) return;
         this.reset();
         state.primaryId = userId;
         register({
             userId,
             userPrefix,
+            databaseScope,
             userInfo: { id: userId, displayName: '' },
             label: '',
             friendsCache: new Map()
@@ -113,23 +114,10 @@ export const accountHub = {
         if (!this.primarySession)
             throw new Error('Primary account is required');
         const userId = savedEntry?.user?.id;
-        const prefix = computeUserPrefix(userId);
+        if (!userId) throw new Error('Invalid account ID');
         if (state.sessions.has(userId)) return;
         const existing = pending.get(userId);
         if (existing) return existing.result;
-
-        const current = [
-            ...this.allSessions,
-            ...[...pending.values()].map(({ session }) => session)
-        ];
-        if (
-            current.some(
-                (session) =>
-                    session.userPrefix.toLowerCase() === prefix.toLowerCase()
-            )
-        ) {
-            throw new Error('Account database prefix is already in use');
-        }
 
         const session = markRaw(new AccountSession(userId));
         const result = Promise.resolve().then(async () => {

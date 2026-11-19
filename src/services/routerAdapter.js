@@ -10,6 +10,6 @@ export async function redirectToLogin({
 } = {}) {
     const { router } = await loadRouter();
     if (router.currentRoute.value.name !== 'login') {
-        router.replace({ name: 'login' }).catch(() => {});
+        await router.replace({ name: 'login' }).catch(() => {});
     }
 }

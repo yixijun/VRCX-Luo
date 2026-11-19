@@ -1644,6 +1644,9 @@
                         "show_console": "显示界面调试工具"
                     },
                     "sqlite_table_size": {
+                        "account_archive": "账号数据归档",
+                        "account_archive_description": "文件夹内有迁移前的旧库备份，以及单独存放的待归属游戏日志。",
+                        "account_archive_open": "打开归档文件夹",
                         "header": "SQLite 数据库信息",
                         "refresh": "刷新",
                         "gps": "位置变动：",
@@ -4411,7 +4414,7 @@
         "secret": "TOTP 密钥",
         "placeholder": "Base32 密钥或 otpauth://totp/…",
         "local_storage": "密钥在本机加密并按账号保存。备份中的密钥无法在其他系统用户下解密。",
-        "account_view_scope": "副账号和合并视图只读显示好友和动态。",
+        "account_view_scope": "副账号和合并视图显示好友与动态。备注、收藏和游戏日志使用主账号的数据。",
         "disconnect_secondary": "断开副账号 {name}",
         "saved": "已保存密钥。留空可保留，输入新密钥可替换。",
         "remove": "移除已保存的密钥",

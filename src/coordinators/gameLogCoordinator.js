@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import { watch } from 'vue';
 import {
     createJoinLeaveEntry,
     createLocationEntry,
@@ -14,6 +15,10 @@ import {
 import { i18n } from '../plugins/i18n';
 import { AppDebug, logWebRequest } from '../services/appConfig';
 import { database } from '../services/database';
+import { projectArchivedGameLog } from '../services/database/gameLogArchiveProjection';
+import { accountHub } from '../services/accountHub.js';
+import sqliteService from '../services/sqlite';
+import { unassignedDatabaseScope } from '../services/accountDatabaseScope.js';
 import {
     runLastLocationResetFlow,
     runUpdateCurrentUserLocationFlow
@@ -38,8 +43,9 @@ import { useVrStore } from '../stores/vr';
 import { useVrcxStore } from '../stores/vrcx';
 import gameLogService from '../services/gameLog.js';
 import { useManualRelationsStore } from '../stores/manualRelations';
-import * as workerTimers from 'worker-timers';
 import configRepository from '../services/config';
+
+let liveGameSource = '';
 /**
  * Loads the player list from game log history and syncs it to
  * locationStore, instanceStore, vrStore, and userStore.
@@ -52,7 +58,7 @@ export async function tryLoadPlayerList() {
     const instanceStore = useInstanceStore();
     const vrStore = useVrStore();
 
-    if (!gameStore.isGameRunning) {
+    if (!gameStore.isGameRunning || !liveGameSource) {
         return;
     }
     console.log('Loading player list from game log...');
@@ -275,7 +281,7 @@ export async function addGameLogEntry(gameLog, location) {
                 location,
                 userId
             );
-            database.addGamelogJoinLeaveToDatabase(entry);
+            persistedEntryPromise = database.addGamelogJoinLeaveToDatabase(entry);
 
             // 检查当前进房玩家是否与房间内的某人存在推荐关系
             if (
@@ -342,9 +348,6 @@ export async function addGameLogEntry(gameLog, location) {
                 database.addGamelogJoinLeaveToDatabase(entry);
             break;
         case 'portal-spawn':
-            if (vrcxStore.ipcEnabled && gameStore.isGameRunning) {
-                break;
-            }
             entry = createPortalSpawnEntry(gameLog.dt, location);
             persistedEntryPromise =
                 database.addGamelogPortalSpawnToDatabase(entry);
@@ -599,54 +602,80 @@ async function checkYoutubeBotError(videoError) {
 }
 
 /**
- * Parses raw game log JSON and delegates to addGameLogEntry.
- * Called from C# / updateLoop.
+ * The host journals the batch before notifying either renderer. Only the
+ * primary account's own journal can drive its game state and notifications.
  * @param {string} json
  */
-export async function addGameLogEvent(json) {
-    const locationStore = useLocationStore();
+export function addGameLogEvent(json) {
+    return gameLogService.enqueueDrain(() => drainAccountGameLog(json));
+}
 
-    const rawLogs = JSON.parse(json);
-    const gameLog = gameLogService.parseRawGameLog(
-        rawLogs[1],
-        rawLogs[2],
-        rawLogs.slice(3)
-    );
-    if (
-        AppDebug.debugGameLog &&
-        gameLog.type !== 'photon-id' &&
-        gameLog.type !== 'api-request' &&
-        gameLog.type !== 'udon-exception'
-    ) {
-        console.log('gameLog:', gameLog);
+async function drainAccountGameLog(json) {
+    const primary = accountHub.primarySession;
+    if (!watchState.isLoggedIn || !primary?.databaseScope || useAdvancedSettingsStore().gameLogDisabled) return;
+    const pulse = JSON.parse(json);
+    if (pulse?.live && pulse.owner !== primary.userId && liveGameSource) {
+        liveGameSource = '';
+        const locationStore = useLocationStore();
+        locationStore.setLastLocation({ date: null, location: '', name: '', playerList: new Map(), friendList: new Map() });
+        locationStore.setLastLocationDestination('');
+        locationStore.setLastLocationDestinationTime(0);
+        runUpdateCurrentUserLocationFlow();
     }
-    await addGameLogEntry(gameLog, locationStore.lastLocation.location);
+
+    let refreshHistory = false;
+    const isCurrent = () => watchState.isLoggedIn && accountHub.primarySession === primary;
+    while (isCurrent()) {
+        const rows = await gameLogService.listPending(primary.databaseScope);
+        if (!rows.length) break;
+        for (const row of rows) {
+            if (!isCurrent()) return;
+            const [, dt, type, ...args] = JSON.parse(row.payload);
+            const log = gameLogService.parseRawGameLog(dt, type, args);
+            const age = Date.now() - Date.parse(dt);
+            const live = pulse?.live && pulse.owner === primary.userId &&
+                pulse.source === row.source && row.liveRun === pulse.run && age >= -1000 && age < 15000;
+            if (live) {
+                liveGameSource = row.source;
+                if (AppDebug.debugGameLog && !['photon-id', 'api-request', 'udon-exception'].includes(type)) {
+                    console.log('gameLog:', log);
+                }
+                await addGameLogEntry(log, row.location);
+                if (type === 'vrc-quit') liveGameSource = '';
+            } else {
+                const persisted = await projectArchivedGameLog(database, log, row.location, useGeneralSettingsStore());
+                refreshHistory ||= Boolean(persisted);
+            }
+            await gameLogService.markProcessed(primary.databaseScope, row.id);
+        }
+    }
+    if (refreshHistory && isCurrent()) await useGameLogStore().initGameLogTable();
 }
 
 /**
  * Starts game log processing from the database tail.
  */
 export async function getGameLogTable() {
-    await database.initTables();
-    const dateTill = await database.getLastDateGameLogDatabase();
-    await updateGameLog(dateTill);
-}
-
-/**
- * Fetches all game log entries since dateTill and processes them.
- * @param {string} dateTill
- */
-async function updateGameLog(dateTill) {
-    await gameLogService.setDateTill(dateTill);
-    await new Promise((resolve) => {
-        workerTimers.setTimeout(resolve, 10000);
-    });
-    let location = '';
-    for (const gameLog of await gameLogService.getAll()) {
-        if (gameLog.type === 'location') {
-            location = gameLog.location;
+    const advancedSettings = useAdvancedSettingsStore();
+    watch(() => watchState.isLoggedIn, (loggedIn) => {
+        liveGameSource = '';
+        if (loggedIn) void addGameLogEvent('null').catch(() => {});
+    }, { immediate: true });
+    watch(() => advancedSettings.gameLogDisabled, async (disabled) => {
+        if (disabled) {
+            await gameLogService.stopRecording();
+        } else {
+            const resume = new Date().toJSON();
+            await configRepository.setString('VRCX_gameLogRecordingResumeAt', resume);
+            await gameLogService.setDateTill(resume);
         }
-        await addGameLogEntry(gameLog, location);
+    });
+    await database.initTables(sqliteService.forScope(unassignedDatabaseScope));
+    if (!(await configRepository.getBool('VRCX_gameLogDisabled', false))) {
+        const resume = Date.parse(await configRepository.getString('VRCX_gameLogRecordingResumeAt', ''));
+        const start = new Date(Number.isFinite(resume) ? resume : Date.now() - 86400000).toJSON();
+        if (!Number.isFinite(resume)) await configRepository.setString('VRCX_gameLogRecordingResumeAt', start);
+        await gameLogService.setDateTill(start);
     }
 }
 

@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
-using System.IO;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Threading;
 
 namespace VRCX
@@ -13,6 +11,7 @@ namespace VRCX
         public static SQLite Instance;
         private readonly ReaderWriterLockSlim m_ConnectionLock;
         private SQLiteConnection m_Connection;
+        private AccountDatabaseStorage m_Accounts;
 
         static SQLite()
         {
@@ -37,27 +36,60 @@ namespace VRCX
             m_Connection = new SQLiteConnection($"Data Source=\"{dataSource}\";Version=3;PRAGMA locking_mode=NORMAL;PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;PRAGMA optimize=0x10002;", true);
 
             m_Connection.Open();
+            m_Accounts = new AccountDatabaseStorage(dataSource, m_Connection);
         }
 
         public void Exit()
         {
+            m_Accounts.Dispose();
             m_Connection.Close();
             m_Connection.Dispose();
         }
 
         // for Electron
-        public string ExecuteJson(string sql, IDictionary<string, object>? args = null)
+        public string OpenAccount(string userId, string endpoint)
         {
-            var result = Execute(sql, args);
+            m_ConnectionLock.EnterWriteLock();
+            try { return m_Accounts.OpenAccount(userId, endpoint); }
+            finally { m_ConnectionLock.ExitWriteLock(); }
+        }
+
+        public void MigrateAccount(string scope)
+        {
+            m_ConnectionLock.EnterWriteLock();
+            try { m_Accounts.MigrateAccount(scope); }
+            finally { m_ConnectionLock.ExitWriteLock(); }
+        }
+
+        public string GetLegacyBackupPath()
+        {
+            m_ConnectionLock.EnterWriteLock();
+            try { return m_Accounts.PrepareBackup(); }
+            finally { m_ConnectionLock.ExitWriteLock(); }
+        }
+
+        internal void ArchiveGameLogs(IEnumerable<ArchivedGameLog> entries)
+        {
+            m_ConnectionLock.EnterWriteLock();
+            try { m_Accounts.ArchiveGameLogs(entries); }
+            finally { m_ConnectionLock.ExitWriteLock(); }
+        }
+
+        private SQLiteConnection ConnectionFor(string? scope) =>
+            scope == null ? m_Connection : m_Accounts.GetConnection(scope);
+
+        public string ExecuteJson(string sql, IDictionary<string, object>? args = null, string? scope = null)
+        {
+            var result = Execute(sql, args, scope);
             return JsonSerializer.Serialize(result);
         }
 
-        public object[][] Execute(string sql, IDictionary<string, object>? args = null)
+        public object[][] Execute(string sql, IDictionary<string, object>? args = null, string? scope = null)
         {
-            m_ConnectionLock.EnterReadLock();
+            m_ConnectionLock.EnterWriteLock();
             try
             {
-                using var command = new SQLiteCommand(sql, m_Connection);
+                using var command = new SQLiteCommand(sql, ConnectionFor(scope));
                 if (args != null)
                 {
                     foreach (var arg in args)
@@ -81,17 +113,17 @@ namespace VRCX
             }
             finally
             {
-                m_ConnectionLock.ExitReadLock();
+                m_ConnectionLock.ExitWriteLock();
             }
         }
 
-        public int ExecuteNonQuery(string sql, IDictionary<string, object>? args = null)
+        public int ExecuteNonQuery(string sql, IDictionary<string, object>? args = null, string? scope = null)
         {
             var result = -1;
             m_ConnectionLock.EnterWriteLock();
             try
             {
-                using var command = new SQLiteCommand(sql, m_Connection);
+                using var command = new SQLiteCommand(sql, ConnectionFor(scope));
                 if (args != null)
                 {
                     foreach (var arg in args)
@@ -109,12 +141,13 @@ namespace VRCX
             return result;
         }
 
-        public long ExecuteInsert(string sql, IDictionary<string, object>? args = null)
+        public long ExecuteInsert(string sql, IDictionary<string, object>? args = null, string? scope = null)
         {
             m_ConnectionLock.EnterWriteLock();
             try
             {
-                using var command = new SQLiteCommand(sql, m_Connection);
+                var connection = ConnectionFor(scope);
+                using var command = new SQLiteCommand(sql, connection);
                 if (args != null)
                 {
                     foreach (var arg in args)
@@ -123,7 +156,7 @@ namespace VRCX
                     }
                 }
 
-                return command.ExecuteNonQuery() > 0 ? m_Connection.LastInsertRowId : 0;
+                return command.ExecuteNonQuery() > 0 ? connection.LastInsertRowId : 0;
             }
             finally
             {

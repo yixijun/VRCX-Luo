@@ -6,11 +6,16 @@ const mocks = vi.hoisted(() => ({ primaryFeed: vi.fn(), scopedFeed: vi.fn() }));
 const hub = reactive({
     viewMode: 'primary',
     isMergedView: false,
-    allUserPrefixes: ['usrprimary', 'usrsecondary'],
+    allSessions: [],
     selectedSecondary: undefined,
     selectedFeedRevision: 0
 });
 const authState = reactive({ isLoggedIn: false, isFavoritesLoaded: false });
+const secondary = {
+    userId: 'usr_secondary',
+    userPrefix: 'usrsecondary',
+    databaseScope: 'secondary-file'
+};
 
 vi.mock('../../services/accountHub.js', () => ({ accountHub: hub }));
 vi.mock('../../services/watchState', () => ({ watchState: authState }));
@@ -55,14 +60,13 @@ describe('Feed account scope', () => {
         mocks.scopedFeed.mockResolvedValue([secondaryRow]);
         const feed = useFeedStore();
         authState.isLoggedIn = true;
-        hub.selectedSecondary = { userPrefix: 'usrsecondary' };
+        hub.selectedSecondary = secondary;
         hub.viewMode = 'account:usr_secondary';
-        expect(mocks.scopedFeed).toHaveBeenCalledWith(
-            ['usrsecondary'],
-            [],
-            500,
-            { search: '', dateFrom: '', dateTo: '' }
-        );
+        expect(mocks.scopedFeed).toHaveBeenCalledWith([secondary], [], 500, {
+            search: '',
+            dateFrom: '',
+            dateTo: ''
+        });
 
         feed.addFeedEntry({ type: 'Online', userId: 'friend-of-primary' });
         pending.resolve([{ userId: 'friend-of-primary' }]);
@@ -80,11 +84,11 @@ describe('Feed account scope', () => {
             .mockResolvedValueOnce([currentRow]);
         const feed = useFeedStore();
         authState.isLoggedIn = true;
-        hub.selectedSecondary = { userPrefix: 'usrsecondary' };
+        hub.selectedSecondary = secondary;
         hub.viewMode = 'account:usr_secondary';
         hub.selectedSecondary = undefined;
         hub.viewMode = 'primary';
-        hub.selectedSecondary = { userPrefix: 'usrsecondary' };
+        hub.selectedSecondary = secondary;
         hub.viewMode = 'account:usr_secondary';
 
         old.resolve([{ userId: 'stale-secondary-friend' }]);

@@ -1,8 +1,38 @@
 import { i18n } from '../plugins/i18n';
 import { openExternalLink } from '../shared/utils';
 import { useModalStore } from '../stores';
+import { unassignedDatabaseScope } from './accountDatabaseScope.js';
 // requires binding of SQLite
 class SQLiteService {
+    constructor(scope = unassignedDatabaseScope) {
+        this.scope = scope;
+    }
+
+    get hasPrimaryScope() {
+        return this.scope !== unassignedDatabaseScope;
+    }
+
+    setPrimaryScope(scope) {
+        if (this.hasPrimaryScope && this.scope !== scope) {
+            throw new Error('Changing the primary database requires a fresh renderer');
+        }
+        this.scope = scope;
+    }
+
+    async openAccount(userId, endpoint) {
+        const scope = await SQLite.OpenAccount(userId, endpoint);
+        if (!scope || scope === unassignedDatabaseScope) throw new Error('Invalid database scope returned by the host');
+        return new SQLiteService(scope);
+    }
+
+    migrateAccount() {
+        return SQLite.MigrateAccount(this.scope);
+    }
+
+    forScope(scope) {
+        return new SQLiteService(scope);
+    }
+
     handleSQLiteError(e) {
         if (typeof e.message === 'string') {
             const modalStore = useModalStore();
@@ -53,14 +83,14 @@ class SQLiteService {
                 if (args) {
                     args = new Map(Object.entries(args));
                 }
-                var json = await SQLite.ExecuteJson(sql, args);
+                var json = await SQLite.ExecuteJson(sql, args, this.scope);
                 var items = JSON.parse(json);
                 items.forEach((item) => {
                     callback(item);
                 });
                 return;
             }
-            var data = await SQLite.Execute(sql, args);
+            var data = await SQLite.Execute(sql, args, this.scope);
             data.forEach((row) => {
                 callback(row);
             });
@@ -74,7 +104,7 @@ class SQLiteService {
             if (LINUX && args) {
                 args = new Map(Object.entries(args));
             }
-            return await SQLite.ExecuteNonQuery(sql, args);
+            return await SQLite.ExecuteNonQuery(sql, args, this.scope);
         } catch (e) {
             this.handleSQLiteError(e);
         }
@@ -85,7 +115,7 @@ class SQLiteService {
             if (LINUX && args) {
                 args = new Map(Object.entries(args));
             }
-            return await SQLite.ExecuteInsert(sql, args);
+            return await SQLite.ExecuteInsert(sql, args, this.scope);
         } catch (e) {
             this.handleSQLiteError(e);
         }

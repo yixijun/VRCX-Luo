@@ -8,7 +8,12 @@ const mocks = vi.hoisted(() => ({
     write: vi.fn()
 }));
 vi.mock('../webapi.js', () => ({ default: mocks }));
-vi.mock('../sqlite.js', () => ({ default: { executeNonQuery: mocks.write } }));
+vi.mock('../database/index.js', () => ({
+    openAccountDatabase: vi.fn(async (userId) => ({
+        scope: `scope:${userId}`,
+        executeNonQuery: mocks.write
+    }))
+}));
 vi.mock(
     '../../shared/utils',
     async () => await import('../../shared/utils/locationParser.js')

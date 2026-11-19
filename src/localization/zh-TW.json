@@ -1332,6 +1332,9 @@
                         "show_console": "顯示主控台"
                     },
                     "sqlite_table_size": {
+                        "account_archive": "帳號資料封存",
+                        "account_archive_description": "資料夾包含移轉前的舊資料庫備份，以及獨立儲存的待歸屬遊戲記錄。",
+                        "account_archive_open": "開啟封存資料夾",
                         "header": "SQLite 數據表大小",
                         "refresh": "重新整理",
                         "gps": "位置：",
@@ -3800,7 +3803,7 @@
         "game_last_session": "上次活動",
         "game_last_offline": "離線時間",
         "servers": "伺服器",
-        "account_view_scope": "副帳號和合併檢視以唯讀方式顯示好友和動態。",
+        "account_view_scope": "副帳號和合併檢視顯示好友與動態。備註、收藏和遊戲紀錄使用主帳號的資料。",
         "disconnect_secondary": "中斷副帳號 {name} 的連線",
         "servers_ok": "VRChat 伺服器運作正常",
         "servers_issue": "VRChat 伺服器發生問題",

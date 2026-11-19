@@ -1,47 +1,55 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), forScope: vi.fn() }));
 
 vi.mock('../accountSession.js', () => ({
     AccountSession: class AccountSession {}
 }));
 vi.mock('../sqlite.js', () => ({
-    default: { execute: vi.fn() }
+    default: { forScope: mocks.forScope }
 }));
 
 import { accountHub } from '../accountHub.js';
 import { lookupAggregatedFeed } from '../aggregatedView.js';
-import sqliteService from '../sqlite.js';
+
+const secondaryAccount = {
+    userId: 'usr-secondary',
+    userPrefix: 'usrsecondary',
+    databaseScope: 'secondary-file'
+};
 
 describe('aggregated view account metadata', () => {
     afterEach(() => {
-        vi.restoreAllMocks();
+        vi.resetAllMocks();
         accountHub.reset();
     });
 
     it('maps feed rows to the primary and secondary session metadata', async () => {
-        accountHub.setPrimary('usr-primary', 'usrprimary');
+        accountHub.setPrimary('usr-primary', 'usrprimary', 'primary-file');
         accountHub.sessions.set('usr-secondary', {
-            userId: 'usr-secondary',
-            userPrefix: 'usrsecondary',
+            ...secondaryAccount,
             label: 'Secondary',
             userInfo: { id: 'usr-secondary', displayName: 'Secondary' },
             friendsCache: new Map()
         });
 
-        vi.spyOn(sqliteService, 'execute').mockImplementation(
-            async (callback) => {
-                const row = Array(24).fill(null);
-                row[0] = 'usrsecondary';
-                row[1] = 7;
-                row[2] = '2026-09-04T00:00:00.000Z';
-                row[3] = 'usr-friend';
-                row[4] = 'Friend';
-                row[5] = 'GPS';
-                row[6] = 'wrld_world:instance';
-                callback(row);
-            }
-        );
+        mocks.forScope.mockReturnValue({ execute: mocks.execute });
+        mocks.execute.mockImplementation(async (callback) => {
+            const row = Array(24).fill(null);
+            row[0] = 'usrsecondary';
+            row[1] = 7;
+            row[2] = '2026-09-04T00:00:00.000Z';
+            row[3] = 'usr-friend';
+            row[4] = 'Friend';
+            row[5] = 'GPS';
+            row[6] = 'wrld_world:instance';
+            callback(row);
+        });
 
-        const [row] = await lookupAggregatedFeed(['usrsecondary'], [], 1);
+        const [row] = await lookupAggregatedFeed(
+            accountHub.secondarySessions,
+            [],
+            1
+        );
 
         expect(accountHub.allSessions).toHaveLength(2);
         expect(accountHub.primaryPrefix).toBe('usrprimary');
@@ -52,13 +60,17 @@ describe('aggregated view account metadata', () => {
     });
 
     it('binds scoped filters and only reads the requested account tables', async () => {
-        sqliteService.execute.mockResolvedValue(undefined);
-        await lookupAggregatedFeed(['usrsecondary'], ['GPS'], 10, {
+        mocks.forScope.mockReturnValue({ execute: mocks.execute });
+        mocks.execute.mockResolvedValue(undefined);
+        await lookupAggregatedFeed([secondaryAccount], ['GPS'], 10, {
             search: 'wrld_example',
             dateFrom: '2026-11-01'
         });
 
-        const [, sql, params] = sqliteService.execute.mock.lastCall;
+        expect(mocks.forScope).toHaveBeenCalledExactlyOnceWith(
+            'secondary-file'
+        );
+        const [, sql, params] = mocks.execute.mock.lastCall;
         expect(sql).toContain('FROM usrsecondary_feed_gps');
         expect(sql).toContain('location LIKE @search');
         expect(sql).toContain('created_at >= @dateFrom');
@@ -69,7 +81,44 @@ describe('aggregated view account metadata', () => {
             '@dateFrom': '2026-11-01'
         });
         await expect(
-            lookupAggregatedFeed(['bad-prefix'], [], 10)
+            lookupAggregatedFeed(
+                [{ ...secondaryAccount, userPrefix: 'bad-prefix' }],
+                [],
+                10
+            )
         ).rejects.toThrow('Invalid account database prefix');
+    });
+
+    it('reads merged Feed rows from each physical file independently', async () => {
+        const accounts = [
+            secondaryAccount,
+            {
+                userId: 'different',
+                userPrefix: 'usrsecondary',
+                databaseScope: 'different-file'
+            }
+        ];
+        mocks.forScope.mockImplementation((scope) => ({
+            async execute(callback) {
+                const row = Array(23).fill(null);
+                row[0] = 'usrsecondary';
+                row[1] = 1;
+                row[2] =
+                    scope === 'different-file'
+                        ? '2026-11-17T00:00:00Z'
+                        : '2026-11-15T00:00:00Z';
+                row[5] = 'GPS';
+                callback(row);
+            }
+        }));
+        const rows = await lookupAggregatedFeed(accounts, ['GPS'], 2);
+        expect(rows.map((row) => row.$accountId)).toEqual([
+            'different',
+            'usr-secondary'
+        ]);
+        expect(mocks.forScope.mock.calls).toEqual([
+            ['secondary-file'],
+            ['different-file']
+        ]);
     });
 });

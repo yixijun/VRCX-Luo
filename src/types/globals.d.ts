@@ -166,15 +166,18 @@ declare global {
     };
 
     const SQLite: {
-        Execute: (sql: string, args: string) => Promise<any[]>;
-        ExecuteJson: (sql: string, args: string) => Promise<string>;
-        ExecuteNonQuery: (sql: string, args: string) => Promise<Number>;
-        ExecuteInsert: (sql: string, args?: object) => Promise<number>;
+        OpenAccount: (userId: string, endpoint: string) => Promise<string>;
+        MigrateAccount: (scope: string) => Promise<void>;
+        GetLegacyBackupPath: () => Promise<string>;
+        Execute: (sql: string, args?: object | null, scope?: string) => Promise<any[]>;
+        ExecuteJson: (sql: string, args?: object | null, scope?: string) => Promise<string>;
+        ExecuteNonQuery: (sql: string, args?: object | null, scope?: string) => Promise<number>;
+        ExecuteInsert: (sql: string, args?: object | null, scope?: string) => Promise<number>;
     };
 
     const LogWatcher: {
-        Get(): Promise<Array<[string, string, string, ...any[]]>>;
         SetDateTill(date: string): Promise<void>;
+        StopRecording(): Promise<void>;
         GetLogLines(): Array<any>;
         Reset(): Promise<void>;
     };

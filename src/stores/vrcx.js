@@ -21,7 +21,6 @@ import {
     addLocalAvatarFavorite
 } from '../coordinators/favoriteCoordinator';
 import { useFavoriteStore } from './favorite';
-import { useGameLogStore } from './gameLog';
 import { useGameStore } from './game';
 import { showGroupDialog } from '../coordinators/groupCoordinator';
 import { showWorldDialog } from '../coordinators/worldCoordinator';
@@ -33,7 +32,6 @@ import {
 import { showUserDialog, addCustomTag } from '../coordinators/userCoordinator';
 import { useLocationStore } from './location';
 import { useModalStore } from './modal';
-import { useNotificationStore } from './notification';
 import { usePhotonStore } from './photon';
 import { useSearchStore } from './search';
 import { useUpdateLoopStore } from './updateLoop';
@@ -45,7 +43,6 @@ import configRepository from '../services/config';
 export const useVrcxStore = defineStore('Vrcx', () => {
     const gameStore = useGameStore();
     const locationStore = useLocationStore();
-    const notificationStore = useNotificationStore();
 
     const favoriteStore = useFavoriteStore();
     const userStore = useUserStore();
@@ -53,7 +50,6 @@ export const useVrcxStore = defineStore('Vrcx', () => {
     const advancedSettingsStore = useAdvancedSettingsStore();
     const searchStore = useSearchStore();
     const avatarProviderStore = useAvatarProviderStore();
-    const gameLogStore = useGameLogStore();
     const updateLoopStore = useUpdateLoopStore();
     const { t } = useI18n();
     const modalStore = useModalStore();
@@ -366,32 +362,19 @@ export const useVrcxStore = defineStore('Vrcx', () => {
                     type: 'Event',
                     data: data.Data
                 };
-                notificationStore.queueGameLogNoty(entry);
-                const persistedEntry =
-                    await database.addGamelogEventToDatabase(entry);
-                if (persistedEntry) {
-                    gameLogStore.addGameLog(persistedEntry);
-                }
+                await database.archiveUnassignedGameLog(entry);
                 break;
             case 'External': {
                 const displayName = data.DisplayName ?? '';
-                const notify = data.notify ?? true;
                 entry = {
                     created_at: new Date().toJSON(),
                     type: 'External',
                     message: data.Data,
                     displayName,
                     userId: data.UserId,
-                    location: locationStore.lastLocation.location
+                    location: ''
                 };
-                if (notify) {
-                    notificationStore.queueGameLogNoty(entry);
-                }
-                const persistedEntry =
-                    await database.addGamelogExternalToDatabase(entry);
-                if (persistedEntry) {
-                    gameLogStore.addGameLog(persistedEntry);
-                }
+                await database.archiveUnassignedGameLog(entry);
                 break;
             }
             default:

@@ -164,6 +164,9 @@ const DOTNET_CAPABILITIES = Object.freeze({
         'SetObject'
     ]),
     SQLite: Object.freeze([
+        'OpenAccount',
+        'MigrateAccount',
+        'GetLegacyBackupPath',
         'Execute',
         'ExecuteJson',
         'ExecuteNonQuery',
@@ -173,11 +176,11 @@ const DOTNET_CAPABILITIES = Object.freeze({
     ]),
     LogWatcher: Object.freeze([
         'Exit',
-        'Get',
         'GetLogLines',
         'Init',
         'Reset',
-        'SetDateTill'
+        'SetDateTill',
+        'StopRecording'
     ]),
     Discord: Object.freeze(['Exit', 'Init', 'SetActive', 'SetAssets']),
     AssetBundleManager: Object.freeze([
@@ -389,10 +392,13 @@ defineSchemas('VRCXStorage', {
 });
 
 defineSchemas('SQLite', {
-    Execute: range(1, 2, [string, optional(object)]),
-    ExecuteJson: range(1, 2, [string, optional(object)]),
-    ExecuteNonQuery: range(1, 2, [string, optional(object)]),
-    ExecuteInsert: range(1, 2, [string, optional(object)])
+    OpenAccount: exact(string, string),
+    MigrateAccount: exact(string),
+    GetLegacyBackupPath: exact(),
+    Execute: range(1, 3, [string, optional(object), string]),
+    ExecuteJson: range(1, 3, [string, optional(object), string]),
+    ExecuteNonQuery: range(1, 3, [string, optional(object), string]),
+    ExecuteInsert: range(1, 3, [string, optional(object), string])
 });
 
 defineSchemas('LogWatcher', {
