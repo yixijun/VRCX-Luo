@@ -57,6 +57,12 @@ test('world history uses visit dates when an upgrade appends older rooms', async
         created_at: '2026-10-15T01:00:00.000Z',
         time: 2500
     });
+    await expect(gameLog.getSessionsLocationSegments(null, 1)).resolves.toMatchObject([
+        { id: 1 }
+    ]);
+    await expect(gameLog.getSessionsLocationSegments(1, 2)).resolves.toMatchObject([
+        { id: 3 }, { id: 2 }
+    ]);
 });
 
 test('normal activity includes confirmed migrated visits without counting a live visit twice', async () => {

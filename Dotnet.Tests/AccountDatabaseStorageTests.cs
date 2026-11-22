@@ -14,6 +14,61 @@ public sealed class AccountDatabaseStorageTests : IDisposable
     private readonly string folder = Directory.CreateTempSubdirectory("vrcx-account-test-").FullName;
 
     [Fact]
+    public void MovesCurrentSettingsAndCookiesIntoADedicatedDatabaseBeforeLogin()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        string snapshot;
+        using (var legacy = Open(path))
+        {
+            Execute(legacy, """
+                CREATE TABLE configs (key TEXT PRIMARY KEY, value TEXT);
+                CREATE TABLE cookies (key TEXT PRIMARY KEY, value TEXT);
+                CREATE TABLE cloud_sync_state (id TEXT PRIMARY KEY, value TEXT);
+                CREATE TABLE memos (user_id TEXT PRIMARY KEY, memo TEXT);
+                INSERT INTO configs VALUES ('config:savedcredentials', 'saved accounts'), ('config:theme', 'old theme');
+                INSERT INTO cookies VALUES ('default', 'saved session'), ('secondary:account', 'secondary session');
+                INSERT INTO cloud_sync_state VALUES ('profile', 'device sync state');
+                INSERT INTO memos VALUES ('usr_example', 'old memo');
+                """);
+            using var storage = new AccountDatabaseStorage(path, legacy);
+            snapshot = storage.PrepareBackup();
+            Execute(legacy, "UPDATE configs SET value = 'latest legacy theme' WHERE key = 'config:theme'");
+        }
+
+        using (var original = AccountDatabaseStorage.OpenLegacyDatabase(path))
+        using (var storage = new AccountDatabaseStorage(path, original))
+        {
+            var device = storage.GetDeviceConnection();
+            Assert.NotEqual(original.DataSource, device.DataSource);
+            Assert.Equal("saved accounts", Scalar(device, "SELECT value FROM configs WHERE key = 'config:savedcredentials'"));
+            Assert.Equal("latest legacy theme", Scalar(device, "SELECT value FROM configs WHERE key = 'config:theme'"));
+            Assert.Equal("saved session", Scalar(device, "SELECT value FROM cookies WHERE key = 'default'"));
+            Assert.Equal("secondary session", Scalar(device, "SELECT value FROM cookies WHERE key = 'secondary:account'"));
+            Assert.Equal("device sync state", Scalar(device, "SELECT value FROM cloud_sync_state"));
+            Assert.Equal(0L, Scalar(device, "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'memos'"));
+            Execute(device, "UPDATE configs SET value = 'new theme' WHERE key = 'config:theme'");
+            Assert.Equal("latest legacy theme", Scalar(original, "SELECT value FROM configs WHERE key = 'config:theme'"));
+        }
+
+        using var archived = Open(snapshot, true);
+        Assert.Equal("old theme", Scalar(archived, "SELECT value FROM configs WHERE key = 'config:theme'"));
+        using var reopenedOriginal = AccountDatabaseStorage.OpenLegacyDatabase(path);
+        using var reopened = new AccountDatabaseStorage(path, reopenedOriginal);
+        Assert.Equal("new theme", Scalar(reopened.GetDeviceConnection(), "SELECT value FROM configs WHERE key = 'config:theme'"));
+    }
+
+    [Fact]
+    public void FreshInstallDoesNotRequireOrCreateAnOriginalFile()
+    {
+        var path = Path.Combine(folder, "missing.sqlite3");
+        using var storage = new AccountDatabaseStorage(path, AccountDatabaseStorage.OpenLegacyDatabase(path));
+        var device = storage.GetDeviceConnection();
+        Assert.Equal(1L, Scalar(device, "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'device_storage_initialized'"));
+        Assert.False(File.Exists(path));
+        Assert.True(File.Exists(storage.BackupPath));
+    }
+
+    [Fact]
     public void BacksUpWalAndMigratesOnlyProvenRowsIntoSeparateFiles()
     {
         var path = Path.Combine(folder, "old.sqlite3");
@@ -235,6 +290,137 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         Assert.Equal("Fresh", Scalar(account, "SELECT name FROM cache_avatar WHERE id = 'avtr_shared'"));
         Assert.Equal(3L, Scalar(legacy, "SELECT COUNT(*) FROM cache_avatar"));
     }
+
+    [Fact]
+    public void UpgradesAllDeviceHistoryIntoTheSavedAccountAndRoutesVerifiedEvents()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        using var legacy = Open(path);
+        CreateDeviceHistoryTables(legacy);
+        Execute(legacy, $"""
+            CREATE TABLE configs (key TEXT PRIMARY KEY, value TEXT);
+            INSERT INTO configs VALUES ('config:lastuserloggedin', '{AccountA}');
+            INSERT INTO gamelog_location VALUES (1, '2026-11-01T00:00:00.000Z', 'wrld_test:1', 'Old world name');
+            INSERT INTO gamelog_join_leave VALUES (1, '2026-11-01T00:00:01.000Z', 'OnPlayerJoined', 'Guest', 'wrld_test:1', '{AccountB}', 0);
+            INSERT INTO gamelog_portal_spawn VALUES (1, '2026-11-01T00:00:02.000Z', 'Guest');
+            INSERT INTO gamelog_video_play VALUES (1, '2026-11-01T00:00:03.000Z', 'video', 'wrld_test:1');
+            INSERT INTO gamelog_resource_load VALUES (1, '2026-11-01T00:00:04.000Z', 'resource', 'StringLoad', 'wrld_test:1');
+            INSERT INTO gamelog_event VALUES (1, '2026-11-01T00:00:05.000Z', 'owned by B'), (2, '2026-11-01T00:00:06.000Z', 'device event');
+            INSERT INTO gamelog_external VALUES (1, '2026-11-01T00:00:07.000Z', 'external event');
+            INSERT INTO memos VALUES ('usr_friend', 'old');
+            INSERT INTO world_memos VALUES ('wrld_test');
+            INSERT INTO avatar_memos VALUES ('avtr_test');
+            INSERT INTO favorite_friend VALUES (1, 'usr_friend', 'group');
+            INSERT INTO favorite_world VALUES (1, 'wrld_test', 'group');
+            INSERT INTO favorite_avatar VALUES (1, 'avtr_test', 'group');
+            INSERT INTO favorite_print VALUES (1, 'print_test');
+            INSERT INTO avatar_tags VALUES ('avtr_test', 'tag');
+            INSERT INTO cache_avatar VALUES ('avtr_test');
+            INSERT INTO cache_world VALUES ('wrld_test');
+            """);
+        using var storage = new AccountDatabaseStorage(path, legacy);
+        var a = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var b = storage.OpenAccount(AccountB, AccountDatabaseStorage.OfficialEndpoint);
+        var accountA = storage.GetConnection(a);
+        var accountB = storage.GetConnection(b);
+        CreateDeviceHistoryTables(accountA);
+        CreateDeviceHistoryTables(accountB);
+        Execute(accountA, "INSERT INTO gamelog_location VALUES (5, '2026-11-01T00:00:00.000Z', 'wrld_test:1', '')");
+        Execute(accountA, "INSERT INTO gamelog_event VALUES (2, '2026-11-02T00:00:00.000Z', 'current event')");
+        Execute(accountA, "INSERT INTO memos VALUES ('usr_friend', 'new')");
+        storage.ArchiveGameLogs([new(AccountB, "authenticated-log", 1, "wrld_test:1",
+            """["log","2026-11-01T00:00:05.000Z","event","owned by B"]""", "")]);
+        storage.MigrateAccount(b, primary: true);
+        storage.MigrateAccount(a, primary: true);
+        storage.MigrateAccount(a, primary: true);
+        storage.MigrateAccount(b, primary: true);
+
+        foreach (var table in new[] { "gamelog_location", "gamelog_join_leave", "gamelog_portal_spawn", "gamelog_video_play",
+                     "gamelog_resource_load", "gamelog_external", "memos", "world_memos", "avatar_memos", "favorite_friend",
+                     "favorite_world", "favorite_avatar", "favorite_print", "avatar_tags", "cache_avatar", "cache_world" })
+        {
+            Assert.Equal(1L, Scalar(accountA, $"SELECT COUNT(*) FROM {table}"));
+            Assert.Equal(0L, Scalar(accountB, $"SELECT COUNT(*) FROM {table}"));
+        }
+        Assert.Equal("new", Scalar(accountA, "SELECT memo FROM memos"));
+        Assert.Equal("Old world name", Scalar(accountA, "SELECT world_name FROM gamelog_location"));
+        Assert.Equal(2L, Scalar(accountA, "SELECT COUNT(*) FROM gamelog_event"));
+        Assert.Equal("owned by B", Scalar(accountB, "SELECT data FROM gamelog_event"));
+        Assert.Equal(2L, Scalar(legacy, "SELECT COUNT(*) FROM gamelog_event"));
+    }
+
+    [Fact]
+    public void UnidentifiedDeviceHistoryWaitsForPrimaryAndRetriesWithoutPartialWrites()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        using var legacy = Open(path);
+        Execute(legacy, "CREATE TABLE memos (user_id TEXT PRIMARY KEY, memo TEXT); INSERT INTO memos VALUES ('usr_1', 'one'), ('usr_2', 'two')");
+        using var storage = new AccountDatabaseStorage(path, legacy);
+        var a = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var b = storage.OpenAccount(AccountB, AccountDatabaseStorage.OfficialEndpoint);
+        var accountA = storage.GetConnection(a);
+        var accountB = storage.GetConnection(b);
+        Execute(accountA, "CREATE TABLE memos (user_id TEXT PRIMARY KEY, memo TEXT)");
+        Execute(accountB, "CREATE TABLE memos (user_id TEXT PRIMARY KEY, memo TEXT)");
+        storage.MigrateAccount(b);
+        Assert.Equal(0L, Scalar(accountB, "SELECT COUNT(*) FROM memos"));
+        Execute(accountA, "CREATE TRIGGER interrupt_import BEFORE INSERT ON memos WHEN NEW.user_id = 'usr_2' BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        Assert.Throws<SQLiteException>(() => storage.MigrateAccount(a, primary: true));
+        Assert.Equal(0L, Scalar(accountA, "SELECT COUNT(*) FROM memos"));
+        Execute(accountA, "DROP TRIGGER interrupt_import");
+        storage.MigrateAccount(a, primary: true);
+        storage.MigrateAccount(b, primary: true);
+        Assert.Equal(2L, Scalar(accountA, "SELECT COUNT(*) FROM memos"));
+        Assert.Equal(0L, Scalar(accountB, "SELECT COUNT(*) FROM memos"));
+        Execute(accountA, "DELETE FROM memos WHERE user_id = 'usr_1'");
+        storage.MigrateAccount(a, primary: true);
+        Assert.Equal(1L, Scalar(accountA, "SELECT COUNT(*) FROM memos"));
+    }
+
+    [Fact]
+    public void ReadsEarlyRoomSchemasAndHistoryAddedAfterTheInitialBackup()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        using var legacy = Open(path);
+        Execute(legacy, """
+            CREATE TABLE gamelog_location (id INTEGER PRIMARY KEY, created_at TEXT, location TEXT, groupName TEXT);
+            CREATE TABLE gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT, location TEXT);
+            INSERT INTO gamelog_location VALUES (1, '2026-11-01T00:00:00.000Z', 'wrld_test:1', 'Old group');
+            """);
+        using var storage = new AccountDatabaseStorage(path, legacy);
+        var scope = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var account = storage.GetConnection(scope);
+        CreateLocationTable(account);
+        Execute(account, "CREATE TABLE gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER)");
+        Execute(legacy, "INSERT INTO gamelog_join_leave VALUES (1, '2026-11-01T00:00:01.000Z', 'OnPlayerJoined', 'Old player', 'wrld_test:1')");
+
+        storage.MigrateAccount(scope, primary: true);
+
+        Assert.Equal("Old group", Scalar(account, "SELECT group_name FROM gamelog_location"));
+        Assert.Equal("Old player", Scalar(account, "SELECT display_name FROM gamelog_join_leave"));
+        using var backup = Open(storage.BackupPath, true);
+        Assert.Equal(0L, Scalar(backup, "SELECT COUNT(*) FROM gamelog_join_leave"));
+    }
+
+    private static void CreateDeviceHistoryTables(SQLiteConnection connection) => Execute(connection, """
+        CREATE TABLE gamelog_location (id INTEGER PRIMARY KEY, created_at TEXT, location TEXT, world_name TEXT DEFAULT '');
+        CREATE TABLE gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER);
+        CREATE TABLE gamelog_portal_spawn (id INTEGER PRIMARY KEY, created_at TEXT, display_name TEXT);
+        CREATE TABLE gamelog_video_play (id INTEGER PRIMARY KEY, created_at TEXT, video_url TEXT, location TEXT);
+        CREATE TABLE gamelog_resource_load (id INTEGER PRIMARY KEY, created_at TEXT, resource_url TEXT, resource_type TEXT, location TEXT);
+        CREATE TABLE gamelog_event (id INTEGER PRIMARY KEY, created_at TEXT, data TEXT);
+        CREATE TABLE gamelog_external (id INTEGER PRIMARY KEY, created_at TEXT, message TEXT);
+        CREATE TABLE memos (user_id TEXT PRIMARY KEY, memo TEXT);
+        CREATE TABLE world_memos (world_id TEXT PRIMARY KEY);
+        CREATE TABLE avatar_memos (avatar_id TEXT PRIMARY KEY);
+        CREATE TABLE favorite_friend (id INTEGER PRIMARY KEY, user_id TEXT, group_name TEXT);
+        CREATE TABLE favorite_world (id INTEGER PRIMARY KEY, world_id TEXT, group_name TEXT);
+        CREATE TABLE favorite_avatar (id INTEGER PRIMARY KEY, avatar_id TEXT, group_name TEXT);
+        CREATE TABLE favorite_print (id INTEGER PRIMARY KEY, print_id TEXT);
+        CREATE TABLE avatar_tags (avatar_id TEXT, tag TEXT);
+        CREATE TABLE cache_avatar (id TEXT PRIMARY KEY);
+        CREATE TABLE cache_world (id TEXT PRIMARY KEY);
+        """);
 
     [Fact]
     public void FailedMigrationRollsBackAndCanBeRetried()

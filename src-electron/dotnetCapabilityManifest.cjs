@@ -394,7 +394,7 @@ defineSchemas('VRCXStorage', {
 
 defineSchemas('SQLite', {
     OpenAccount: exact(string, string),
-    MigrateAccount: exact(string),
+    MigrateAccount: range(1, 2, [string, boolean]),
     GetLegacyBackupPath: exact(),
     Execute: range(1, 3, [string, optional(object), string]),
     ExecuteJson: range(1, 3, [string, optional(object), string]),

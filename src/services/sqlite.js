@@ -25,8 +25,8 @@ class SQLiteService {
         return new SQLiteService(scope);
     }
 
-    migrateAccount() {
-        return SQLite.MigrateAccount(this.scope);
+    migrateAccount(primary = false) {
+        return primary ? SQLite.MigrateAccount(this.scope, true) : SQLite.MigrateAccount(this.scope);
     }
 
     forScope(scope) {

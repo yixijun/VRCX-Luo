@@ -167,7 +167,7 @@ declare global {
 
     const SQLite: {
         OpenAccount: (userId: string, endpoint: string) => Promise<string>;
-        MigrateAccount: (scope: string) => Promise<void>;
+        MigrateAccount: (scope: string, primary?: boolean) => Promise<void>;
         GetLegacyBackupPath: () => Promise<string>;
         Execute: (sql: string, args?: object | null, scope?: string) => Promise<any[]>;
         ExecuteJson: (sql: string, args?: object | null, scope?: string) => Promise<string>;

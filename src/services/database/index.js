@@ -63,7 +63,9 @@ const database = {
     },
 
     async initUserTables(userId, endpoint, isCurrent = () => true) {
-        const connection = await openAccountDatabase(userId, endpoint);
+        const connection = await prepareAccountDatabase(userId, endpoint);
+        if (!isCurrent()) return undefined;
+        await connection.migrateAccount(true);
         if (!isCurrent()) return undefined;
         sqliteService.setPrimaryScope(connection.scope);
         dbVars.userId = userId;
@@ -126,6 +128,11 @@ const database = {
         await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS gamelog_external (id INTEGER PRIMARY KEY, created_at TEXT, message TEXT, display_name TEXT, user_id TEXT, location TEXT, UNIQUE(created_at, message))`
         );
+        for (const table of ['join_leave', 'portal_spawn', 'video_play', 'resource_load', 'event', 'external']) {
+            await connection.executeNonQuery(
+                `CREATE INDEX IF NOT EXISTS gamelog_${table}_created_at_idx ON gamelog_${table} (created_at)`
+            );
+        }
         await connection.executeNonQuery(
             `CREATE TABLE IF NOT EXISTS cache_avatar (id TEXT PRIMARY KEY, added_at TEXT, author_id TEXT, author_name TEXT, created_at TEXT, description TEXT, image_url TEXT, name TEXT, release_status TEXT, thumbnail_image_url TEXT, updated_at TEXT, version INTEGER)`
         );
@@ -176,11 +183,16 @@ const database = {
 };
 
 async function openAccountDatabase(userId, endpoint) {
+    const connection = await prepareAccountDatabase(userId, endpoint);
+    await connection.migrateAccount();
+    return connection;
+}
+
+async function prepareAccountDatabase(userId, endpoint) {
     const prefix = computeUserPrefix(userId);
     const connection = await sqliteService.openAccount(userId, endpoint);
     await database.initTables(connection);
     await createAccountTables(connection, prefix);
-    await connection.migrateAccount();
     return connection;
 }
 

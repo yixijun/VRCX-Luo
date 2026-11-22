@@ -10,7 +10,7 @@ namespace VRCX
     {
         public static SQLite Instance;
         private readonly ReaderWriterLockSlim m_ConnectionLock;
-        private SQLiteConnection m_Connection;
+        private SQLiteConnection m_LegacyConnection;
         private AccountDatabaseStorage m_Accounts;
 
         static SQLite()
@@ -33,17 +33,21 @@ namespace VRCX
             if (!string.IsNullOrEmpty(jsonDataSource))
                 dataSource = jsonDataSource;
 
-            m_Connection = new SQLiteConnection($"Data Source=\"{dataSource}\";Version=3;PRAGMA locking_mode=NORMAL;PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;PRAGMA optimize=0x10002;", true);
-
-            m_Connection.Open();
-            m_Accounts = new AccountDatabaseStorage(dataSource, m_Connection);
+            m_LegacyConnection = AccountDatabaseStorage.OpenLegacyDatabase(dataSource);
+            m_Accounts = new AccountDatabaseStorage(dataSource, m_LegacyConnection);
+            try { m_Accounts.GetDeviceConnection(); }
+            catch
+            {
+                m_Accounts.Dispose();
+                m_LegacyConnection?.Dispose();
+                throw;
+            }
         }
 
         public void Exit()
         {
             m_Accounts.Dispose();
-            m_Connection.Close();
-            m_Connection.Dispose();
+            m_LegacyConnection?.Dispose();
         }
 
         // for Electron
@@ -54,10 +58,10 @@ namespace VRCX
             finally { m_ConnectionLock.ExitWriteLock(); }
         }
 
-        public void MigrateAccount(string scope)
+        public void MigrateAccount(string scope, bool primary = false)
         {
             m_ConnectionLock.EnterWriteLock();
-            try { m_Accounts.MigrateAccount(scope); }
+            try { m_Accounts.MigrateAccount(scope, primary); }
             finally { m_ConnectionLock.ExitWriteLock(); }
         }
 
@@ -76,7 +80,7 @@ namespace VRCX
         }
 
         private SQLiteConnection ConnectionFor(string? scope) =>
-            scope is null or "device-config" ? m_Connection : m_Accounts.GetConnection(scope);
+            scope is null or "device-config" ? m_Accounts.GetDeviceConnection() : m_Accounts.GetConnection(scope);
 
         public string ExecuteJson(string sql, IDictionary<string, object>? args = null, string? scope = null)
         {

@@ -36,7 +36,7 @@ it('pins the primary connection and uses the explicitly selected file for other 
     expect(() => service.setPrimaryScope(secondary.scope)).toThrow('fresh renderer');
 });
 
-it('keeps saved-account settings on the original device database before and after sign-in', async () => {
+it('keeps saved-account settings on the device scope before and after sign-in', async () => {
     const native = {
         Execute: vi.fn(async (_sql, _args, scope) => scope === 'device-config' ? [['saved account data']] : []),
         ExecuteNonQuery: vi.fn(async () => 1)

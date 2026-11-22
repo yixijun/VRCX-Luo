@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace VRCX
@@ -42,7 +43,13 @@ namespace VRCX
         private readonly string root;
         private readonly SQLiteConnection legacy;
         private readonly Dictionary<string, Scope> scopes = new();
+        private SQLiteConnection device;
         private bool backupReady;
+        private static readonly string[] DeviceTables =
+        [
+            "configs", "cookies", "cloud_event_receipts", "cloud_sync_conflicts",
+            "cloud_sync_documents", "cloud_sync_outbox", "cloud_sync_state", "legacy_archive_home"
+        ];
 
         internal string BackupPath => Path.Combine(root, "legacy-before-account-isolation.sqlite3");
 
@@ -58,6 +65,72 @@ namespace VRCX
             legacy = legacyConnection;
         }
 
+        internal static SQLiteConnection OpenLegacyDatabase(string path) =>
+            File.Exists(path) ? OpenDatabase(path, true) : null;
+
+        internal SQLiteConnection GetDeviceConnection()
+        {
+            if (device != null) return device;
+            EnsureBackup();
+            var path = Path.Combine(root, "device.sqlite3");
+            if (!File.Exists(path)) CreateDeviceDatabase(path);
+            var connection = OpenDatabase(path, false);
+            try
+            {
+                if (!HasTable(connection, "device_storage_initialized"))
+                    throw new InvalidOperationException("Device database migration is incomplete");
+                device = connection;
+                return device;
+            }
+            catch
+            {
+                connection.Dispose();
+                throw;
+            }
+        }
+
+        private void CreateDeviceDatabase(string path)
+        {
+            var temporaryPath = Path.Combine(root, $"device-{Guid.NewGuid():N}.tmp");
+            try
+            {
+                using (var connection = OpenDatabase(temporaryPath, false, useWal: false))
+                {
+                    using var transaction = connection.BeginTransaction();
+                    // Older isolation builds may have saved newer settings in the original.
+                    using var backup = legacy == null ? OpenDatabase(BackupPath, true) : null;
+                    var source = legacy ?? backup;
+                    Execute(source, "BEGIN");
+                    try
+                    {
+                        foreach (var table in DeviceTables)
+                            CopyDeviceTable(source, connection, transaction, table);
+                        using var mark = new SQLiteCommand("CREATE TABLE device_storage_initialized (id INTEGER PRIMARY KEY)", connection)
+                            { Transaction = transaction };
+                        mark.ExecuteNonQuery();
+                        transaction.Commit();
+                    }
+                    finally { Execute(source, "ROLLBACK"); }
+                }
+                PublishVerifiedDatabase(temporaryPath, path);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+            }
+        }
+
+        private static void CopyDeviceTable(SQLiteConnection source, SQLiteConnection destination, SQLiteTransaction transaction, string table)
+        {
+            var schema = Scalar(source, "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = @table", ("@table", table)) as string;
+            if (schema == null) return;
+            if (!schema.StartsWith("CREATE TABLE ", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Unsupported device table schema for {table}");
+            using var create = new SQLiteCommand(schema, destination) { Transaction = transaction };
+            create.ExecuteNonQuery();
+            CopyOwnedTable(source, destination, transaction, table);
+        }
+
         internal string OpenAccount(string userId, string endpoint)
         {
             if (userId == null || !AccountId.IsMatch(userId) || !userId.Any(char.IsLetterOrDigit))
@@ -67,7 +140,7 @@ namespace VRCX
                 uri.Query.Length != 0 || uri.Fragment.Length != 0)
                 throw new ArgumentException("Invalid account endpoint");
             var origin = uri.AbsoluteUri.TrimEnd('/');
-            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(origin + "\n" + userId))).ToLowerInvariant();
+            var key = AccountKey(userId, origin);
             if (!scopes.ContainsKey(key))
             {
                 EnsureBackup();
@@ -90,6 +163,9 @@ namespace VRCX
             return key;
         }
 
+        private static string AccountKey(string userId, string endpoint) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint + "\n" + userId))).ToLowerInvariant();
+
         internal SQLiteConnection GetConnection(string key)
         {
             if (key == UnassignedScope && !scopes.ContainsKey(key))
@@ -101,13 +177,21 @@ namespace VRCX
             return scope.Connection;
         }
 
-        internal void MigrateAccount(string key)
+        internal void MigrateAccount(string key, bool primary = false)
         {
             if (!scopes.TryGetValue(key, out var scope) || key == UnassignedScope)
                 throw new ArgumentException("Unknown account database scope");
+            EnsureBackup();
+            using var archive = OpenDatabase(BackupPath, true);
+            var isLegacyHome = GetLegacyHome(archive, key, primary) == key;
+            var source = legacy ?? archive;
             // Noncanonical IDs and custom endpoints cannot establish ownership of
             // a legacy table because the old schema discarded punctuation and origin.
-            if (scope.Endpoint != OfficialEndpoint || !OfficialAccountId.IsMatch(scope.UserId)) return;
+            if (scope.Endpoint != OfficialEndpoint || !OfficialAccountId.IsMatch(scope.UserId))
+            {
+                if (isLegacyHome) MigrateDeviceLegacyHistory(source, scope);
+                return;
+            }
 
             var connection = scope.Connection;
             var importVersion = Convert.ToInt32(Scalar(connection, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1"));
@@ -116,11 +200,14 @@ namespace VRCX
             var importSharedPlay = importVersion < SharedPlayImportVersion;
             var importAvatarCache = importVersion < AvatarCacheImportVersion;
             var importInstanceActivity = !HasTable(connection, "legacy_instance_activity_v1");
-            if (!importAvatarCache && !importInstanceActivity) return;
+            if (!importAvatarCache && !importInstanceActivity)
+            {
+                if (isLegacyHome) MigrateDeviceLegacyHistory(source, scope);
+                MigrateVerifiedLegacyLogs(source, scope);
+                return;
+            }
 
-            EnsureBackup();
             var prefix = scope.UserId.Replace("_", "").Replace("-", "");
-            using var archive = OpenDatabase(BackupPath, true);
             using var transaction = connection.BeginTransaction();
             if (importOwnedTables)
             {
@@ -143,10 +230,258 @@ namespace VRCX
                 markComplete.ExecuteNonQuery();
             }
             transaction.Commit();
+            if (isLegacyHome) MigrateDeviceLegacyHistory(source, scope);
+            MigrateVerifiedLegacyLogs(source, scope);
+        }
+
+        private sealed record LegacyCategory(string Table, string[] Keys, bool HasJournalEvidence = false);
+
+        private static readonly LegacyCategory[] LegacyCategories =
+        [
+            new("gamelog_location", ["created_at", "location"], true),
+            new("gamelog_join_leave", ["created_at", "type", "display_name"], true),
+            new("gamelog_portal_spawn", ["created_at", "display_name"]),
+            new("gamelog_video_play", ["created_at", "video_url"], true),
+            new("gamelog_resource_load", ["created_at", "resource_url"], true),
+            new("gamelog_event", ["created_at", "data"], true),
+            new("gamelog_external", ["created_at", "message"]),
+            new("memos", ["user_id"]), new("world_memos", ["world_id"]), new("avatar_memos", ["avatar_id"]),
+            new("favorite_friend", ["user_id", "group_name"]), new("favorite_world", ["world_id", "group_name"]),
+            new("favorite_avatar", ["avatar_id", "group_name"]), new("favorite_print", ["print_id"]),
+            new("avatar_tags", ["avatar_id", "tag"]), new("cache_avatar", ["id"]), new("cache_world", ["id"])
+        ];
+
+        private string GetLegacyHome(SQLiteConnection archive, string scopeKey, bool primary)
+        {
+            var settings = GetDeviceConnection();
+            if (HasTable(settings, "legacy_archive_home"))
+            {
+                var saved = Scalar(settings, "SELECT scope FROM legacy_archive_home WHERE id = 1") as string;
+                if (saved != null) return saved;
+            }
+            if (HasTable(archive, "configs"))
+            {
+                var owner = Scalar(archive, "SELECT value FROM configs WHERE key = 'config:lastuserloggedin'") as string;
+                if (!string.IsNullOrEmpty(owner) && AccountId.IsMatch(owner) && owner.Any(char.IsLetterOrDigit))
+                {
+                    var savedEndpoint = Scalar(archive, """
+                        SELECT CASE WHEN json_valid(value) THEN json_extract(value, @path) END
+                        FROM configs WHERE key = 'config:savedcredentials'
+                        """, ("@path", $"$.\"{owner}\".loginParams.endpoint")) as string;
+                    var endpoint = Uri.TryCreate(savedEndpoint, UriKind.Absolute, out var parsed) &&
+                        (parsed.Scheme == "http" || parsed.Scheme == "https") ? parsed.AbsoluteUri.TrimEnd('/') : OfficialEndpoint;
+                    return AccountKey(owner, endpoint);
+                }
+            }
+
+            // Very old databases may not identify a last user. Reserve the
+            // device data for one verified primary login, never a background session.
+            if (!primary) return null;
+            Execute(settings, "CREATE TABLE IF NOT EXISTS legacy_archive_home (id INTEGER PRIMARY KEY CHECK (id = 1), scope TEXT NOT NULL)");
+            Execute(settings, "INSERT OR IGNORE INTO legacy_archive_home VALUES (1, @scope)", ("@scope", scopeKey));
+            return Scalar(settings, "SELECT scope FROM legacy_archive_home WHERE id = 1") as string;
+        }
+
+        private void MigrateDeviceLegacyHistory(SQLiteConnection archive, Scope scope)
+        {
+            var connection = scope.Connection;
+            if (HasTable(connection, "legacy_archive_device_imported")) return;
+            var owners = ReadJournalOwners();
+            using var transaction = connection.BeginTransaction();
+            CreateLegacyImportState(connection, transaction);
+            var ownerKey = AccountKey(scope.UserId, scope.Endpoint);
+            Execute(archive, "BEGIN");
+            try
+            {
+                foreach (var category in LegacyCategories)
+                    ScanLegacyCategory(archive, connection, transaction, category, owners, ownerKey, true);
+            }
+            finally { Execute(archive, "ROLLBACK"); }
+            using var mark = new SQLiteCommand("CREATE TABLE legacy_archive_device_imported (id INTEGER PRIMARY KEY)", connection) { Transaction = transaction };
+            mark.ExecuteNonQuery();
+            transaction.Commit();
+        }
+
+        private void MigrateVerifiedLegacyLogs(SQLiteConnection archive, Scope scope)
+        {
+            var connection = scope.Connection;
+            if (!HasTable(connection, "game_log_ingest")) return;
+            var lastId = Convert.ToInt64(Scalar(connection, "SELECT COALESCE(MAX(id), 0) FROM game_log_ingest"));
+            var previousId = HasTable(connection, "legacy_archive_verified")
+                ? Convert.ToInt64(Scalar(connection, "SELECT COALESCE(MAX(journal_id), 0) FROM legacy_archive_verified")) : 0;
+            if (lastId <= previousId) return;
+
+            var owners = ReadJournalOwners();
+            using var transaction = connection.BeginTransaction();
+            CreateLegacyImportState(connection, transaction);
+            var ownerKey = AccountKey(scope.UserId, scope.Endpoint);
+            if (owners.ContainsValue(ownerKey))
+            {
+                foreach (var category in LegacyCategories.Where(category => category.HasJournalEvidence))
+                    ScanLegacyCategory(archive, connection, transaction, category, owners, ownerKey, false);
+            }
+            using var mark = new SQLiteCommand("""
+                CREATE TABLE IF NOT EXISTS legacy_archive_verified (id INTEGER PRIMARY KEY, journal_id INTEGER NOT NULL);
+                INSERT OR REPLACE INTO legacy_archive_verified VALUES (1, @lastId);
+                """, connection) { Transaction = transaction };
+            mark.Parameters.AddWithValue("@lastId", lastId);
+            mark.ExecuteNonQuery();
+            transaction.Commit();
+        }
+
+        private static void CreateLegacyImportState(SQLiteConnection connection, SQLiteTransaction transaction)
+        {
+            using var command = new SQLiteCommand("""
+                CREATE TABLE IF NOT EXISTS legacy_archive_receipts (
+                    category TEXT NOT NULL, source_key TEXT NOT NULL, PRIMARY KEY(category, source_key)
+                ) WITHOUT ROWID
+                """, connection) { Transaction = transaction };
+            command.ExecuteNonQuery();
+        }
+
+        private static void ScanLegacyCategory(SQLiteConnection archive, SQLiteConnection destination, SQLiteTransaction transaction,
+            LegacyCategory category, Dictionary<string, string> owners, string owner, bool includeDeviceHistory)
+        {
+            var sourceColumns = Columns(archive, category.Table);
+            var usesOldGroupName = category.Table == "gamelog_location" && sourceColumns.Contains("groupName") && !sourceColumns.Contains("group_name");
+            if (usesOldGroupName) sourceColumns.Add("group_name");
+            var columns = Columns(destination, category.Table).Intersect(sourceColumns, StringComparer.OrdinalIgnoreCase)
+                .Where(column => column != "id" || category.Keys.Contains("id")).ToArray();
+            if (!category.Keys.All(columns.Contains)) return;
+            var indexes = columns.Select((name, index) => (name, index)).ToDictionary(pair => pair.name, pair => pair.index);
+            var keyIndexes = category.Keys.Select(key => indexes[key]).ToArray();
+            var table = Quote(category.Table);
+            var fields = string.Join(", ", columns.Select(Quote));
+            var keyFilter = string.Join(" AND ", category.Keys.Select(key => $"{Quote(key)} IS @c{indexes[key]}"));
+            var hasReceipts = HasTable(destination, "legacy_archive_receipts");
+            var previouslyImported = new HashSet<string>();
+            if (hasReceipts)
+            {
+                using var check = Command(destination, "SELECT source_key FROM legacy_archive_receipts WHERE category = @category", [("@category", category.Table)]);
+                check.Transaction = transaction;
+                using var oldReceipts = check.ExecuteReader();
+                while (oldReceipts.Read()) previouslyImported.Add(oldReceipts.GetString(0));
+            }
+
+            var sourceFields = string.Join(", ", columns.Select(column => Quote(usesOldGroupName && column == "group_name" ? "groupName" : column)));
+            using var read = new SQLiteCommand($"SELECT {sourceFields} FROM {table}", archive);
+            using var rows = read.ExecuteReader();
+            var parameters = columns.Select((_, index) => $"@c{index}").ToArray();
+            using var write = new SQLiteCommand(
+                $"INSERT INTO {table} ({fields}) SELECT {string.Join(", ", parameters)} WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE {keyFilter})",
+                destination) { Transaction = transaction };
+            foreach (var parameter in parameters) write.Parameters.Add(new SQLiteParameter { ParameterName = parameter });
+            using var fill = CreateLegacyMetadataUpdate(destination, transaction, category, indexes, parameters, table, keyFilter);
+            using var receipt = Command(destination,
+                "INSERT INTO legacy_archive_receipts VALUES (@category, @key)", [("@category", category.Table), ("@key", "")]);
+            receipt.Transaction = transaction;
+            var values = new object[columns.Length];
+            while (rows.Read())
+            {
+                rows.GetValues(values);
+                var sourceKey = JsonSerializer.Serialize(keyIndexes.Select(index => values[index] == DBNull.Value ? null : values[index]));
+                if (!previouslyImported.Add(sourceKey)) continue;
+                string Field(string column) => indexes.TryGetValue(column, out var index) ? Convert.ToString(values[index], CultureInfo.InvariantCulture) ?? "" : "";
+                var evidence = category.HasJournalEvidence ? LegacyEvidence(category.Table, Field) : null;
+                var knownOwner = evidence == null ? null : owners.GetValueOrDefault(evidence);
+                if (knownOwner != owner && !(includeDeviceHistory && string.IsNullOrEmpty(knownOwner))) continue;
+                for (var index = 0; index < columns.Length; index++)
+                    write.Parameters[parameters[index]].Value = values[index];
+                if (write.ExecuteNonQuery() == 0 && fill != null)
+                {
+                    foreach (SQLiteParameter parameter in fill.Parameters)
+                        parameter.Value = write.Parameters[parameter.ParameterName].Value;
+                    fill.ExecuteNonQuery();
+                }
+                receipt.Parameters["@key"].Value = sourceKey;
+                receipt.ExecuteNonQuery();
+            }
+        }
+
+        private static SQLiteCommand CreateLegacyMetadataUpdate(SQLiteConnection connection, SQLiteTransaction transaction,
+            LegacyCategory category, Dictionary<string, int> indexes, string[] parameters, string table, string keyFilter)
+        {
+            if (!category.Table.StartsWith("gamelog_", StringComparison.Ordinal)) return null;
+            var fillable = new[] { "time", "world_id", "world_name", "group_name", "video_name", "video_id", "instance_id", "user_id" }
+                .Where(indexes.ContainsKey).ToArray();
+            if (fillable.Length == 0) return null;
+            var args = category.Keys.Concat(fillable).ToHashSet();
+            var updates = fillable.Select(field => field == "time"
+                ? $"time = CASE WHEN COALESCE(time, 0) <= 0 AND {parameters[indexes[field]]} > 0 THEN {parameters[indexes[field]]} ELSE time END"
+                : $"{Quote(field)} = COALESCE(NULLIF({Quote(field)}, ''), {parameters[indexes[field]]})");
+            foreach (var context in new[] { "location", "user_id" }.Where(indexes.ContainsKey))
+            {
+                var column = Quote(context);
+                var parameter = parameters[indexes[context]];
+                keyFilter += $" AND (COALESCE({column}, '') = '' OR COALESCE({parameter}, '') = '' OR {column} IS {parameter})";
+                args.Add(context);
+            }
+            var command = new SQLiteCommand($"UPDATE {table} SET {string.Join(", ", updates)} WHERE {keyFilter}", connection)
+                { Transaction = transaction };
+            foreach (var field in args) command.Parameters.Add(new SQLiteParameter { ParameterName = parameters[indexes[field]] });
+            return command;
+        }
+
+        private Dictionary<string, string> ReadJournalOwners()
+        {
+            var owners = new Dictionary<string, string>();
+            foreach (var path in Directory.EnumerateFiles(root, "*.sqlite3"))
+            {
+                if (!Regex.IsMatch(Path.GetFileName(path), @"\A[0-9a-f]{64}\.sqlite3\z")) continue;
+                using var account = OpenDatabase(path, true);
+                if (!HasTable(account, "game_log_ingest") || !HasTable(account, "account_storage_owner")) continue;
+                var owner = Scalar(account, "SELECT user_id FROM account_storage_owner WHERE id = 1 AND endpoint = @endpoint", ("@endpoint", OfficialEndpoint)) as string;
+                if (owner == null || !OfficialAccountId.IsMatch(owner)) continue;
+                var ownerKey = AccountKey(owner, OfficialEndpoint);
+                if (Path.GetFileNameWithoutExtension(path) != ownerKey) continue;
+                using var command = Command(account, "SELECT location, payload FROM game_log_ingest WHERE json_valid(payload)", []);
+                using var rows = command.ExecuteReader();
+                while (rows.Read())
+                {
+                    using var payload = JsonDocument.Parse(rows.GetString(1));
+                    var tuple = payload.RootElement;
+                    if (tuple.ValueKind != JsonValueKind.Array) continue;
+                    string Part(int index) => tuple.GetArrayLength() > index && tuple[index].ValueKind == JsonValueKind.String ? tuple[index].GetString() : "";
+                    var location = rows.GetString(0);
+                    var evidence = Part(2) switch
+                    {
+                        "location" => EvidenceKey("gamelog_location", Part(1), location),
+                        "player-joined" or "player-left" when location.Length > 0 && Part(4).Length > 0 => EvidenceKey("gamelog_join_leave", Part(1), location, Part(2) == "player-joined" ? "OnPlayerJoined" : "OnPlayerLeft", Part(3), Part(4)),
+                        "video-play" when location.Length > 0 => EvidenceKey("gamelog_video_play", Part(1), location, Part(3)),
+                        "resource-load-string" or "resource-load-image" when location.Length > 0 => EvidenceKey("gamelog_resource_load", Part(1), location, Part(2) == "resource-load-string" ? "StringLoad" : "ImageLoad", Part(3)),
+                        "event" => EvidenceKey("gamelog_event", Part(1), Part(3)),
+                        _ => null
+                    };
+                    if (evidence == null) continue;
+                    if (!owners.TryAdd(evidence, ownerKey) && owners[evidence] != ownerKey) owners[evidence] = "";
+                }
+            }
+            return owners;
+        }
+
+        private static string LegacyEvidence(string table, Func<string, string> field) => table switch
+        {
+            "gamelog_location" => EvidenceKey(table, field("created_at"), field("location")),
+            "gamelog_join_leave" => EvidenceKey(table, field("created_at"), field("location"), field("type"), field("display_name"), field("user_id")),
+            "gamelog_video_play" => EvidenceKey(table, field("created_at"), field("location"), field("video_url")),
+            "gamelog_resource_load" => EvidenceKey(table, field("created_at"), field("location"), field("resource_type"), field("resource_url")),
+            "gamelog_event" => EvidenceKey(table, field("created_at"), field("data")),
+            _ => null
+        };
+
+        private static string EvidenceKey(string table, string date, params string[] fields)
+        {
+            if (fields.Any(string.IsNullOrEmpty) || !DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp))
+                return null;
+            return JsonSerializer.Serialize(new[] { table, timestamp.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) }.Concat(fields));
         }
 
         private static bool HasTable(SQLiteConnection connection, string name) =>
             Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = @name", ("@name", name))) != 0;
+
+        private static bool HasLegacyPresenceColumns(SQLiteConnection archive) =>
+            new[] { "id", "created_at", "type", "display_name", "location", "user_id", "time" }
+                .All(Columns(archive, "gamelog_join_leave").Contains);
 
         private static void ImportLegacyAvatarCache(SQLiteConnection archive, SQLiteConnection connection,
             SQLiteTransaction transaction, string historyName)
@@ -185,12 +520,13 @@ namespace VRCX
                 CREATE INDEX legacy_instance_activity_v1_date ON legacy_instance_activity_v1 (user_id, created_at);
                 """, connection) { Transaction = transaction };
             schema.ExecuteNonQuery();
-            if (!HasTable(archive, "gamelog_join_leave")) return;
+            if (!HasLegacyPresenceColumns(archive)) return;
 
             // A player ID on a single log row only identifies an observed player.
             // Import that account's own activity interval only when the other
             // endpoint is independently recorded for the same ID and room.
-            var worldName = HasTable(archive, "gamelog_location")
+            var worldColumns = Columns(archive, "gamelog_location");
+            var worldName = worldColumns.Contains("world_name") && worldColumns.Contains("location")
                 ? "COALESCE((SELECT MAX(l.world_name) FROM gamelog_location l WHERE l.location = e.location), '')"
                 : "''";
             using var read = Command(archive, $"""
@@ -233,7 +569,7 @@ namespace VRCX
                 ) WITHOUT ROWID;
                 """, connection) { Transaction = transaction };
             schema.ExecuteNonQuery();
-            if (!HasTable(archive, "gamelog_join_leave")) return;
+            if (!HasLegacyPresenceColumns(archive)) return;
 
             // The legacy log could have been written by any local account. Only
             // the observed overlap between two identified players is attributable.
@@ -424,18 +760,25 @@ namespace VRCX
             var temporaryPath = Path.Combine(root, $"backup-{Guid.NewGuid():N}.tmp");
             try
             {
-                Execute(legacy, "VACUUM main INTO @file", ("@file", temporaryPath));
-                VerifyBackup(temporaryPath);
-                using (var file = new FileStream(temporaryPath, FileMode.Open, FileAccess.Write, FileShare.None))
-                    file.Flush(true);
-                try { File.Move(temporaryPath, BackupPath); }
-                catch (IOException) when (File.Exists(BackupPath)) { VerifyBackup(BackupPath); }
+                using var empty = legacy == null ? new SQLiteConnection("Data Source=:memory:", true) : null;
+                empty?.Open();
+                Execute(legacy ?? empty, "VACUUM main INTO @file", ("@file", temporaryPath));
+                PublishVerifiedDatabase(temporaryPath, BackupPath);
                 backupReady = true;
             }
             finally
             {
                 if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
             }
+        }
+
+        private static void PublishVerifiedDatabase(string temporaryPath, string path)
+        {
+            VerifyBackup(temporaryPath);
+            using (var file = new FileStream(temporaryPath, FileMode.Open, FileAccess.Write, FileShare.None))
+                file.Flush(true);
+            try { File.Move(temporaryPath, path); }
+            catch (IOException) when (File.Exists(path)) { VerifyBackup(path); }
         }
 
         private static void VerifyBackup(string path)
@@ -445,7 +788,7 @@ namespace VRCX
                 throw new InvalidOperationException("Legacy SQLite backup verification failed");
         }
 
-        private static SQLiteConnection OpenDatabase(string path, bool readOnly)
+        private static SQLiteConnection OpenDatabase(string path, bool readOnly, bool useWal = true)
         {
             var connection = new SQLiteConnection(new SQLiteConnectionStringBuilder
             {
@@ -456,11 +799,8 @@ namespace VRCX
             try
             {
                 connection.Open();
-                if (!readOnly)
-                {
-                    Execute(connection, "PRAGMA busy_timeout = 5000");
-                    Execute(connection, "PRAGMA journal_mode = WAL");
-                }
+                Execute(connection, "PRAGMA busy_timeout = 5000");
+                if (!readOnly && useWal) Execute(connection, "PRAGMA journal_mode = WAL");
                 return connection;
             }
             catch
@@ -502,6 +842,7 @@ namespace VRCX
 
         public void Dispose()
         {
+            device?.Dispose();
             foreach (var scope in scopes.Values) scope.Connection.Dispose();
             scopes.Clear();
         }
