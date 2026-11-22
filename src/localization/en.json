@@ -2026,6 +2026,7 @@
                     "in_progress": "In progress",
                     "show_unknown": "Show unknown intervals",
                     "show_suspected_private": "Show possibly private",
+                    "search_placeholder": "Search rooms",
                     "new_records": "New records available · jump to top",
                     "loading_more": "Loading...",
                     "toggle_instance_id": "Show or hide instance ID",

@@ -18,6 +18,7 @@ async function loadFriendActivityPage({
     rangeDays = 30,
     beforeAt = null,
     limit = DEFAULT_PAGE_SIZE,
+    fullRange = false,
     currentSession = null,
     unknownTailStartAt = null,
     now = Date.now
@@ -29,7 +30,8 @@ async function loadFriendActivityPage({
     const nowMs = now();
     const rangeStartMs = getFriendActivityRangeStart(rangeDays, nowMs);
     const pageEndMs = beforeAt ? Math.min(Number(beforeAt), nowMs) : nowMs;
-    const rawLimit = Math.max(RAW_PAGE_LIMIT, Number(limit) * 12);
+    // SQLite treats a negative LIMIT as unlimited.
+    const rawLimit = fullRange ? -1 : Math.max(RAW_PAGE_LIMIT, Number(limit) * 12);
     const [rows, statusRows] = await Promise.all([
         database.getFriendActivityRows({
             userId,
@@ -52,6 +54,9 @@ async function loadFriendActivityPage({
         currentSession: beforeAt ? null : currentSession,
         unknownTailStartAt: beforeAt ? null : unknownTailStartAt
     });
+    if (fullRange) {
+        return { items, hasMore: false, nextBeforeAt: null };
+    }
     const visibleItems = items.slice(
         0,
         Math.max(1, Number(limit) || DEFAULT_PAGE_SIZE)

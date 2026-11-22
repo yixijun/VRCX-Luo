@@ -2048,6 +2048,7 @@
                     "in_progress": "进行中",
                     "show_unknown": "显示未知时间段",
                     "show_suspected_private": "显示疑似私人房间",
+                    "search_placeholder": "搜索房间",
                     "new_records": "有新记录 · 跳转到顶部",
                     "loading_more": "加载中...",
                     "toggle_instance_id": "显示或隐藏实例 ID",

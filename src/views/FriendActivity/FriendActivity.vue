@@ -48,16 +48,24 @@
                     </span>
                 </div>
             </div>
-            <Button
-                variant="outline"
-                size="sm"
-                class="shrink-0 bg-background/70"
-                :disabled="loading"
-                @click="refreshLatest">
-                <Loader2 v-if="loading" class="mr-1.5 size-4 animate-spin" />
-                <RefreshCw v-else class="mr-1.5 size-4" />
-                {{ t('dialog.user.activity.refresh_hint') }}
-            </Button>
+            <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+                <InputGroupSearch
+                    v-model="searchText"
+                    size="sm"
+                    class="w-48 min-w-0 max-w-full bg-background/70"
+                    :aria-label="t('dialog.user.activity.room_activity.search_placeholder')"
+                    :placeholder="t('dialog.user.activity.room_activity.search_placeholder')" />
+                <Button
+                    variant="outline"
+                    size="sm"
+                    class="shrink-0 bg-background/70"
+                    :disabled="loading"
+                    @click="refreshLatest">
+                    <Loader2 v-if="loading" class="mr-1.5 size-4 animate-spin" />
+                    <RefreshCw v-else class="mr-1.5 size-4" />
+                    {{ t('dialog.user.activity.refresh_hint') }}
+                </Button>
+            </div>
         </div>
 
         <Button v-if="hasNewRecords" variant="secondary" size="sm" class="mx-auto mb-3 flex" @click="jumpToTop">
@@ -67,13 +75,19 @@
         <div v-if="loading && records.length === 0" class="flex justify-center py-12">
             <Loader2 class="size-6 animate-spin text-muted-foreground" />
         </div>
-        <div v-else-if="filteredRecords.length === 0" class="py-12">
-            <DataTableEmpty type="nodata" />
+        <div
+            v-else-if="loadFailed && records.length === 0"
+            class="py-12 text-center text-sm text-muted-foreground"
+            role="status">
+            {{ t('message.error') }}
+        </div>
+        <div v-else-if="visibleRecords.length === 0" class="py-12">
+            <DataTableEmpty :type="isSearching ? 'nomatch' : 'nodata'" />
         </div>
         <div v-else class="relative flex flex-col gap-3">
             <div class="friend-activity-timeline__line" aria-hidden="true" />
             <article
-                v-for="record in filteredRecords"
+                v-for="record in visibleRecords"
                 :key="record.id"
                 class="relative flex min-w-0 gap-3"
                 :class="record.isKnownLocation ? 'cursor-pointer' : ''"
@@ -160,14 +174,19 @@
                 </div>
             </article>
 
-            <Button v-if="hasMore" variant="outline" class="mx-auto mt-2" :disabled="loadingMore" @click="loadMore">
-                <Loader2 v-if="loadingMore" class="mr-1.5 size-4 animate-spin" />
-                {{ loadingMore ? t('dialog.user.activity.room_activity.loading_more') : t('common.load_more') }}
-            </Button>
-            <div v-else class="border-t border-border/50 pt-2 text-center text-xs text-muted-foreground">
+            <div v-if="!canLoadMore" class="border-t border-border/50 pt-2 text-center text-xs text-muted-foreground">
                 {{ t('common.no_more') }}
             </div>
         </div>
+        <Button
+            v-if="canLoadMore"
+            variant="outline"
+            class="mx-auto mt-5 flex"
+            :disabled="loading || loadingMore"
+            @click="loadMore">
+            <Loader2 v-if="loadingMore" class="mr-1.5 size-4 animate-spin" />
+            {{ loadingMore ? t('dialog.user.activity.room_activity.loading_more') : t('common.load_more') }}
+        </Button>
     </div>
 </template>
 
@@ -180,6 +199,7 @@
 
     import { Button } from '@/components/ui/button';
     import { DataTableEmpty } from '@/components/ui/data-table';
+    import { InputGroupSearch } from '@/components/ui/input-group';
     import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Switch } from '@/components/ui/switch';
     import { accessTypeLocaleKeyMap } from '@/shared/constants';
@@ -205,17 +225,23 @@
     const worldStore = useWorldStore();
     const { cachedUsers } = storeToRefs(userStore);
 
+    const pageSize = 25;
     const pageRef = ref(null);
     const normalizePeriod = (value) => (['7', '30', '90', '365', 'all'].includes(String(value)) ? String(value) : '30');
     const selectedPeriod = ref(normalizePeriod(props.initialPeriod || route.query.period));
     const records = ref([]);
     const loading = ref(false);
     const loadingMore = ref(false);
+    const loadFailed = ref(false);
     const hasMore = ref(false);
     const cursor = ref(null);
     const hasNewRecords = ref(false);
     const showUnknown = ref(true);
     const showSuspectedPrivate = ref(true);
+    const searchText = ref('');
+    const searchQuery = computed(() => searchText.value.trim().toLowerCase());
+    const isSearching = computed(() => Boolean(searchQuery.value));
+    const searchResultLimit = ref(pageSize);
     const expandedRecordId = ref('');
     const liveNow = ref(Date.now());
     let requestId = 0;
@@ -226,12 +252,25 @@
         () => cachedUsers.value.get(userId.value) || friendStore.friends.get(userId.value)?.ref || null
     );
     const friendName = computed(() => friendRef.value?.displayName || userId.value || t('dialog.user.info.header'));
-    const filteredRecords = computed(() =>
-        records.value.filter((record) => {
+    const filteredRecords = computed(() => {
+        const query = searchQuery.value;
+        return records.value.filter((record) => {
             if (record.privacyState === 'unknown' && !showUnknown.value) return false;
             if (record.privacyState === 'suspected-private' && !showSuspectedPrivate.value) return false;
-            return true;
-        })
+            if (!query) return true;
+            return (
+                record.isKnownLocation &&
+                [record.worldName, record.groupName, record.location].some((value) =>
+                    value?.toLowerCase().includes(query)
+                )
+            );
+        });
+    });
+    const visibleRecords = computed(() =>
+        isSearching.value ? filteredRecords.value.slice(0, searchResultLimit.value) : filteredRecords.value
+    );
+    const canLoadMore = computed(() =>
+        isSearching.value ? filteredRecords.value.length > searchResultLimit.value : hasMore.value
     );
     const rangeDays = computed(() => (selectedPeriod.value === 'all' ? 0 : Number(selectedPeriod.value)));
 
@@ -244,6 +283,7 @@
 
     async function loadPage({ reset = true, silent = false } = {}) {
         const currentRequestId = ++requestId;
+        loadFailed.value = false;
         if (reset) {
             if (!silent) loading.value = true;
         } else {
@@ -254,11 +294,12 @@
                 userId: userId.value,
                 rangeDays: rangeDays.value,
                 beforeAt: reset ? null : cursor.value,
-                limit: 25,
+                limit: pageSize,
+                fullRange: isSearching.value,
                 ...(reset ? getCurrentSession() : { currentSession: null, unknownTailStartAt: null }),
                 now: () => liveNow.value
             });
-            if (currentRequestId !== requestId) return result;
+            if (currentRequestId !== requestId) return;
             if (reset) {
                 records.value = result.items;
             } else {
@@ -268,6 +309,11 @@
             cursor.value = result.nextBeforeAt;
             hasMore.value = result.hasMore && result.items.length > 0;
             return result;
+        } catch (error) {
+            if (currentRequestId === requestId) {
+                loadFailed.value = true;
+                console.error('Failed to load room activity:', error);
+            }
         } finally {
             if (currentRequestId === requestId) {
                 loading.value = false;
@@ -277,6 +323,10 @@
     }
 
     async function refreshLatest() {
+        if (isSearching.value) {
+            await loadPage();
+            return;
+        }
         const previousFirstId = records.value[0]?.id || '';
         const previousRecords = records.value;
         const previousCursor = cursor.value;
@@ -303,6 +353,10 @@
     }
 
     async function loadMore() {
+        if (isSearching.value) {
+            searchResultLimit.value += pageSize;
+            return;
+        }
         if (!hasMore.value || loadingMore.value || !cursor.value) return;
         await loadPage({ reset: false });
     }
@@ -406,8 +460,8 @@
             if (period) selectedPeriod.value = normalizePeriod(period);
         }
     );
-    watch(selectedPeriod, () => {
-        void loadPage({ reset: true });
+    watch(searchQuery, () => {
+        searchResultLimit.value = pageSize;
     });
     watch(
         () => [
@@ -418,11 +472,14 @@
         ],
         () => void refreshLatest()
     );
-    watch(userId, () => {
+    watch([selectedPeriod, userId, isSearching], () => {
+        records.value = [];
         expandedRecordId.value = '';
         hasNewRecords.value = false;
+        hasMore.value = false;
         cursor.value = null;
-        void loadPage({ reset: true });
+        searchResultLimit.value = pageSize;
+        void loadPage();
     });
 
     onMounted(() => {
@@ -433,6 +490,7 @@
     });
 
     onBeforeUnmount(() => {
+        requestId++;
         clearInterval(liveTimer);
     });
 </script>
