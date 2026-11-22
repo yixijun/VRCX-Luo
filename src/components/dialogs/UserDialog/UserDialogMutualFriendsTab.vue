@@ -23,7 +23,7 @@
                 </Button>
                 <span class="mutual-friends-count">
                     <Users class="size-3.5" />
-                    {{ t('dialog.user.mutual_friends.count', { count: userDialog.mutualFriends.length }) }}
+                    {{ t('dialog.user.mutual_friends.count', { count: currentMutualCount }) }}
                 </span>
             </div>
             <div class="mutual-friends-toolbar__controls">
@@ -77,7 +77,11 @@
                 :key="user.id"
                 class="min-w-0"
                 :style="{ '--stagger-index': Math.min(index, 7) }">
-                <button type="button" class="mutual-friend-card" @click="showUserDialog(user.id)">
+                <button
+                    type="button"
+                    class="mutual-friend-card"
+                    :class="{ 'mutual-friend-card--stale': mutualHistory.get(user.id)?.isCurrent === false }"
+                    @click="showUserDialog(user.id)">
                     <Avatar class="mutual-friend-card__avatar">
                         <AvatarImage :src="userImage(user)" class="object-cover" />
                         <AvatarFallback>
@@ -87,18 +91,21 @@
                     <span class="mutual-friend-card__details">
                         <span
                             class="mutual-friend-card__name"
-                            :style="{ color: user.$userColour }"
+                            :style="{ color: mutualHistory.get(user.id)?.isCurrent === false ? undefined : user.$userColour }"
                             v-text="user.displayName"></span>
                         <span
-                            v-if="mutualDateMap.get(user.id)"
+                            v-if="mutualHistory.get(user.id)?.firstSeenAt"
                             class="mutual-friend-card__date"
                             :class="
-                                isLinkStale(mutualDateMap.get(user.id))
+                                mutualHistory.get(user.id)?.isCurrent === false
                                     ? 'mutual-friend-card__date--stale'
                                     : 'mutual-friend-card__date--current'
                             ">
                             <CalendarDays class="size-3" />
-                            {{ formatDateFilter(mutualDateMap.get(user.id), 'date') }}
+                            {{ formatDateFilter(mutualHistory.get(user.id).firstSeenAt, 'date') }}
+                        </span>
+                        <span v-if="mutualHistory.get(user.id)?.isCurrent === false" class="sr-only">
+                            {{ t('dialog.user.mutual_friends.missing_from_latest_fetch') }}
                         </span>
                     </span>
                     <ChevronRight class="mutual-friend-card__chevron" aria-hidden="true" />
@@ -127,7 +134,7 @@
     import { Spinner } from '@/components/ui/spinner';
     import { Input } from '@/components/ui/input';
     import { TooltipWrapper } from '@/components/ui/tooltip';
-    import { computed, ref, watch } from 'vue';
+    import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
     import {
@@ -160,8 +167,13 @@
 
     const searchQuery = ref('');
     const isEnablingSharing = ref(false);
-    const mutualDateMap = ref(new Map());
-    const friendLastUpdated = ref(null);
+    const mutualHistory = shallowRef(new Map());
+    let loadVersion = 0;
+    let refreshVersion = 0;
+
+    const currentMutualCount = computed(() =>
+        userDialog.value.mutualFriends.filter((user) => mutualHistory.value.get(user.id)?.isCurrent !== false).length
+    );
 
     const filteredMutualFriends = computed(() => {
         const friends = userDialog.value.mutualFriends;
@@ -170,30 +182,22 @@
         return friends.filter((u) => (u.displayName || '').toLowerCase().includes(query));
     });
     watch(
-        () => userDialog.value.id,
+        [() => userDialog.value.id, () => currentUser.value.id],
         () => {
             searchQuery.value = '';
-        }
+            loadVersion++;
+            refreshVersion++;
+            mutualHistory.value = new Map();
+            userDialog.value.mutualFriends = [];
+            userDialog.value.isMutualFriendsLoading = false;
+        },
+        { flush: 'sync' }
     );
-
-    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
-    /**
-     * Returns true if the link date is stale (more than 1 day before the friend's last_updated).
-     * @param {string} linkDate
-     * @returns {boolean}
-     */
-    function isLinkStale(linkDate) {
-        if (!linkDate || !friendLastUpdated.value) {
-            return false;
-        }
-        const lastUpdatedMs = new Date(friendLastUpdated.value).getTime();
-        const linkDateMs = new Date(linkDate).getTime();
-        if (isNaN(lastUpdatedMs) || isNaN(linkDateMs)) {
-            return false;
-        }
-        return lastUpdatedMs - linkDateMs > ONE_DAY_MS;
-    }
+    onBeforeUnmount(() => {
+        loadVersion++;
+        refreshVersion++;
+        userDialog.value.isMutualFriendsLoading = false;
+    });
 
     /**
      *
@@ -216,34 +220,26 @@
     }
 
     /**
-     * Load mutual friends from the OLD (historical) table and display them.
+     * Display previously discovered mutual friends and their latest confirmation.
      * @param userId
      */
     async function getUserMutualFriends(userId) {
+        if (!userId || userDialog.value.id !== userId) return;
+        const version = ++loadVersion;
         if (currentUser.value.hasSharedConnectionsOptOut) {
             userDialog.value.mutualFriends = [];
-            mutualDateMap.value = new Map();
-            friendLastUpdated.value = null;
+            mutualHistory.value = new Map();
             return;
         }
-        const [entries, lastFetched] = await Promise.all([
-            database.getMutualsForFriendWithDateFromOld(userId) || [],
-            database.getFriendLastFetchedFromOld(userId)
-        ]);
-        friendLastUpdated.value = lastFetched;
-        const newDateMap = new Map();
-        const friends = [];
-        for (const entry of entries) {
-            const ref = cachedUsers.get(entry.id);
-            const base = typeof ref !== 'undefined' ? ref : { id: entry.id, displayName: entry.id };
-            friends.push(base);
-            if (entry.date) {
-                newDateMap.set(entry.id, entry.date);
-            }
+        try {
+            const entries = (await database.getMutualsForFriendWithDateFromOld(userId)) ?? [];
+            if (version !== loadVersion || currentUser.value.hasSharedConnectionsOptOut) return;
+            mutualHistory.value = new Map(entries.map((entry) => [entry.id, entry]));
+            userDialog.value.mutualFriends = entries.map(({ id }) => cachedUsers.get(id) || { id, displayName: id });
+            setUserDialogMutualFriendSorting(userDialog.value.mutualFriendSorting);
+        } catch (error) {
+            console.error('[UserDialogMutualFriendsTab] Failed to load mutual friends', error);
         }
-        mutualDateMap.value = newDateMap;
-        userDialog.value.mutualFriends = friends;
-        setUserDialogMutualFriendSorting(userDialog.value.mutualFriendSorting);
     }
 
     async function enableMutualFriendSharing() {
@@ -260,46 +256,43 @@
     }
 
     /**
-     * Fetch mutual friends from API, merge into OLD table, then reload display.
+     * Publish the snapshot only when every page was fetched.
      * @param userId
      */
     async function refreshMutualFriends(userId) {
-        if (currentUser.value.hasSharedConnectionsOptOut) {
-            return;
-        }
+        if (!userId || userDialog.value.id !== userId || currentUser.value.hasSharedConnectionsOptOut ||
+            userDialog.value.isMutualFriendsLoading) return;
+        const accountId = currentUser.value.id;
+        const version = ++refreshVersion;
         userDialog.value.isMutualFriendsLoading = true;
-        const collectedIds = [];
-        const params = {
-            userId,
-            n: 100,
-            offset: 0
-        };
-        processBulk({
-            fn: userRequest.getMutualFriends,
-            N: -1,
-            params,
-            handle: (args) => {
-                for (const json of args.json) {
-                    if (!collectedIds.includes(json.id)) {
-                        collectedIds.push(json.id);
+        const ids = new Set();
+        let success = false;
+        try {
+            await processBulk({
+                fn: userRequest.getMutualFriends,
+                N: -1,
+                params: { userId, n: 100, offset: 0 },
+                handle: ({ json }) => {
+                    for (const { id } of json) {
+                        if (id && id !== 'usr_00000000-0000-0000-0000-000000000000') ids.add(id);
                     }
-                }
-            },
-            done: async (success) => {
-                try {
-                    if (success) {
-                        await database.updateMutualsForFriend(userId, collectedIds);
-                        await database.updateMutualsForFriendInOld(userId, collectedIds);
-                        await database.updateFriendFetchTimeInOld(userId);
-                    }
+                },
+                done: (complete) => { success = complete; }
+            });
+            if (success && currentUser.value.id === accountId && !currentUser.value.hasSharedConnectionsOptOut) {
+                const fetchedAt = new Date().toISOString();
+                const mutualIds = [...ids];
+                await database.updateMutualsForFriend(userId, mutualIds);
+                await database.updateMutualsForFriendInOld(userId, mutualIds, fetchedAt);
+                if (version === refreshVersion) {
                     await getUserMutualFriends(userId);
-                } catch (err) {
-                    console.error('[UserDialogMutualFriendsTab] Failed to persist mutual friends', err);
-                } finally {
-                    userDialog.value.isMutualFriendsLoading = false;
                 }
             }
-        });
+        } catch (error) {
+            console.error('[UserDialogMutualFriendsTab] Failed to refresh mutual friends', error);
+        } finally {
+            if (version === refreshVersion) userDialog.value.isMutualFriendsLoading = false;
+        }
     }
 
     defineExpose({ getUserMutualFriends });
@@ -515,6 +508,15 @@
         line-height: 1.2;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    .mutual-friend-card--stale .mutual-friend-card__name {
+        color: var(--muted-foreground);
+    }
+
+    .mutual-friend-card--stale .mutual-friend-card__avatar {
+        filter: grayscale(1);
+        opacity: 0.7;
     }
 
     .mutual-friend-card__date {

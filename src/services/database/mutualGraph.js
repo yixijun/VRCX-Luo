@@ -2,6 +2,42 @@ import { dbVars } from '../database';
 
 import sqliteService from '../sqlite.js';
 
+export async function initMutualGraphHistory(connection, prefix) {
+    const links = `${prefix}_mutual_graph_links_old`;
+    const snapshots = `${prefix}_mutual_graph_friends_old`;
+    await connection.executeNonQuery(`CREATE TABLE IF NOT EXISTS ${links} (
+        friend_id TEXT NOT NULL, mutual_id TEXT NOT NULL, date TEXT NOT NULL, first_seen_at TEXT,
+        PRIMARY KEY(friend_id, mutual_id)
+    )`);
+    await connection.executeNonQuery(`CREATE TABLE IF NOT EXISTS ${snapshots} (
+        friend_id TEXT PRIMARY KEY, last_updated TEXT NOT NULL, mutual_ids TEXT
+    )`);
+    for (const [table, column] of [[links, 'first_seen_at'], [snapshots, 'mutual_ids']]) {
+        let exists = false;
+        await connection.execute((row) => { exists ||= row[1] === column; }, `PRAGMA table_info(${table})`);
+        if (!exists) {
+            try {
+                await connection.executeNonQuery(`ALTER TABLE ${table} ADD ${column} TEXT`);
+            } catch (error) {
+                if (!String(error).includes('duplicate column name')) throw error;
+            }
+        }
+    }
+
+    // Keep membership and the corresponding history in the same SQLite statement.
+    // A legacy snapshot has no membership payload and is copied without replaying it.
+    await connection.executeNonQuery(`CREATE TRIGGER IF NOT EXISTS ${prefix}_record_mutual_graph_history
+        AFTER INSERT ON ${snapshots} WHEN NEW.mutual_ids IS NOT NULL
+        BEGIN
+            INSERT INTO ${links} (friend_id, mutual_id, date, first_seen_at)
+            SELECT NEW.friend_id, value, NEW.last_updated, NEW.last_updated
+            FROM json_each(NEW.mutual_ids) WHERE type = 'text' AND value <> ''
+            ON CONFLICT(friend_id, mutual_id) DO UPDATE SET
+                date = excluded.date,
+                first_seen_at = COALESCE(first_seen_at, date);
+        END`);
+}
+
 const mutualGraph = {
     async getMutualGraphSnapshot() {
         const snapshot = new Map();
@@ -180,125 +216,57 @@ const mutualGraph = {
         if (!dbVars.userPrefix || !friendId) {
             return results;
         }
-        const oldTable = `${dbVars.userPrefix}_mutual_graph_links_old`;
-        const safeFriendId = friendId.replace(/'/g, "''");
+        const prefix = dbVars.userPrefix;
         await sqliteService.execute((dbRow) => {
-            const mutualId = dbRow[0];
-            const date = dbRow[1];
+            const [mutualId, date, firstSeenAt, isCurrent] = dbRow;
             if (mutualId) {
-                results.push({ id: mutualId, date: date || null });
+                results.push({ id: mutualId, date: date || null, firstSeenAt: firstSeenAt || null, isCurrent: Boolean(isCurrent) });
             }
-        }, `SELECT mutual_id, date FROM ${oldTable} WHERE friend_id='${safeFriendId}'`);
+        }, `WITH latest AS (
+                SELECT last_updated, mutual_ids FROM ${prefix}_mutual_graph_friends_old WHERE friend_id = @friendId
+            ), present AS (
+                SELECT value AS mutual_id FROM json_each((SELECT mutual_ids FROM latest))
+            )
+            SELECT history.mutual_id, history.date, COALESCE(history.first_seen_at, history.date),
+                CASE WHEN latest.mutual_ids IS NOT NULL THEN history.mutual_id IN (SELECT mutual_id FROM present)
+                     WHEN EXISTS (SELECT 1 FROM ${prefix}_mutual_graph_friends WHERE friend_id = @friendId)
+                         THEN EXISTS (SELECT 1 FROM ${prefix}_mutual_graph_links
+                                      WHERE friend_id = @friendId AND mutual_id = history.mutual_id)
+                     ELSE NOT COALESCE(julianday(latest.last_updated) - julianday(history.date) > 1, 0)
+                END
+            FROM ${prefix}_mutual_graph_links_old history LEFT JOIN latest ON 1 = 1
+            WHERE history.friend_id = @friendId`, { '@friendId': friendId });
         return results;
     },
 
-    async mergeMutualLinksToOld(entries) {
-        if (!dbVars.userPrefix) {
-            return;
-        }
-        const oldTable = `${dbVars.userPrefix}_mutual_graph_links_old`;
-        const pairs = entries instanceof Map ? entries : new Map();
-        if (pairs.size === 0) {
-            return;
-        }
+    async mergeMutualLinksToOld(entries, fetchedAtByFriend = new Map()) {
+        if (!dbVars.userPrefix || !(entries instanceof Map) || !entries.size) return;
+        const snapshots = `${dbVars.userPrefix}_mutual_graph_friends_old`;
         const now = new Date().toISOString();
-        await sqliteService.executeNonQuery('BEGIN');
-        try {
-            let edgeValues = '';
-            pairs.forEach((mutualIds, friendId) => {
-                if (!friendId) {
-                    return;
-                }
-                const safeFriendId = String(friendId).replace(/'/g, "''");
-                let collection = [];
-                if (Array.isArray(mutualIds)) {
-                    collection = mutualIds;
-                } else if (mutualIds instanceof Set) {
-                    collection = Array.from(mutualIds);
-                }
-                for (const mutual of collection) {
-                    if (!mutual) {
-                        continue;
-                    }
-                    const safeMutualId = String(mutual).replace(/'/g, "''");
-                    edgeValues += `('${safeFriendId}', '${safeMutualId}', '${now}'),`;
-                }
-            });
-            if (edgeValues) {
-                edgeValues = edgeValues.slice(0, -1);
-                await sqliteService.executeNonQuery(
-                    `INSERT OR REPLACE INTO ${oldTable} (friend_id, mutual_id, date) VALUES ${edgeValues}`
-                );
-            }
-            await sqliteService.executeNonQuery('COMMIT');
-        } catch (err) {
-            await sqliteService.executeNonQuery('ROLLBACK');
-            throw err;
+        const rows = [];
+        for (const [friendId, mutualIds] of entries) {
+            if (!friendId || (!Array.isArray(mutualIds) && !(mutualIds instanceof Set))) continue;
+            const ids = [...new Set([...mutualIds].filter((id) => typeof id === 'string' && id))];
+            rows.push([friendId, ids, fetchedAtByFriend.get(friendId) || now]);
         }
-    },
-
-    async updateMutualsForFriendInOld(friendId, mutualIds) {
-        if (!dbVars.userPrefix || !friendId) {
-            return;
-        }
-        const oldTable = `${dbVars.userPrefix}_mutual_graph_links_old`;
-        const safeFriendId = friendId.replace(/'/g, "''");
-        const now = new Date().toISOString();
-        let edgeValues = '';
-        for (const mutual of mutualIds) {
-            if (!mutual) {
-                continue;
-            }
-            const safeMutualId = String(mutual).replace(/'/g, "''");
-            edgeValues += `('${safeFriendId}', '${safeMutualId}', '${now}'),`;
-        }
-        if (edgeValues) {
-            edgeValues = edgeValues.slice(0, -1);
-            await sqliteService.executeNonQuery(
-                `INSERT OR REPLACE INTO ${oldTable} (friend_id, mutual_id, date) VALUES ${edgeValues}`
-            );
-        }
-    },
-
-    async updateFriendFetchTimeInOld(friendId) {
-        if (!dbVars.userPrefix || !friendId) {
-            return;
-        }
-        const friendsOldTable = `${dbVars.userPrefix}_mutual_graph_friends_old`;
-        const safeFriendId = friendId.replace(/'/g, "''");
-        const now = new Date().toISOString();
+        if (!rows.length) return;
         await sqliteService.executeNonQuery(
-            `INSERT OR REPLACE INTO ${friendsOldTable} (friend_id, last_updated) VALUES ('${safeFriendId}', '${now}')`
+            `WITH incoming AS (
+                SELECT json_extract(value, '$[0]') AS friend_id,
+                    json_extract(value, '$[1]') AS mutual_ids,
+                    json_extract(value, '$[2]') AS fetched_at
+                FROM json_each(@snapshots)
+            )
+            INSERT OR REPLACE INTO ${snapshots} (friend_id, last_updated, mutual_ids)
+            SELECT incoming.friend_id, incoming.fetched_at, incoming.mutual_ids
+            FROM incoming LEFT JOIN ${snapshots} previous ON previous.friend_id = incoming.friend_id
+            WHERE previous.mutual_ids IS NULL OR incoming.fetched_at >= previous.last_updated`,
+            { '@snapshots': JSON.stringify(rows) }
         );
     },
 
-    async bulkUpdateFriendFetchTimesInOld(friendIds) {
-        if (!dbVars.userPrefix || !friendIds || friendIds.length === 0) {
-            return;
-        }
-        const friendsOldTable = `${dbVars.userPrefix}_mutual_graph_friends_old`;
-        const now = new Date().toISOString();
-        const parts = [];
-        for (const friendId of friendIds) {
-            if (!friendId) {
-                continue;
-            }
-            const safeFriendId = String(friendId).replace(/'/g, "''");
-            parts.push(`('${safeFriendId}', '${now}')`);
-        }
-        if (parts.length === 0) {
-            return;
-        }
-        await sqliteService.executeNonQuery('BEGIN');
-        try {
-            await sqliteService.executeNonQuery(
-                `INSERT OR REPLACE INTO ${friendsOldTable} (friend_id, last_updated) VALUES ${parts.join(',')}`
-            );
-            await sqliteService.executeNonQuery('COMMIT');
-        } catch (err) {
-            await sqliteService.executeNonQuery('ROLLBACK');
-            throw err;
-        }
+    updateMutualsForFriendInOld(friendId, mutualIds, fetchedAt = new Date().toISOString()) {
+        return this.mergeMutualLinksToOld(new Map([[friendId, mutualIds]]), new Map([[friendId, fetchedAt]]));
     },
 
     async getFriendLastFetchedFromOld(friendId) {

@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
+
+const mutualDatabase = vi.hoisted(() => ({
+    getMutualsForFriendWithDateFromOld: vi.fn(),
+    updateMutualsForFriend: vi.fn(),
+    updateMutualsForFriendInOld: vi.fn()
+}));
 
 // ─── Mocks ───────────────────────────────────────────────────────────
 
@@ -43,11 +49,11 @@ vi.mock('vue-router', async (importOriginal) => {
 vi.mock('../../../../plugins/interopApi', () => ({ initInteropApi: vi.fn() }));
 vi.mock('../../../../services/database', () => ({
     database: new Proxy(
-        {},
+        mutualDatabase,
         {
-            get: (_target, prop) => {
+            get: (target, prop) => {
                 if (prop === '__esModule') return false;
-                return vi.fn().mockResolvedValue(null);
+                return target[prop] ?? vi.fn().mockResolvedValue(null);
             }
         }
     )
@@ -93,6 +99,7 @@ vi.mock('../../../../coordinators/userCoordinator', async (importOriginal) => {
 import UserDialogMutualFriendsTab from '../UserDialogMutualFriendsTab.vue';
 import { useUserStore } from '../../../../stores';
 import { userDialogMutualFriendSortingOptions } from '../../../../shared/constants';
+import { processBulk } from '../../../../services/request';
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -164,6 +171,7 @@ function mountComponent(overrides = {}) {
 describe('UserDialogMutualFriendsTab.vue', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mutualDatabase.getMutualsForFriendWithDateFromOld.mockReset();
     });
 
     describe('rendering', () => {
@@ -215,6 +223,40 @@ describe('UserDialogMutualFriendsTab.vue', () => {
     });
 
     describe('loading state', () => {
+        test('shows the first date and only grays old friends after a successful complete refresh', async () => {
+            const firstSeenAt = '2026-10-01T08:00:00.000Z';
+            const lastSeenAt = '2026-11-20T08:00:00.000Z';
+            const record = { id: 'usr_1', date: lastSeenAt, firstSeenAt, isCurrent: true };
+            mutualDatabase.getMutualsForFriendWithDateFromOld
+                .mockResolvedValueOnce([record])
+                .mockResolvedValueOnce([{ ...record, isCurrent: false }]);
+            const wrapper = mountComponent();
+            await wrapper.vm.getUserMutualFriends('usr_target');
+            const card = () => wrapper.get('.mutual-friend-card');
+            const date = () => card().get('.mutual-friend-card__date').text();
+            const refresh = () => wrapper.get('button[aria-label="dialog.user.mutual_friends.refresh"]').trigger('click');
+            const firstDate = date();
+            expect(firstDate).toMatch(/2026\D+10\D+0?1|0?1\D+10\D+2026|10\D+0?1\D+2026/);
+            expect(card().classes()).not.toContain('mutual-friend-card--stale');
+
+            vi.mocked(processBulk).mockImplementationOnce(({ done }) => done(false));
+            await refresh();
+            await flushPromises();
+            expect(mutualDatabase.updateMutualsForFriendInOld).not.toHaveBeenCalled();
+            expect(card().classes()).not.toContain('mutual-friend-card--stale');
+
+            vi.mocked(processBulk).mockImplementationOnce(({ handle, done }) => {
+                handle({ json: [] });
+                done(true);
+            });
+            await refresh();
+            await flushPromises();
+            expect(mutualDatabase.updateMutualsForFriendInOld).toHaveBeenCalledExactlyOnceWith('usr_target', [], expect.any(String));
+            expect(card().classes()).toContain('mutual-friend-card--stale');
+            expect(date()).toBe(firstDate);
+            expect(wrapper.get('.mutual-friends-count').text()).toContain('"count":0');
+        });
+
         test('disables refresh button when loading', () => {
             const wrapper = mountComponent({ isMutualFriendsLoading: true });
             const button = wrapper.find('button');
@@ -261,7 +303,7 @@ describe('UserDialogMutualFriendsTab.vue', () => {
                 }
             });
 
-            const firstItem = wrapper.findAll('li')[0];
+            const firstItem = wrapper.get('li button.mutual-friend-card');
             await firstItem.trigger('click');
             expect(showUserDialogSpy).toHaveBeenCalledWith('usr_1');
         });

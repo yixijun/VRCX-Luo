@@ -10,7 +10,7 @@ import { gameLog } from './gameLog.js';
 import { manualRelations } from './manualRelations.js';
 import { memos } from './memos.js';
 import { moderation } from './moderation.js';
-import { mutualGraph } from './mutualGraph.js';
+import { initMutualGraphHistory, mutualGraph } from './mutualGraph.js';
 import { notifications } from './notifications.js';
 import { tableAlter } from './tableAlter.js';
 import { tableFixes } from './tableFixes.js';
@@ -281,12 +281,7 @@ async function createAccountTables(connection, prefix) {
     await connection.executeNonQuery(
         `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_links (friend_id TEXT NOT NULL, mutual_id TEXT NOT NULL, PRIMARY KEY(friend_id, mutual_id))`
     );
-    await connection.executeNonQuery(
-        `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_links_old (friend_id TEXT NOT NULL, mutual_id TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY(friend_id, mutual_id))`
-    );
-    await connection.executeNonQuery(
-        `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_friends_old (friend_id TEXT PRIMARY KEY, last_updated TEXT NOT NULL)`
-    );
+    await initMutualGraphHistory(connection, prefix);
     await connection.executeNonQuery(
         `CREATE TABLE IF NOT EXISTS ${prefix}_mutual_graph_meta (friend_id TEXT PRIMARY KEY, last_fetched_at TEXT, opted_out INTEGER DEFAULT 0)`
     );

@@ -205,6 +205,7 @@ export const useChartsStore = defineStore('Charts', () => {
 
         try {
             const mutuals = await fetchMutualFriendsForUser(friendId);
+            const fetchedAt = new Date().toISOString();
 
             const mutualIds = mutuals
                 .map((entry) => normalizeIdentifier(entry?.id))
@@ -213,9 +214,7 @@ export const useChartsStore = defineStore('Charts', () => {
             await database.upsertMutualGraphMeta(friendId, {
                 optedOut: false
             });
-            // Also persist to _OLD tables so the data survives restarts
-            await database.updateMutualsForFriendInOld(friendId, mutualIds);
-            await database.updateFriendFetchTimeInOld(friendId);
+            await database.updateMutualsForFriendInOld(friendId, mutualIds, fetchedAt);
 
             return { success: true, mutuals, optedOut: false };
         } catch (err) {
@@ -297,7 +296,7 @@ export const useChartsStore = defineStore('Charts', () => {
                         cancelled = true;
                         break;
                     }
-                    mutualMap.set(friend.id, { friend, mutuals });
+                    mutualMap.set(friend.id, { friend, mutuals, fetchedAt: new Date().toISOString() });
                     metaEntries.set(friend.id, { optedOut: false });
                 } catch (err) {
                     if ((err?.message || '') === 'cancelled' || isCancelled()) {
@@ -354,7 +353,8 @@ export const useChartsStore = defineStore('Charts', () => {
                         }
                         mutualMap.set(trackedId, {
                             friend: { id: trackedId, displayName: trackedName },
-                            mutuals
+                            mutuals,
+                            fetchedAt: new Date().toISOString()
                         });
                         metaEntries.set(trackedId, { optedOut: false });
                     } catch (err) {
@@ -404,6 +404,7 @@ export const useChartsStore = defineStore('Charts', () => {
 
             try {
                 const entries = new Map();
+                const fetchedAtByFriend = new Map();
                 mutualMap.forEach((value, friendId) => {
                     if (!friendId) return;
                     const normalizedFriendId = String(friendId);
@@ -419,13 +420,10 @@ export const useChartsStore = defineStore('Charts', () => {
                     }
 
                     entries.set(normalizedFriendId, ids);
+                    fetchedAtByFriend.set(normalizedFriendId, value.fetchedAt);
                 });
                 await database.saveMutualGraphSnapshot(entries);
-                await database.mergeMutualLinksToOld(entries);
-                const fetchedFriendIds = Array.from(entries.keys());
-                await database.bulkUpdateFriendFetchTimesInOld(
-                    fetchedFriendIds
-                );
+                await database.mergeMutualLinksToOld(entries, fetchedAtByFriend);
             } catch (persistErr) {
                 console.error(
                     '[MutualNetworkGraph] Failed to cache data',

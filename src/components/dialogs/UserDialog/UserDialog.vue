@@ -265,7 +265,6 @@
         }
     });
 
-    const userDialogLastMutualFriends = ref('');
     const userDialogLastGroup = ref('');
     const userDialogLastAvatar = ref('');
     const userDialogLastWorld = ref('');
@@ -370,10 +369,7 @@
                 userDialog.value.lastActiveTab = 'Info';
                 return;
             }
-            if (userDialogLastMutualFriends.value !== userId) {
-                userDialogLastMutualFriends.value = userId;
-                mutualFriendsTabRef.value?.getUserMutualFriends(userId);
-            }
+            mutualFriendsTabRef.value?.getUserMutualFriends(userId);
         } else if (tabName === 'Groups') {
             if (userDialogLastGroup.value !== userId) {
                 userDialogLastGroup.value = userId;

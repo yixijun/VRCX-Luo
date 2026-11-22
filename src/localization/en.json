@@ -1950,7 +1950,8 @@
                 "search_placeholder": "Search mutual friends",
                 "empty": "No mutual friends yet",
                 "search_no_results": "No matching mutual friends found",
-                "confirmed_date_tooltip": "The date this mutual-friend connection was last fetched and confirmed from VRChat, not the date they became friends.",
+                "confirmed_date_tooltip": "Dates show when VRCX first found each mutual friend. Gray cards are absent from the latest successful refresh.",
+                "missing_from_latest_fetch": "Missing from the latest successful refresh",
                 "sorting": {
                     "alphabetical": "Alphabetical",
                     "last_active": "Last Active",

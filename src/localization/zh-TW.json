@@ -1621,7 +1621,8 @@
             },
             "mutual_friends": {
                 "header": "共同好友",
-                "confirmed_date_tooltip": "最近一次從 VRChat 取得並確認此共同好友關係的日期，不是成為好友的日期。",
+                "confirmed_date_tooltip": "日期是 VRCX 首次取得該共同好友的日期。灰色表示最近一次成功重新整理時未取得。",
+                "missing_from_latest_fetch": "最近一次成功重新整理時未取得",
                 "sorting": {
                     "alphabetical": "按字母排序",
                     "last_active": "最後上線",

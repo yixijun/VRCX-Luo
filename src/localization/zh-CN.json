@@ -1972,7 +1972,8 @@
                 "search_placeholder": "搜索共同好友",
                 "empty": "暂无共同好友",
                 "search_no_results": "没有找到匹配的共同好友",
-                "confirmed_date_tooltip": "最近一次从 VRChat 获取并确认该共同好友关系的日期，不是成为好友的日期。",
+                "confirmed_date_tooltip": "日期是 VRCX 首次获取到该共同好友的日期。灰色表示最近一次成功刷新时未获取到。",
+                "missing_from_latest_fetch": "最近一次成功刷新时未获取到",
                 "sorting": {
                     "alphabetical": "字母顺序",
                     "last_active": "最后活跃",
