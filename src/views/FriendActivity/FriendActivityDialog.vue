@@ -1,7 +1,7 @@
 <template>
     <Dialog v-model:open="isOpen">
         <DialogContent
-            class="x-dialog flex h-[27.25rem] max-h-[calc(100dvh-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+            class="x-dialog flex h-[calc(100dvh-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
             <DialogHeader class="shrink-0 border-b border-border/60 px-5 py-4">
                 <DialogTitle>
                     {{ t('dialog.user.activity.room_activity.page_title', { name: friendName || userId }) }}
