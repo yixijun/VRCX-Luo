@@ -1,6 +1,6 @@
 <template>
-    <div ref="pageRef" :class="['friend-activity-page x-container overflow-y-auto', embedded ? 'min-h-0 flex-1' : '']">
-        <div v-if="!embedded" class="flex flex-wrap items-center gap-2 px-1 pb-3">
+    <div class="friend-activity-page x-container x-container--auto-height" :class="{ 'flex-1': embedded }">
+        <div v-if="!embedded" class="flex shrink-0 flex-wrap items-center gap-2 px-1 pb-3">
             <Button v-if="!embedded" variant="ghost" size="sm" class="mr-2" @click="goBack">
                 <ArrowLeft class="size-4" />
                 {{ t('dialog.user.activity.room_activity.back') }}
@@ -16,7 +16,7 @@
         </div>
 
         <div
-            class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-card/40 px-3 py-2 shadow-sm">
+            class="mb-3 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/40 px-3 py-2 shadow-sm">
             <div class="flex min-w-0 flex-wrap items-center gap-2.5">
                 <div class="flex items-center gap-2">
                     <span class="text-xs font-medium text-muted-foreground">{{
@@ -48,11 +48,12 @@
                     </span>
                 </div>
             </div>
-            <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+            <div class="flex min-w-0 flex-[1_1_17rem] flex-wrap items-center justify-end gap-2">
                 <InputGroupSearch
                     v-model="searchText"
                     size="sm"
-                    class="w-48 min-w-0 max-w-full bg-background/70"
+                    class="min-w-24 max-w-48 flex-1 bg-background/70"
+                    :spellcheck="false"
                     :aria-label="t('dialog.user.activity.room_activity.search_placeholder')"
                     :placeholder="t('dialog.user.activity.room_activity.search_placeholder')" />
                 <Button
@@ -68,125 +69,127 @@
             </div>
         </div>
 
-        <Button v-if="hasNewRecords" variant="secondary" size="sm" class="mx-auto mb-3 flex" @click="jumpToTop">
+        <Button v-if="hasNewRecords" variant="secondary" size="sm" class="mx-auto mb-3 shrink-0" @click="jumpToTop">
             {{ t('dialog.user.activity.room_activity.new_records') }}
         </Button>
 
-        <div v-if="loading && records.length === 0" class="flex justify-center py-12">
-            <Loader2 class="size-6 animate-spin text-muted-foreground" />
-        </div>
-        <div
-            v-else-if="loadFailed && records.length === 0"
-            class="py-12 text-center text-sm text-muted-foreground"
-            role="status">
-            {{ t('message.error') }}
-        </div>
-        <div v-else-if="visibleRecords.length === 0" class="py-12">
-            <DataTableEmpty :type="isSearching ? 'nomatch' : 'nodata'" />
-        </div>
-        <div v-else class="relative flex flex-col gap-3">
-            <div class="friend-activity-timeline__line" aria-hidden="true" />
-            <article
-                v-for="record in visibleRecords"
-                :key="record.id"
-                class="relative flex min-w-0 gap-3"
-                :class="record.isKnownLocation ? 'cursor-pointer' : ''"
-                @click="openRecord(record)">
-                <div
-                    class="relative z-10 flex w-28 shrink-0 flex-col items-end gap-1 pt-3 pr-4 text-right text-xs sm:w-32">
-                    <span class="whitespace-nowrap tabular-nums text-muted-foreground">
-                        {{ formatDateTime(record.startAt) }}
-                    </span>
-                    <span class="whitespace-nowrap tabular-nums text-muted-foreground">
-                        {{ formatDuration(record) }}
-                    </span>
-                </div>
-                <div
-                    class="relative z-10 min-w-0 flex-1 rounded-lg border border-border/80 bg-card px-4 py-3 shadow-sm transition-[background-color,border-color,box-shadow]"
-                    :class="record.isKnownLocation ? 'hover:bg-accent/50' : ''">
-                    <span
-                        class="absolute -left-[1.125rem] top-4 size-2.5 rounded-full border-2 border-background"
-                        :class="
-                            record.privacyState === 'suspected-private'
-                                ? 'bg-amber-500'
-                                : record.privacyState === 'unknown'
-                                  ? 'bg-muted-foreground'
-                                  : 'bg-primary'
-                        "
-                        aria-hidden="true" />
-                    <div class="flex flex-wrap items-start gap-x-3 gap-y-1">
-                        <div class="min-w-0 flex-1">
-                            <div class="flex flex-wrap items-center gap-1.5">
-                                <span class="truncate text-[15px] font-medium leading-5">{{
-                                    getRoomName(record)
-                                }}</span>
-                                <span
-                                    class="rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                    {{ getAccessLabel(record) }}
-                                </span>
-                                <span
-                                    v-if="record.groupName"
-                                    class="rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                    {{ record.groupName }}
-                                </span>
+        <div ref="listRef" class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div v-if="loading && records.length === 0" class="flex min-h-full items-center justify-center">
+                <Loader2 class="size-6 animate-spin text-muted-foreground" />
+            </div>
+            <div
+                v-else-if="loadFailed && records.length === 0"
+                class="flex min-h-full items-center justify-center text-center text-sm text-muted-foreground"
+                role="status">
+                {{ t('message.error') }}
+            </div>
+            <div v-else-if="visibleRecords.length === 0" class="flex min-h-full items-center justify-center">
+                <DataTableEmpty :type="isSearching ? 'nomatch' : 'nodata'" />
+            </div>
+            <div v-else class="relative flex flex-col gap-3">
+                <div class="friend-activity-timeline__line" aria-hidden="true" />
+                <article
+                    v-for="record in visibleRecords"
+                    :key="record.id"
+                    class="relative flex min-w-0 gap-3"
+                    :class="record.isKnownLocation ? 'cursor-pointer' : ''"
+                    @click="openRecord(record)">
+                    <div
+                        class="relative z-10 flex w-28 shrink-0 flex-col items-end gap-1 pt-3 pr-4 text-right text-xs sm:w-32">
+                        <span class="whitespace-nowrap tabular-nums text-muted-foreground">
+                            {{ formatDateTime(record.startAt) }}
+                        </span>
+                        <span class="whitespace-nowrap tabular-nums text-muted-foreground">
+                            {{ formatDuration(record) }}
+                        </span>
+                    </div>
+                    <div
+                        class="relative z-10 min-w-0 flex-1 rounded-lg border border-border/80 bg-card px-4 py-3 shadow-sm transition-[background-color,border-color,box-shadow]"
+                        :class="record.isKnownLocation ? 'hover:bg-accent/50' : ''">
+                        <span
+                            class="absolute -left-[1.125rem] top-4 size-2.5 rounded-full border-2 border-background"
+                            :class="
+                                record.privacyState === 'suspected-private'
+                                    ? 'bg-amber-500'
+                                    : record.privacyState === 'unknown'
+                                      ? 'bg-muted-foreground'
+                                      : 'bg-primary'
+                            "
+                            aria-hidden="true" />
+                        <div class="flex flex-wrap items-start gap-x-3 gap-y-1">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="truncate text-[15px] font-medium leading-5">{{
+                                        getRoomName(record)
+                                    }}</span>
+                                    <span
+                                        class="rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                        {{ getAccessLabel(record) }}
+                                    </span>
+                                    <span
+                                        v-if="record.groupName"
+                                        class="rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                        {{ record.groupName }}
+                                    </span>
+                                </div>
+                                <div
+                                    class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                                    <span>{{ formatDateTime(record.startAt) }} — {{ formatEndTime(record) }}</span>
+                                </div>
                             </div>
-                            <div
-                                class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                                <span>{{ formatDateTime(record.startAt) }} — {{ formatEndTime(record) }}</span>
+                            <div class="flex shrink-0 items-center gap-1.5">
+                                <span
+                                    class="rounded-md border border-current/15 px-1.5 py-0.5 text-[10px]"
+                                    :class="getStateClass(record.privacyState)">
+                                    {{ getStateLabel(record) }}
+                                </span>
+                                <span
+                                    v-if="record.status === 'ask me' || record.status === 'busy'"
+                                    class="rounded-md border border-current/15 px-1.5 py-0.5 text-[10px]"
+                                    :class="
+                                        record.status === 'busy'
+                                            ? 'bg-red-500/12 text-red-700 dark:text-red-300'
+                                            : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                                    ">
+                                    {{ getStatusLabel(record.status) }}
+                                </span>
+                                <Button
+                                    v-if="record.location"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    class="size-7 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    :title="t('dialog.user.activity.room_activity.toggle_instance_id')"
+                                    @click.stop="toggleInstanceId(record.id)">
+                                    <Copy class="size-3.5" />
+                                </Button>
                             </div>
                         </div>
-                        <div class="flex shrink-0 items-center gap-1.5">
-                            <span
-                                class="rounded-md border border-current/15 px-1.5 py-0.5 text-[10px]"
-                                :class="getStateClass(record.privacyState)">
-                                {{ getStateLabel(record) }}
-                            </span>
-                            <span
-                                v-if="record.status === 'ask me' || record.status === 'busy'"
-                                class="rounded-md border border-current/15 px-1.5 py-0.5 text-[10px]"
-                                :class="
-                                    record.status === 'busy'
-                                        ? 'bg-red-500/12 text-red-700 dark:text-red-300'
-                                        : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
-                                ">
-                                {{ getStatusLabel(record.status) }}
-                            </span>
-                            <Button
-                                v-if="record.location"
-                                variant="ghost"
-                                size="icon-sm"
-                                class="size-7 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                                :title="t('dialog.user.activity.room_activity.toggle_instance_id')"
-                                @click.stop="toggleInstanceId(record.id)">
-                                <Copy class="size-3.5" />
+                        <div v-if="expandedRecordId === record.id && record.location" class="mt-2 flex items-center gap-2">
+                            <code
+                                class="min-w-0 flex-1 break-all rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground">
+                                {{ record.location }}
+                            </code>
+                            <Button variant="outline" size="sm" class="shrink-0" @click.stop="copyInstanceId(record)">
+                                {{ t('dialog.user.activity.room_activity.copy_instance_id') }}
                             </Button>
                         </div>
                     </div>
-                    <div v-if="expandedRecordId === record.id && record.location" class="mt-2 flex items-center gap-2">
-                        <code
-                            class="min-w-0 flex-1 break-all rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground">
-                            {{ record.location }}
-                        </code>
-                        <Button variant="outline" size="sm" class="shrink-0" @click.stop="copyInstanceId(record)">
-                            {{ t('dialog.user.activity.room_activity.copy_instance_id') }}
-                        </Button>
-                    </div>
-                </div>
-            </article>
+                </article>
 
-            <div v-if="!canLoadMore" class="border-t border-border/50 pt-2 text-center text-xs text-muted-foreground">
-                {{ t('common.no_more') }}
+                <div v-if="!canLoadMore" class="border-t border-border/50 pt-2 text-center text-xs text-muted-foreground">
+                    {{ t('common.no_more') }}
+                </div>
             </div>
+            <Button
+                v-if="canLoadMore"
+                variant="outline"
+                class="mx-auto mt-5 flex"
+                :disabled="loading || loadingMore"
+                @click="loadMore">
+                <Loader2 v-if="loadingMore" class="mr-1.5 size-4 animate-spin" />
+                {{ loadingMore ? t('dialog.user.activity.room_activity.loading_more') : t('common.load_more') }}
+            </Button>
         </div>
-        <Button
-            v-if="canLoadMore"
-            variant="outline"
-            class="mx-auto mt-5 flex"
-            :disabled="loading || loadingMore"
-            @click="loadMore">
-            <Loader2 v-if="loadingMore" class="mr-1.5 size-4 animate-spin" />
-            {{ loadingMore ? t('dialog.user.activity.room_activity.loading_more') : t('common.load_more') }}
-        </Button>
     </div>
 </template>
 
@@ -226,7 +229,7 @@
     const { cachedUsers } = storeToRefs(userStore);
 
     const pageSize = 25;
-    const pageRef = ref(null);
+    const listRef = ref(null);
     const normalizePeriod = (value) => (['7', '30', '90', '365', 'all'].includes(String(value)) ? String(value) : '30');
     const selectedPeriod = ref(normalizePeriod(props.initialPeriod || route.query.period));
     const records = ref([]);
@@ -343,7 +346,7 @@
             hasMore.value = previousHasMore;
         }
         if (!previousFirstId || result.items[0]?.id === previousFirstId) return;
-        if ((pageRef.value?.scrollTop || 0) > 12) {
+        if ((listRef.value?.scrollTop || 0) > 12) {
             hasNewRecords.value = true;
         }
     }
@@ -362,7 +365,7 @@
     }
 
     function jumpToTop() {
-        pageRef.value?.scrollTo({
+        listRef.value?.scrollTo({
             top: 0,
             behavior: prefersReducedMotion() ? 'auto' : 'smooth'
         });
@@ -460,8 +463,9 @@
             if (period) selectedPeriod.value = normalizePeriod(period);
         }
     );
-    watch(searchQuery, () => {
+    watch([searchQuery, selectedPeriod, userId], () => {
         searchResultLimit.value = pageSize;
+        if (listRef.value) listRef.value.scrollTop = 0;
     });
     watch(
         () => [
@@ -478,7 +482,6 @@
         hasNewRecords.value = false;
         hasMore.value = false;
         cursor.value = null;
-        searchResultLimit.value = pageSize;
         void loadPage();
     });
 
