@@ -74,8 +74,12 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         var path = Path.Combine(folder, "old.sqlite3");
         using var legacy = Open(path);
         Execute(legacy, "CREATE TABLE gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER)");
-        Execute(legacy, "CREATE TABLE gamelog_location (location TEXT, world_name TEXT)");
-        Execute(legacy, "INSERT INTO gamelog_location VALUES ('wrld_a:1', 'Room A'), ('wrld_b:2', 'Room B')");
+        CreateLocationTable(legacy);
+        Execute(legacy, """
+            INSERT INTO gamelog_location (created_at, location, world_id, world_name, time, group_name) VALUES
+                ('2026-10-01T23:54:55.000Z', 'wrld_a:1', 'wrld_a', 'Room A', 605000, 'Group A'),
+                ('2026-10-01T23:59:55.000Z', 'wrld_b:2', 'wrld_b', 'Room B', 605000, 'Group B');
+            """);
         Execute(legacy, $"""
             INSERT INTO gamelog_join_leave VALUES
               (1, '2026-10-01T23:55:00.000Z', 'OnPlayerJoined', 'A', 'wrld_a:1', '{AccountA}', 0),
@@ -94,6 +98,8 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         var b = storage.OpenAccount(AccountB, AccountDatabaseStorage.OfficialEndpoint);
         var accountA = storage.GetConnection(a);
         var accountB = storage.GetConnection(b);
+        CreateLocationTable(accountA);
+        CreateLocationTable(accountB);
         Execute(accountA, "UPDATE account_storage_owner SET legacy_imported = 1");
         storage.MigrateAccount(a);
         storage.MigrateAccount(b);
@@ -107,10 +113,61 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         Assert.Equal(1L, Scalar(accountB, "SELECT COUNT(*) FROM legacy_instance_activity_v1"));
         Assert.Equal(AccountB, Scalar(accountB, "SELECT user_id FROM legacy_instance_activity_v1"));
         Assert.Equal(7L, Scalar(accountB, "SELECT source_id FROM legacy_instance_activity_v1"));
-        Assert.Equal(1L, Scalar(accountB, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1"));
+        Assert.Equal("wrld_a:1", Scalar(accountA, "SELECT location FROM gamelog_location"));
+        Assert.Equal("wrld_b:2", Scalar(accountB, "SELECT location FROM gamelog_location"));
         using var backup = Open(storage.BackupPath, true);
         Assert.Equal(10L, Scalar(backup, "SELECT COUNT(*) FROM gamelog_join_leave"));
         Assert.Equal(10L, Scalar(legacy, "SELECT COUNT(*) FROM gamelog_join_leave"));
+    }
+
+    [Fact]
+    public void UpgradesExistingActivityMigrationsWithoutDuplicatingOrReassigningRoomHistory()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        using var legacy = Open(path);
+        CreateLocationTable(legacy);
+        Execute(legacy, """
+            INSERT INTO gamelog_location (created_at, location, world_id, world_name, time, group_name) VALUES
+                ('2026-10-01T01:00:00.000Z', 'wrld_a:1', 'wrld_a', 'Room A', 611000, 'Group A'),
+                ('2026-10-02T01:00:00.000Z', 'wrld_a:2', 'wrld_a', 'Unverified', 600000, 'Group B');
+            """);
+        using var storage = new AccountDatabaseStorage(path, legacy);
+        var key = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var account = storage.GetConnection(key);
+        CreateLocationTable(account);
+        Execute(account, $"""
+            UPDATE account_storage_owner SET legacy_imported = 1;
+            CREATE TABLE legacy_instance_activity_v1 (source_id INTEGER PRIMARY KEY, created_at TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER, world_name TEXT);
+            INSERT INTO legacy_instance_activity_v1 VALUES
+                (1, '2026-10-01T01:10:11.000Z', 'A', 'wrld_a:1', '{AccountA}', 600000, 'Room A'),
+                (2, '2026-10-02T01:10:00.000Z', 'B', 'wrld_a:2', '{AccountB}', 600000, 'Unverified'),
+                (3, '2026-10-03T01:10:00.000Z', 'A', 'wrld_a:3', '{AccountA}', 600000, 'Room A');
+            INSERT INTO gamelog_location (created_at, location, world_id, world_name, time, group_name) VALUES
+                ('2026-10-01T01:00:00.000Z', 'wrld_a:1', 'wrld_a', 'Replay', 0, ''),
+                ('2026-10-04T01:00:00.000Z', 'wrld_a:1', 'wrld_a', 'New visit', 120000, 'New metadata');
+            CREATE TRIGGER reject_room BEFORE INSERT ON gamelog_location WHEN NEW.location = 'wrld_a:3'
+                BEGIN SELECT RAISE(ABORT, 'Migration interrupted'); END;
+            """);
+
+        Assert.Throws<SQLiteException>(() => storage.MigrateAccount(key));
+        Assert.Equal(1L, Scalar(account, "SELECT legacy_imported FROM account_storage_owner"));
+        Assert.Equal(0L, Scalar(account, "SELECT time FROM gamelog_location WHERE created_at = '2026-10-01T01:00:00.000Z'"));
+        Execute(account, "DROP TRIGGER reject_room");
+        storage.MigrateAccount(key);
+        storage.MigrateAccount(key);
+
+        Assert.Equal(3L, Scalar(account, "SELECT COUNT(*) FROM gamelog_location WHERE world_id = 'wrld_a'"));
+        Assert.Equal(0L, Scalar(account, "SELECT COUNT(*) FROM gamelog_location WHERE location = 'wrld_a:2'"));
+        Assert.Equal(600000L, Scalar(account, "SELECT time FROM gamelog_location WHERE created_at = '2026-10-01T01:00:00.000Z'"));
+        Assert.Equal("Group A", Scalar(account, "SELECT group_name FROM gamelog_location WHERE created_at = '2026-10-01T01:00:00.000Z'"));
+        Assert.Equal("Replay", Scalar(account, "SELECT world_name FROM gamelog_location WHERE created_at = '2026-10-01T01:00:00.000Z'"));
+        Assert.Equal(120000L, Scalar(account, "SELECT time FROM gamelog_location WHERE created_at = '2026-10-04T01:00:00.000Z'"));
+        Assert.Equal("2026-10-03T01:00:00.000Z", Scalar(account, "SELECT created_at FROM gamelog_location WHERE location = 'wrld_a:3'"));
+        Execute(account, "DELETE FROM gamelog_location WHERE location = 'wrld_a:3'");
+        storage.MigrateAccount(key);
+        Assert.Equal(0L, Scalar(account, "SELECT COUNT(*) FROM gamelog_location WHERE location = 'wrld_a:3'"));
+        Assert.Equal(3L, Scalar(account, "SELECT COUNT(*) FROM legacy_instance_activity_v1"));
+        Assert.Equal(2L, Scalar(legacy, "SELECT COUNT(*) FROM gamelog_location"));
     }
 
     [Fact]
@@ -209,6 +266,12 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         foreach (var table in new[] { notes, "memos", "favorite_friend", "gamelog_location" })
             Execute(connection, $"CREATE TABLE {table} (id INTEGER PRIMARY KEY, text TEXT)");
     }
+
+    private static void CreateLocationTable(SQLiteConnection connection) => Execute(connection, """
+        CREATE TABLE gamelog_location (id INTEGER PRIMARY KEY, created_at TEXT, location TEXT, world_id TEXT,
+            world_name TEXT, time INTEGER, group_name TEXT, UNIQUE (created_at, location));
+        CREATE INDEX gamelog_location_created_at_idx ON gamelog_location (created_at);
+        """);
 
     private static SQLiteConnection Open(string path, bool readOnly = false)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -14,6 +15,8 @@ namespace VRCX
     {
         internal const string OfficialEndpoint = "https://api.vrchat.cloud/api/1";
         internal const string UnassignedScope = "unassigned";
+        private const int OwnedTableImportVersion = 1;
+        private const int RoomHistoryImportVersion = 2;
         private static readonly Regex AccountId = new(@"\A[A-Za-z0-9_-]{1,128}\z", RegexOptions.Compiled);
         private static readonly Regex OfficialAccountId = new(@"\Ausr_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z", RegexOptions.Compiled);
         private static readonly string[] OwnedTables =
@@ -97,9 +100,11 @@ namespace VRCX
             if (scope.Endpoint != OfficialEndpoint || !OfficialAccountId.IsMatch(scope.UserId)) return;
 
             var connection = scope.Connection;
-            var importOwnedTables = Convert.ToInt64(Scalar(connection, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1")) == 0;
+            var importVersion = Convert.ToInt32(Scalar(connection, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1"));
+            var importOwnedTables = importVersion < OwnedTableImportVersion;
+            var importRoomHistory = importVersion < RoomHistoryImportVersion;
             var importInstanceActivity = !HasTable(connection, "legacy_instance_activity_v1");
-            if (!importOwnedTables && !importInstanceActivity) return;
+            if (!importRoomHistory && !importInstanceActivity) return;
 
             EnsureBackup();
             var prefix = scope.UserId.Replace("_", "").Replace("-", "");
@@ -111,11 +116,16 @@ namespace VRCX
                 {
                     CopyOwnedTable(archive, connection, transaction, prefix + "_" + suffix);
                 }
-                using var markComplete = new SQLiteCommand("UPDATE account_storage_owner SET legacy_imported = 1 WHERE id = 1", connection) { Transaction = transaction };
-                markComplete.ExecuteNonQuery();
             }
             if (importInstanceActivity)
                 ImportLegacyInstanceActivity(archive, connection, transaction, scope.UserId);
+            if (importRoomHistory)
+            {
+                ImportLegacyRoomHistory(archive, connection, transaction, scope.UserId);
+                using var markComplete = new SQLiteCommand("UPDATE account_storage_owner SET legacy_imported = @version WHERE id = 1", connection) { Transaction = transaction };
+                markComplete.Parameters.AddWithValue("@version", RoomHistoryImportVersion);
+                markComplete.ExecuteNonQuery();
+            }
             transaction.Commit();
         }
 
@@ -176,6 +186,76 @@ namespace VRCX
                     insert.Parameters[index].Value = reader.GetValue(index);
                 insert.ExecuteNonQuery();
             }
+        }
+
+        private static void ImportLegacyRoomHistory(SQLiteConnection archive, SQLiteConnection connection,
+            SQLiteTransaction transaction, string userId)
+        {
+            using var select = new SQLiteCommand("""
+                SELECT strftime('%Y-%m-%dT%H:%M:%fZ', julianday(created_at) - time / 86400000.0),
+                       location, time, world_name
+                FROM legacy_instance_activity_v1
+                WHERE user_id = @user AND time > 0
+                ORDER BY time DESC, source_id
+                """, connection) { Transaction = transaction };
+            select.Parameters.AddWithValue("@user", userId);
+            using var visits = select.ExecuteReader();
+            if (!visits.Read()) return;
+
+            var roomColumns = Columns(archive, "gamelog_location");
+            var groupColumn = roomColumns.Contains("group_name") ? "COALESCE(group_name, '')" : "''";
+            using var findSourceRoom = new[] { "id", "created_at", "location", "time" }.All(roomColumns.Contains)
+                ? Command(archive, $"""
+                    SELECT created_at, location, CAST(time AS INTEGER), {groupColumn}
+                    FROM gamelog_location WHERE created_at <= @joined
+                    ORDER BY created_at DESC, id DESC LIMIT 1
+                    """, [("@joined", "")])
+                : null;
+            using var insert = new SQLiteCommand("""
+                INSERT INTO gamelog_location (created_at, location, world_id, world_name, time, group_name)
+                VALUES (@joined, @location, @worldId, @worldName, @time, @groupName)
+                ON CONFLICT(created_at, location) DO UPDATE SET
+                    time = CASE WHEN COALESCE(gamelog_location.time, 0) > 0 THEN gamelog_location.time ELSE excluded.time END,
+                    group_name = COALESCE(NULLIF(gamelog_location.group_name, ''), excluded.group_name)
+                """, connection) { Transaction = transaction };
+            foreach (var name in new[] { "@joined", "@location", "@worldId", "@worldName", "@time", "@groupName" })
+                insert.Parameters.Add(new SQLiteParameter { ParameterName = name });
+            insert.Prepare();
+
+            do
+            {
+                if (visits.IsDBNull(0)) continue;
+                var joinedAt = visits.GetString(0);
+                var location = visits.GetString(1);
+                var separator = location.IndexOf(':');
+                if (!location.StartsWith("wrld_", StringComparison.Ordinal) || separator <= 5 || separator == location.Length - 1) continue;
+                var (createdAt, groupName) = FindOriginalRoomEntry(findSourceRoom, location, joinedAt);
+                insert.Parameters[0].Value = createdAt;
+                insert.Parameters[1].Value = location;
+                insert.Parameters[2].Value = location[..separator];
+                insert.Parameters[3].Value = visits.GetString(3);
+                insert.Parameters[4].Value = visits.GetInt64(2);
+                insert.Parameters[5].Value = groupName;
+                insert.ExecuteNonQuery();
+            } while (visits.Read());
+        }
+
+        private static (string CreatedAt, string GroupName) FindOriginalRoomEntry(SQLiteCommand lookup, string location, string joinedAt)
+        {
+            if (lookup == null) return (joinedAt, "");
+            lookup.Parameters[0].Value = joinedAt;
+            using var room = lookup.ExecuteReader();
+            if (!room.Read() || room.IsDBNull(1) || room.GetString(1) != location) return (joinedAt, "");
+            var createdAt = room.GetString(0);
+            // Keep the original room-entry key for idempotency with log replay.
+            // It must still be the active room at the verified join time.
+            if (createdAt == joinedAt ||
+                (!room.IsDBNull(2) &&
+                 DateTimeOffset.TryParse(createdAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var entered) &&
+                 DateTimeOffset.TryParse(joinedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var joined) &&
+                 joined >= entered && (joined - entered).TotalMilliseconds <= room.GetInt64(2)))
+                return (createdAt, room.GetString(3));
+            return (joinedAt, "");
         }
 
         private static void CopyOwnedTable(SQLiteConnection archive, SQLiteConnection connection, SQLiteTransaction transaction, string name)

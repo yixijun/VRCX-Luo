@@ -61,7 +61,7 @@ const gameLog = {
                 groupName: dbRow[6]
             };
             gamelogDatabase.push(row);
-        }, `SELECT * FROM gamelog_location WHERE created_at >= date('${dateOffset}') ORDER BY id DESC LIMIT ${dbVars.maxTableSize}`);
+        }, `SELECT * FROM gamelog_location WHERE created_at >= date('${dateOffset}') ORDER BY created_at DESC, id DESC LIMIT ${dbVars.maxTableSize}`);
         await sqliteService.execute((dbRow) => {
             var row = {
                 rowId: dbRow[0],
@@ -297,7 +297,7 @@ const gameLog = {
                     worldId: row[1]
                 };
             },
-            `SELECT created_at, world_id FROM gamelog_location WHERE world_id = @worldId ORDER BY id DESC LIMIT @count`,
+            `SELECT created_at, world_id FROM gamelog_location WHERE world_id = @worldId ORDER BY created_at DESC, id DESC LIMIT @count`,
             {
                 '@worldId': worldId,
                 '@count': count
@@ -355,7 +355,7 @@ const gameLog = {
                     created_at: row[0]
                 };
             },
-            `SELECT created_at FROM gamelog_location WHERE location LIKE @groupId ORDER BY id DESC LIMIT 1`,
+            `SELECT created_at FROM gamelog_location WHERE location LIKE @groupId ORDER BY created_at DESC, id DESC LIMIT 1`,
             {
                 '@groupId': `%${groupId}%`
             }
@@ -667,7 +667,7 @@ const gameLog = {
         const selects = [];
         if (location) {
             selects.push(
-                `SELECT * FROM (SELECT id, created_at, 'Location' AS type, NULL AS display_name, location, NULL AS user_id, time, world_id, world_name, group_name, NULL AS instance_id, NULL AS video_url, NULL AS video_name, NULL AS video_id, NULL AS resource_url, NULL AS resource_type FROM gamelog_location WHERE location LIKE @locationLike ORDER BY id DESC LIMIT @perTable)`
+                `SELECT * FROM (SELECT id, created_at, 'Location' AS type, NULL AS display_name, location, NULL AS user_id, time, world_id, world_name, group_name, NULL AS instance_id, NULL AS video_url, NULL AS video_name, NULL AS video_id, NULL AS resource_url, NULL AS resource_type FROM gamelog_location WHERE location LIKE @locationLike ORDER BY created_at DESC, id DESC LIMIT @perTable)`
             );
         }
         if (onplayerjoined || onplayerleft) {
@@ -768,7 +768,7 @@ const gameLog = {
         const selects = [];
         if (location) {
             selects.push(
-                `SELECT * FROM (SELECT id, created_at, 'Location' AS type, NULL AS display_name, location, NULL AS user_id, time, world_id, world_name, group_name, NULL AS instance_id, NULL AS video_url, NULL AS video_name, NULL AS video_id, NULL AS resource_url, NULL AS resource_type, NULL AS data, NULL AS message FROM gamelog_location ORDER BY id DESC LIMIT @perTable)`
+                `SELECT * FROM (SELECT id, created_at, 'Location' AS type, NULL AS display_name, location, NULL AS user_id, time, world_id, world_name, group_name, NULL AS instance_id, NULL AS video_url, NULL AS video_name, NULL AS video_id, NULL AS resource_url, NULL AS resource_type, NULL AS data, NULL AS message FROM gamelog_location ORDER BY created_at DESC, id DESC LIMIT @perTable)`
             );
         }
         if (onplayerjoined || onplayerleft) {
@@ -889,7 +889,7 @@ const gameLog = {
         ].join(', ');
         if (location) {
             selects.push(
-                `SELECT * FROM (SELECT id, created_at, 'Location' AS type, NULL AS display_name, location, NULL AS user_id, time, world_id, world_name, group_name, NULL AS instance_id, NULL AS video_url, NULL AS video_name, NULL AS video_id, NULL AS resource_url, NULL AS resource_type, NULL AS data, NULL AS message FROM gamelog_location WHERE (world_name LIKE @searchLike OR group_name LIKE @searchLike) ORDER BY id DESC LIMIT @perTable)`
+                `SELECT * FROM (SELECT id, created_at, 'Location' AS type, NULL AS display_name, location, NULL AS user_id, time, world_id, world_name, group_name, NULL AS instance_id, NULL AS video_url, NULL AS video_name, NULL AS video_id, NULL AS resource_url, NULL AS resource_type, NULL AS data, NULL AS message FROM gamelog_location WHERE (world_name LIKE @searchLike OR group_name LIKE @searchLike) ORDER BY created_at DESC, id DESC LIMIT @perTable)`
             );
         }
         if (onplayerjoined || onplayerleft) {
@@ -964,7 +964,7 @@ const gameLog = {
         var dateOffset = new Date(Date.now() - 86400000).toJSON(); // 24 hours
         await sqliteService.execute((dbRow) => {
             gamelogDatabase.push(dbRow[0]);
-        }, 'SELECT created_at FROM gamelog_location ORDER BY id DESC LIMIT 1');
+        }, 'SELECT created_at FROM gamelog_location ORDER BY created_at DESC, id DESC LIMIT 1');
         await sqliteService.execute((dbRow) => {
             gamelogDatabase.push(dbRow[0]);
         }, 'SELECT created_at FROM gamelog_join_leave ORDER BY id DESC LIMIT 1');
@@ -996,7 +996,7 @@ const gameLog = {
             (dbRow) => {
                 worldName = dbRow[0];
             },
-            'SELECT world_name FROM gamelog_location WHERE world_id = @worldId ORDER BY id DESC LIMIT 1',
+            'SELECT world_name FROM gamelog_location WHERE world_id = @worldId ORDER BY created_at DESC, id DESC LIMIT 1',
             {
                 '@worldId': worldId
             }
@@ -1140,7 +1140,7 @@ const gameLog = {
             `SELECT created_at, location, time, world_name, group_name
             FROM gamelog_location
             WHERE world_id = @worldId
-            ORDER BY id DESC`,
+            ORDER BY created_at DESC, id DESC`,
             {
                 '@worldId': input.id
             }

@@ -34,6 +34,31 @@ beforeEach(() => {
 });
 afterEach(() => state.db.close());
 
+test('world history uses visit dates when an upgrade appends older rooms', async () => {
+    state.db.exec(`
+        DROP TABLE gamelog_location;
+        CREATE TABLE gamelog_location (id INTEGER PRIMARY KEY, created_at TEXT, location TEXT,
+            world_id TEXT, world_name TEXT, time INTEGER, group_name TEXT);
+        INSERT INTO gamelog_location VALUES
+            (1, '2026-11-20T01:00:00.000Z', 'wrld_example:1', 'wrld_example', 'Current name', 1000, 'New group'),
+            (2, '2026-10-15T01:00:00.000Z', 'wrld_example:1', 'wrld_example', 'Old name', 1500, 'Old group'),
+            (3, '2026-10-16T01:00:00.000Z', 'wrld_example:2', 'wrld_example', 'Old name', 2000, 'Another group');
+    `);
+
+    expect(await gameLog.getLastVisit('wrld_example', false)).toMatchObject({
+        created_at: '2026-11-20T01:00:00.000Z'
+    });
+    expect(await gameLog.getLastVisit('wrld_example', true)).toMatchObject({
+        created_at: '2026-10-16T01:00:00.000Z'
+    });
+    const history = await gameLog.getPreviousInstancesByWorldId({ id: 'wrld_example' });
+    expect(history.size).toBe(2);
+    expect(history.get('wrld_example:1')).toMatchObject({
+        created_at: '2026-10-15T01:00:00.000Z',
+        time: 2500
+    });
+});
+
 test('normal activity includes confirmed migrated visits without counting a live visit twice', async () => {
     state.db.exec(`
         DROP TABLE gamelog_join_leave;
