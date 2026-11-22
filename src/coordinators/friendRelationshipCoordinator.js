@@ -195,7 +195,7 @@ export function addFriendship(id) {
                 const friendLogCurrent = {
                     userId: id,
                     displayName: ref.displayName,
-                    trustLevel: ref.$trustLevel,
+                    trustLevel: ref.$trustLevelKnown ? ref.$trustLevel : '',
                     friendNumber: ref.$friendNumber
                 };
                 friendLog.set(id, friendLogCurrent);
@@ -240,86 +240,58 @@ export function updateFriendship(ref) {
     if (!ref.$friendNumber) {
         ref.$friendNumber = 0; // no null
     }
-    if (ctx.displayName !== ref.displayName) {
-        if (ctx.displayName) {
-            const friendLogHistoryDisplayName = {
-                created_at: new Date().toJSON(),
-                type: 'DisplayName',
-                userId: ref.id,
-                displayName: ref.displayName,
-                previousDisplayName: ctx.displayName,
-                friendNumber: ref.$friendNumber
-            };
-            // Sentry: VRCX-WEB-2A7
-            friendLogTable.value?.data.push(friendLogHistoryDisplayName);
-            database.addFriendLogHistory(friendLogHistoryDisplayName);
-            notificationStore.queueFriendLogNoty(friendLogHistoryDisplayName);
-            notificationStore.appendTrayNotificationEntry({
-                ...friendLogHistoryDisplayName,
-                traySource: 'friend-log'
-            });
-            sharedFeedStore.addEntry(friendLogHistoryDisplayName);
-            const friendLogCurrent = {
-                userId: ref.id,
-                displayName: ref.displayName,
-                trustLevel: ref.$trustLevel,
-                friendNumber: ref.$friendNumber
-            };
-            friendLog.set(ref.id, friendLogCurrent);
-            database.setFriendLogCurrent(friendLogCurrent);
-            ctx.displayName = ref.displayName;
-            uiStore.notifyMenu('friend-log');
-        }
+    const displayName = ref.displayName || ctx.displayName;
+    const trustLevel = ref.$trustLevelKnown ? ref.$trustLevel : ctx.trustLevel;
+    const displayNameChanged = displayName !== ctx.displayName;
+    const trustLevelChanged = trustLevel !== ctx.trustLevel;
+
+    if (displayNameChanged && ctx.displayName) {
+        const entry = {
+            created_at: new Date().toJSON(),
+            type: 'DisplayName',
+            userId: ref.id,
+            displayName,
+            previousDisplayName: ctx.displayName,
+            friendNumber: ref.$friendNumber
+        };
+        friendLogTable.value?.data.push(entry);
+        database.addFriendLogHistory(entry);
+        notificationStore.queueFriendLogNoty(entry);
+        notificationStore.appendTrayNotificationEntry({ ...entry, traySource: 'friend-log' });
+        sharedFeedStore.addEntry(entry);
+        uiStore.notifyMenu('friend-log');
     }
-    if (
-        ref.$trustLevel &&
-        ctx.trustLevel &&
-        ctx.trustLevel !== ref.$trustLevel
-    ) {
-        if (
-            (ctx.trustLevel === 'Trusted User' &&
-                ref.$trustLevel === 'Veteran User') ||
-            (ctx.trustLevel === 'Veteran User' &&
-                ref.$trustLevel === 'Trusted User')
-        ) {
-            const friendLogCurrent3 = {
-                userId: ref.id,
-                displayName: ref.displayName,
-                trustLevel: ref.$trustLevel,
-                friendNumber: ref.$friendNumber
-            };
-            friendLog.set(ref.id, friendLogCurrent3);
-            database.setFriendLogCurrent(friendLogCurrent3);
-            return;
-        }
-        const friendLogHistoryTrustLevel = {
+
+    const legacyVeteranChange =
+        (ctx.trustLevel === 'Trusted User' && trustLevel === 'Veteran User') ||
+        (ctx.trustLevel === 'Veteran User' && trustLevel === 'Trusted User');
+    if (trustLevelChanged && ctx.trustLevel && trustLevel && !legacyVeteranChange) {
+        const entry = {
             created_at: new Date().toJSON(),
             type: 'TrustLevel',
             userId: ref.id,
-            displayName: ref.displayName,
-            trustLevel: ref.$trustLevel,
+            displayName,
+            trustLevel,
             previousTrustLevel: ctx.trustLevel,
             friendNumber: ref.$friendNumber
         };
-        friendLogTable.value.data.push(friendLogHistoryTrustLevel);
-        database.addFriendLogHistory(friendLogHistoryTrustLevel);
-        notificationStore.queueFriendLogNoty(friendLogHistoryTrustLevel);
-        notificationStore.appendTrayNotificationEntry({
-            ...friendLogHistoryTrustLevel,
-            traySource: 'friend-log'
-        });
-        sharedFeedStore.addEntry(friendLogHistoryTrustLevel);
-        const friendLogCurrent2 = {
-            userId: ref.id,
-            displayName: ref.displayName,
-            trustLevel: ref.$trustLevel,
-            friendNumber: ref.$friendNumber
-        };
-        friendLog.set(ref.id, friendLogCurrent2);
-        database.setFriendLogCurrent(friendLogCurrent2);
+        friendLogTable.value?.data.push(entry);
+        database.addFriendLogHistory(entry);
+        notificationStore.queueFriendLogNoty(entry);
+        notificationStore.appendTrayNotificationEntry({ ...entry, traySource: 'friend-log' });
+        sharedFeedStore.addEntry(entry);
         uiStore.notifyMenu('friend-log');
     }
-    ctx.trustLevel = ref.$trustLevel;
+    if (displayNameChanged || trustLevelChanged) {
+        const current = {
+            userId: ref.id,
+            displayName,
+            trustLevel,
+            friendNumber: ref.$friendNumber
+        };
+        friendLog.set(ref.id, current);
+        database.setFriendLogCurrent(current);
+    }
 }
 
 /**

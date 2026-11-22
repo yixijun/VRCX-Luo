@@ -23,10 +23,20 @@ vi.mock('../../coordinators/userCoordinator', () => ({
 }));
 
 import userRequest from '../user';
+import { applyUser } from '../../coordinators/userCoordinator';
 
 describe('user public profile request', () => {
     beforeEach(() => {
         requestMock.mockReset();
+    });
+
+    test('treats tags on a direct user response as complete', async () => {
+        const json = { id: 'usr_friend', tags: [] };
+        requestMock.mockResolvedValue(json);
+
+        await userRequest.getUser({ userId: 'usr_friend' });
+
+        expect(applyUser).toHaveBeenCalledWith(json, { trustTagsComplete: true });
     });
 
     test('requests profile data from the dedicated profile endpoint', async () => {

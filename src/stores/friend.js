@@ -1053,7 +1053,7 @@ export const useFriendStore = defineStore('Friend', () => {
                 const row = {
                     userId: ref.id,
                     displayName: ref.displayName,
-                    trustLevel: ref.$trustLevel,
+                    trustLevel: ref.$trustLevelKnown ? ref.$trustLevel : '',
                     friendNumber: 0
                 };
                 friendLog.set(friend.id, row);
@@ -1429,7 +1429,7 @@ export const useFriendStore = defineStore('Friend', () => {
             const friendLogCurrent = {
                 userId,
                 displayName: ref.displayName,
-                trustLevel: ref.$trustLevel,
+                trustLevel: ref.$trustLevelKnown ? ref.$trustLevel : (friendLog.get(userId)?.trustLevel || ''),
                 friendNumber: i + 1
             };
             friendLog.set(userId, friendLogCurrent);

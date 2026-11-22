@@ -3,7 +3,8 @@ import {
     computeTrustLevel,
     computeUserPlatform,
     diffObjectProps,
-    createDefaultUserRef
+    createDefaultUserRef,
+    mergeUserTrustTags
 } from '../userTransforms';
 
 describe('sanitizeUserJson', () => {
@@ -72,6 +73,30 @@ describe('sanitizeUserJson', () => {
             diffObjectProps({ bio: 'known bio' }, json, Object.is).changedProps
                 .bio
         ).toEqual(['', 'known bio']);
+    });
+});
+
+describe('mergeUserTrustTags', () => {
+    const trustedTags = ['system_trust_veteran', 'system_trust_basic'];
+
+    it.each([undefined, null, []])('does not replace cached tags with a partial value: %j', (tags) => {
+        const json = { tags };
+        expect(mergeUserTrustTags(json, trustedTags, false)).toBe(false);
+        expect(json).not.toHaveProperty('tags');
+    });
+
+    it('keeps the rank from the cache when a partial update contains unrelated tags', () => {
+        const json = { tags: ['system_supporter'] };
+        expect(mergeUserTrustTags(json, trustedTags, false)).toBe(false);
+        expect(json.tags).toEqual(['system_supporter', ...trustedTags]);
+        expect(computeTrustLevel(json.tags, '').trustLevel).toBe('Trusted User');
+    });
+
+    it('treats a complete empty array as Visitor and an explicit rank as an observation', () => {
+        const json = { tags: [] };
+        expect(mergeUserTrustTags(json, trustedTags, true)).toBe(true);
+        expect(computeTrustLevel(json.tags, '').trustLevel).toBe('Visitor');
+        expect(mergeUserTrustTags({ tags: ['system_trust_basic'] }, [], false)).toBe(true);
     });
 });
 

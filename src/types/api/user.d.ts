@@ -48,6 +48,7 @@ export interface VrcxUser extends GetUserResponse {
     $isTroll: boolean;
     $isProbableTroll: boolean;
     $trustLevel: string;
+    $trustLevelKnown: boolean;
     $trustClass: string;
     $userColour: string;
     $trustSortNum: number;

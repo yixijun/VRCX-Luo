@@ -11,6 +11,7 @@ import {
     findUserByDisplayName,
     getWorldName,
     isRealInstance,
+    mergeUserTrustTags,
     parseLocation,
     sanitizeUserJson
 } from '../shared/utils';
@@ -172,9 +173,10 @@ async function refreshStaleUserProfile(userId) {
 
 /**
  * @param {any} json
+ * @param {{ trustTagsComplete?: boolean }} [options]
  * @returns {any}
  */
-export function applyUser(json) {
+export function applyUser(json, { trustTagsComplete = false } = {}) {
     const userStore = useUserStore();
     const appearanceSettingsStore = useAppearanceSettingsStore();
     const friendStore = useFriendStore();
@@ -199,6 +201,7 @@ export function applyUser(json) {
     let hasPropChanged = false;
     let changedProps = {};
     sanitizeUserJson(json, getRobotUrl());
+    const hasRankObservation = mergeUserTrustTags(json, ref?.tags, trustTagsComplete);
     if (typeof ref === 'undefined') {
         ref = reactive(createDefaultUserRef(json));
         if (locationStore.lastLocation.playerList.has(json.id)) {
@@ -288,6 +291,7 @@ export function applyUser(json) {
     }
     ref.$moderations = moderationStore.getUserModerations(ref.id);
     ref.$isVRCPlus = ref.tags.includes('system_supporter');
+    if (hasRankObservation) ref.$trustLevelKnown = true;
     appearanceSettingsStore.applyUserTrustLevel(ref);
     userStore.applyUserLanguage(ref);
     ref.$platform = computeUserPlatform(ref.platform, ref.last_platform);

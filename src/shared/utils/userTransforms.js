@@ -1,4 +1,26 @@
 import { removeEmojis, replaceBioSymbols } from './base/string';
+
+const TRUST_RANKS = [
+    { tag: 'system_trust_veteran', level: 'Trusted User', color: 'veteran', order: 5 },
+    { tag: 'system_trust_trusted', level: 'Known User', color: 'trusted', order: 4 },
+    { tag: 'system_trust_known', level: 'User', color: 'known', order: 3 },
+    { tag: 'system_trust_basic', level: 'New User', color: 'basic', order: 2 }
+];
+
+/** Keep cached rank tags when a partial user update has no rank information. */
+export function mergeUserTrustTags(json, previousTags, trustTagsComplete) {
+    const { tags } = json;
+    if (!Array.isArray(tags) || (!trustTagsComplete && tags.length === 0)) {
+        delete json.tags;
+        return false;
+    }
+    if (trustTagsComplete || TRUST_RANKS.some(({ tag }) => tags.includes(tag))) return true;
+
+    const cachedRankTags = TRUST_RANKS.filter(({ tag }) => previousTags?.includes(tag)).map(({ tag }) => tag);
+    if (cachedRankTags.length) json.tags = [...tags, ...cachedRankTags];
+    return false;
+}
+
 /**
  * Sanitize user JSON fields before applying to cache.
  * Applies replaceBioSymbols to statusDescription, bio, note;
@@ -48,10 +70,11 @@ export function computeTrustLevel(tags, developerType) {
     let isModerator = Boolean(developerType) && developerType !== 'none';
     let isTroll = false;
     let isProbableTroll = false;
-    let trustLevel = 'Visitor';
-    let trustClass = 'x-tag-untrusted';
-    let trustColorKey = 'untrusted';
-    let trustSortNum = 1;
+    const rank = TRUST_RANKS.find(({ tag }) => tags.includes(tag));
+    const trustLevel = rank?.level || 'Visitor';
+    let trustColorKey = rank?.color || 'untrusted';
+    const trustClass = `x-tag-${trustColorKey}`;
+    let trustSortNum = rank?.order || 1;
 
     if (tags.includes('admin_moderator')) {
         isModerator = true;
@@ -61,28 +84,6 @@ export function computeTrustLevel(tags, developerType) {
     }
     if (tags.includes('system_probable_troll') && !isTroll) {
         isProbableTroll = true;
-    }
-
-    if (tags.includes('system_trust_veteran')) {
-        trustLevel = 'Trusted User';
-        trustClass = 'x-tag-veteran';
-        trustColorKey = 'veteran';
-        trustSortNum = 5;
-    } else if (tags.includes('system_trust_trusted')) {
-        trustLevel = 'Known User';
-        trustClass = 'x-tag-trusted';
-        trustColorKey = 'trusted';
-        trustSortNum = 4;
-    } else if (tags.includes('system_trust_known')) {
-        trustLevel = 'User';
-        trustClass = 'x-tag-known';
-        trustColorKey = 'known';
-        trustSortNum = 3;
-    } else if (tags.includes('system_trust_basic')) {
-        trustLevel = 'New User';
-        trustClass = 'x-tag-basic';
-        trustColorKey = 'basic';
-        trustSortNum = 2;
     }
 
     if (isTroll || isProbableTroll) {
@@ -241,6 +242,7 @@ export function createDefaultUserRef(json) {
         $isTroll: false,
         $isProbableTroll: false,
         $trustLevel: 'Visitor',
+        $trustLevelKnown: false,
         $trustClass: 'x-tag-untrusted',
         $userColour: '',
         $trustSortNum: 1,

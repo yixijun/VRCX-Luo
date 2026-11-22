@@ -32,7 +32,7 @@ const userReq = {
             const args = {
                 json,
                 params,
-                ref: applyUser(json)
+                ref: applyUser(json, { trustTagsComplete: true })
             };
             return args;
         });
