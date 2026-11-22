@@ -1,10 +1,20 @@
 <template>
     <Dialog v-model:open="newInstanceDialog.visible">
         <DialogContent
-            class="new-instance-dialog grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4 sm:max-w-[62rem]">
-            <DialogHeader>
+            class="new-instance-dialog grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4"
+            :class="verticalLayout ? 'sm:max-w-2xl sm:p-5' : 'sm:max-w-[62rem]'">
+            <DialogHeader class="flex-row flex-wrap items-center justify-between gap-3 pr-10 text-left">
                 <DialogTitle>{{ t('dialog.new_instance.header') }}</DialogTitle>
                 <DialogDescription class="sr-only">{{ t('dialog.new_instance.header') }}</DialogDescription>
+                <div class="flex items-center gap-2">
+                    <Label class="cursor-pointer text-muted-foreground" :for="optionId + '-vertical-layout'">{{
+                        t('dialog.new_instance.vertical_layout')
+                    }}</Label>
+                    <Switch
+                        :id="optionId + '-vertical-layout'"
+                        :model-value="verticalLayout"
+                        @update:modelValue="setVerticalLayout" />
+                </div>
             </DialogHeader>
             <TabsUnderline
                 v-model="newInstanceDialog.selectedTab"
@@ -14,7 +24,7 @@
                 fill
                 @update:modelValue="newInstanceTabClick">
                 <template #Normal>
-                    <FieldGroup class="new-instance-fields">
+                    <FieldGroup class="new-instance-fields" :class="{ 'new-instance-fields-vertical': verticalLayout }">
                         <div class="new-instance-row new-instance-access">
                             <Field>
                                 <FieldLabel>{{ t('dialog.new_instance.access_type') }}</FieldLabel>
@@ -311,7 +321,7 @@
                     </FieldGroup>
                 </template>
                 <template #Legacy>
-                    <FieldGroup class="new-instance-fields">
+                    <FieldGroup class="new-instance-fields" :class="{ 'new-instance-fields-vertical': verticalLayout }">
                         <div class="new-instance-row new-instance-access">
                             <Field>
                                 <FieldLabel>{{ t('dialog.new_instance.access_type') }}</FieldLabel>
@@ -619,6 +629,8 @@
     import { Check as CheckIcon } from 'lucide-vue-next';
     import { Checkbox } from '@/components/ui/checkbox';
     import { InputGroupField } from '@/components/ui/input-group';
+    import { Label } from '@/components/ui/label';
+    import { Switch } from '@/components/ui/switch';
     import { TabsUnderline } from '@/components/ui/tabs';
     import { storeToRefs } from 'pinia';
     import { toast } from 'vue-sonner';
@@ -667,6 +679,8 @@
         updateNewInstanceDialog,
         handleCreateNewInstance,
         newInstanceTabClick,
+        verticalLayout,
+        setVerticalLayout,
         handleRoleIdsChange
     } = useNewInstanceBuilder(toRef(props, 'newInstanceDialogLocationTag'));
 
@@ -1003,6 +1017,26 @@
         justify-content: flex-end;
         border-top: 1px solid var(--border);
         padding-top: 0.75rem;
+    }
+
+    .new-instance-fields-vertical,
+    .new-instance-fields-vertical .new-instance-row {
+        gap: 1rem;
+    }
+
+    .new-instance-fields-vertical .new-instance-row,
+    .new-instance-fields-vertical .new-instance-results {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .new-instance-fields-vertical .new-instance-details {
+        border-top: 0;
+        padding-top: 0;
+    }
+
+    .new-instance-fields-vertical :deep([data-slot='field-label']) {
+        color: var(--foreground);
+        font-size: 0.875rem;
     }
 
     @media (max-width: 760px) {

@@ -2692,6 +2692,7 @@
             "normal": "普通",
             "group": "群组",
             "legacy": "传统",
+            "vertical_layout": "竖版布局",
             "roles": "身份组",
             "open_ingame": "在 VRChat 中打开",
             "display_name": "自定义房间名称 (需要 VRC+)",

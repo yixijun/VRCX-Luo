@@ -13,6 +13,32 @@ import { handleGroupPermissions } from '../../../coordinators/groupCoordinator';
 
 import configRepository from '../../../services/config';
 
+const verticalLayoutKey = 'instanceDialogVerticalLayout';
+const verticalLayout = ref(false);
+let layoutPreferenceLoad;
+let layoutPreferenceWrites = Promise.resolve();
+
+function loadLayoutPreference() {
+    layoutPreferenceLoad ??= configRepository
+        .getBool(verticalLayoutKey, false)
+        .then((value) => {
+            verticalLayout.value = Boolean(value);
+        })
+        .catch((error) => {
+            console.error('Failed to load room creation layout:', error);
+            layoutPreferenceLoad = undefined;
+        });
+    return layoutPreferenceLoad;
+}
+
+function setVerticalLayout(enabled) {
+    if (verticalLayout.value === enabled) return;
+    verticalLayout.value = enabled;
+    layoutPreferenceWrites = layoutPreferenceWrites
+        .then(() => configRepository.setBool(verticalLayoutKey, enabled))
+        .catch((error) => console.error('Failed to save room creation layout:', error));
+}
+
 /**
  * Instance builder composable for NewInstanceDialog.
  * Manages instance state, config persistence, and build logic for Normal/Legacy tabs.
@@ -254,6 +280,8 @@ export function useNewInstanceBuilder(locationTagRef) {
         if (!isRealInstance(tag)) {
             return;
         }
+        await loadLayoutPreference();
+        if (locationTagRef.value !== tag) return;
         const D = newInstanceDialog.value;
         const L = parseLocation(tag);
         if (D.worldId === L.worldId) {
@@ -345,6 +373,8 @@ export function useNewInstanceBuilder(locationTagRef) {
         updateNewInstanceDialog,
         handleCreateNewInstance,
         newInstanceTabClick,
+        verticalLayout,
+        setVerticalLayout,
         handleRoleIdsChange
     };
 }

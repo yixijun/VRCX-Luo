@@ -2670,6 +2670,7 @@
             "normal": "Normal",
             "group": "Group",
             "legacy": "Legacy",
+            "vertical_layout": "Vertical layout",
             "roles": "Roles",
             "open_ingame": "Open in-game",
             "display_name": "Display Name (VRC+)",

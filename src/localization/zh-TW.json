@@ -2081,6 +2081,7 @@
             "normal": "一般",
             "group": "群組",
             "legacy": "舊版",
+            "vertical_layout": "直式版面",
             "roles": "身分",
             "open_ingame": "於遊戲中開啟",
             "display_name": "顯示名稱（VRC+）",
