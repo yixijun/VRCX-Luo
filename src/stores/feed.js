@@ -1,6 +1,7 @@
 import { ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { database } from '../services/database';
+import { primaryFeedRevision } from '../services/database/feed.js';
 import { useFriendStore } from './friend';
 import { useVrcxStore } from './vrcx';
 import { watchState } from '../services/watchState';
@@ -13,6 +14,8 @@ export const useFeedStore = defineStore('Feed', () => {
 
     const feedTableData = shallowRef([]);
     let lookupVersion = 0;
+    let automaticRefreshPending = false;
+    let automaticRefreshRunning = false;
     const feedTable = ref({
         search: '',
         dateFrom: '',
@@ -28,6 +31,7 @@ export const useFeedStore = defineStore('Feed', () => {
         () => watchState.isLoggedIn,
         (isLoggedIn) => {
             lookupVersion++;
+            automaticRefreshPending = false;
             feedTableData.value = [];
             feedTable.value.loading = false;
             if (isLoggedIn) {
@@ -44,6 +48,7 @@ export const useFeedStore = defineStore('Feed', () => {
         ],
         () => {
             lookupVersion++;
+            automaticRefreshPending = false;
             if (watchState.isLoggedIn) {
                 feedTableData.value = [];
                 initFeedTable();
@@ -52,8 +57,11 @@ export const useFeedStore = defineStore('Feed', () => {
         { flush: 'sync' }
     );
 
+    watch(primaryFeedRevision, () => {
+        if (accountHub.viewMode === 'primary' || accountHub.isMergedView) requestFeedRefresh();
+    });
     watch(() => accountHub.selectedFeedRevision, () => {
-        if (watchState.isLoggedIn && accountHub.viewMode !== 'primary') initFeedTable();
+        if (accountHub.viewMode !== 'primary') requestFeedRefresh();
     });
 
     watch(
@@ -156,14 +164,14 @@ export const useFeedStore = defineStore('Feed', () => {
         return true;
     }
 
-    async function loadFeed(persistFilters) {
+    async function loadFeed(persistFilters, background = false) {
         const version = ++lookupVersion;
         const secondary = accountHub.selectedSecondary;
         const accounts = secondary ? [secondary]
             : accountHub.isMergedView ? accountHub.allSessions : [];
         const search = feedTable.value.search.trim();
         const { dateFrom, dateTo, vip, filter } = feedTable.value;
-        feedTable.value.loading = true;
+        if (!background) feedTable.value.loading = true;
         try {
             if (persistFilters) {
                 await configRepository.setString('VRCX_feedTableFilters', JSON.stringify(filter));
@@ -200,8 +208,34 @@ export const useFeedStore = defineStore('Feed', () => {
             }
             if (version === lookupVersion) feedTableData.value = rows;
         } finally {
-            if (version === lookupVersion) feedTable.value.loading = false;
+            if (!background && version === lookupVersion) {
+                feedTable.value.loading = false;
+                void flushFeedRefresh();
+            }
         }
+    }
+
+    async function flushFeedRefresh() {
+        if (automaticRefreshRunning || !automaticRefreshPending || feedTable.value.loading) return;
+        automaticRefreshRunning = true;
+        try {
+            while (automaticRefreshPending && watchState.isLoggedIn && !feedTable.value.loading) {
+                automaticRefreshPending = false;
+                try {
+                    await loadFeed(false, true);
+                } catch (error) {
+                    console.error('[Feed] Failed to refresh activity', error);
+                }
+            }
+        } finally {
+            automaticRefreshRunning = false;
+        }
+    }
+
+    function requestFeedRefresh() {
+        if (!watchState.isLoggedIn) return;
+        automaticRefreshPending = true;
+        void flushFeedRefresh();
     }
 
     function feedTableLookup() {
@@ -209,12 +243,17 @@ export const useFeedStore = defineStore('Feed', () => {
     }
 
     /**
-     * Appends a feed entry to the local table if it passes filters.
+     * Displays an entry without a pending write, or handles a pending write error.
      * Does NOT trigger notifications or shared feed — that is the caller's responsibility.
      * @param {object} feed The feed entry to add.
+     * @param {Promise<unknown>} [persistence] Pending write for a new entry.
      */
-    function addFeedEntry(feed) {
-        if (accountHub.selectedSecondary) return;
+    function addFeedEntry(feed, persistence) {
+        if (persistence) {
+            void persistence.catch((error) => console.error('[Feed] Failed to save activity', error));
+            return; // The committed write refreshes the account's feed.
+        }
+        if (!watchState.isLoggedIn || accountHub.viewMode !== 'primary') return;
         if (
             feedTable.value.filter.length > 0 &&
             !feedTable.value.filter.includes(feed.type)
@@ -222,7 +261,7 @@ export const useFeedStore = defineStore('Feed', () => {
             return;
         }
         if (
-            !accountHub.isMergedView && feedTable.value.vip &&
+            feedTable.value.vip &&
             !friendStore.localFavoriteFriends.has(feed.userId)
         ) {
             return;
@@ -242,14 +281,7 @@ export const useFeedStore = defineStore('Feed', () => {
         ) {
             return;
         }
-        const primary = accountHub.isMergedView ? accountHub.primarySession : undefined;
-        const row = primary ? {
-            ...feed,
-            $accountId: primary.userId,
-            $accountColor: accountHub.getAccountColor(primary.userId),
-            $accountLabel: primary.label || primary.userId
-        } : feed;
-        feedTableData.value = [row, ...feedTableData.value];
+        feedTableData.value = [feed, ...feedTableData.value];
         sweepFeed();
     }
 
