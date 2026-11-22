@@ -61,7 +61,7 @@ export function collectRecordedRoomVisits(rows, userId) {
         if (location === room.location && timestamp > room.joinedAt) {
             visits.push([
                 `journal:${id}`, dt, 'OnPlayerLeft', room.displayName, location,
-                userId, timestamp - room.joinedAt, room.worldName
+                userId, timestamp - room.joinedAt, room.worldName, room.requestedAt
             ]);
         }
         room = undefined;

@@ -1,6 +1,7 @@
 import { dbVars } from '../database';
 
 import sqliteService from '../sqlite.js';
+import { withRecordedRoomTimes } from './gameLog.js';
 
 const ACTIVITY_VIEW_KIND = {
     ACTIVITY: 'activity',
@@ -188,7 +189,7 @@ const activityV2 = {
                 '@toDateIso': toDateIso
             }
         );
-        return recoverRecordedLocationEnds(rows);
+        return withRecordedRoomTimes(await recoverRecordedLocationEnds(rows));
     },
 
     async getCurrentUserLocationAfterV2(afterCreatedAt, inclusive = false) {
@@ -208,7 +209,7 @@ const activityV2 = {
              ORDER BY created_at`,
             { '@afterCreatedAt': afterCreatedAt }
         );
-        return recoverRecordedLocationEnds(rows);
+        return withRecordedRoomTimes(await recoverRecordedLocationEnds(rows));
     },
 
     async getActivitySyncStateV2(userId) {

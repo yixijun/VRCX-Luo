@@ -25,7 +25,7 @@ test('does not carry incomplete or unrelated visits across files or rooms', () =
         event('e', 15, '52', 'vrc-quit', room)
     ];
     expect(collectRecordedRoomVisits(rows, 'usr_self')).toEqual([
-        ['journal:14', '2026-11-21T12:00:51.000Z', 'OnPlayerLeft', 'Self', room, 'usr_self', 20000, 'Lobby']
+        ['journal:14', '2026-11-21T12:00:51.000Z', 'OnPlayerLeft', 'Self', room, 'usr_self', 20000, 'Lobby', Date.parse('2026-11-21T12:00:30.000Z')]
     ]);
 });
 

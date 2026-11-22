@@ -18,6 +18,7 @@ namespace VRCX
         private const int OwnedTableImportVersion = 1;
         private const int RoomHistoryImportVersion = 2;
         private const int SharedPlayImportVersion = 3;
+        private const int AvatarCacheImportVersion = 4;
         private const string HasMatchingJoin = """
             EXISTS (
                 SELECT 1 FROM gamelog_join_leave j
@@ -113,8 +114,9 @@ namespace VRCX
             var importOwnedTables = importVersion < OwnedTableImportVersion;
             var importRoomHistory = importVersion < RoomHistoryImportVersion;
             var importSharedPlay = importVersion < SharedPlayImportVersion;
+            var importAvatarCache = importVersion < AvatarCacheImportVersion;
             var importInstanceActivity = !HasTable(connection, "legacy_instance_activity_v1");
-            if (!importSharedPlay && !importInstanceActivity) return;
+            if (!importAvatarCache && !importInstanceActivity) return;
 
             EnsureBackup();
             var prefix = scope.UserId.Replace("_", "").Replace("-", "");
@@ -132,10 +134,12 @@ namespace VRCX
             if (importRoomHistory)
                 ImportLegacyRoomHistory(archive, connection, transaction, scope.UserId);
             if (importSharedPlay)
-            {
                 ImportLegacySharedPlay(archive, connection, transaction, scope.UserId);
+            if (importAvatarCache)
+            {
+                ImportLegacyAvatarCache(archive, connection, transaction, prefix + "_avatar_history");
                 using var markComplete = new SQLiteCommand("UPDATE account_storage_owner SET legacy_imported = @version WHERE id = 1", connection) { Transaction = transaction };
-                markComplete.Parameters.AddWithValue("@version", SharedPlayImportVersion);
+                markComplete.Parameters.AddWithValue("@version", AvatarCacheImportVersion);
                 markComplete.ExecuteNonQuery();
             }
             transaction.Commit();
@@ -143,6 +147,26 @@ namespace VRCX
 
         private static bool HasTable(SQLiteConnection connection, string name) =>
             Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = @name", ("@name", name))) != 0;
+
+        private static void ImportLegacyAvatarCache(SQLiteConnection archive, SQLiteConnection connection,
+            SQLiteTransaction transaction, string historyName)
+        {
+            if (!HasTable(archive, "cache_avatar") || !HasTable(archive, historyName)) return;
+            var columns = Columns(archive, "cache_avatar")
+                .Intersect(Columns(connection, "cache_avatar"), StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            var idIndex = Array.FindIndex(columns, column => string.Equals(column, "id", StringComparison.OrdinalIgnoreCase));
+            if (idIndex < 0) throw new InvalidOperationException("Missing account avatar cache schema");
+
+            var history = Quote(historyName);
+            var columnList = string.Join(", ", columns.Select(Quote));
+            var sourceColumns = string.Join(", ", columns.Select(column => "c." + Quote(column)));
+            var parameters = columns.Select((_, index) => $"@c{index}").ToArray();
+            CopyRows(archive, connection, transaction, parameters,
+                $"SELECT {sourceColumns} FROM cache_avatar c JOIN {history} h ON h.avatar_id = c.id",
+                $"INSERT OR IGNORE INTO cache_avatar ({columnList}) SELECT {string.Join(", ", parameters)} " +
+                $"WHERE EXISTS (SELECT 1 FROM {history} WHERE avatar_id = {parameters[idIndex]})");
+        }
 
         private static void ImportLegacyInstanceActivity(SQLiteConnection archive, SQLiteConnection connection, SQLiteTransaction transaction, string userId)
         {
@@ -339,19 +363,26 @@ namespace VRCX
             var expected = Convert.ToInt64(Scalar(archive, $"SELECT COUNT(*) FROM {table}"));
             using var count = new SQLiteCommand($"SELECT COUNT(*) FROM {table}", connection) { Transaction = transaction };
             var before = Convert.ToInt64(count.ExecuteScalar());
-            using var select = new SQLiteCommand($"SELECT {columnList} FROM {table}", archive);
-            using var reader = select.ExecuteReader();
             var parameters = columns.Select((_, index) => $"@c{index}").ToArray();
-            using var insert = new SQLiteCommand($"INSERT INTO {table} ({columnList}) VALUES ({string.Join(", ", parameters)})", connection) { Transaction = transaction };
+            CopyRows(archive, connection, transaction, parameters, $"SELECT {columnList} FROM {table}",
+                $"INSERT INTO {table} ({columnList}) VALUES ({string.Join(", ", parameters)})");
+            if (Convert.ToInt64(count.ExecuteScalar()) - before != expected)
+                throw new InvalidOperationException($"Account migration count does not match for {name}");
+        }
+
+        private static void CopyRows(SQLiteConnection archive, SQLiteConnection connection, SQLiteTransaction transaction,
+            string[] parameters, string selectSql, string insertSql)
+        {
+            using var select = new SQLiteCommand(selectSql, archive);
+            using var reader = select.ExecuteReader();
+            using var insert = new SQLiteCommand(insertSql, connection) { Transaction = transaction };
             foreach (var parameter in parameters) insert.Parameters.Add(new SQLiteParameter { ParameterName = parameter });
             insert.Prepare();
             while (reader.Read())
             {
-                for (var index = 0; index < columns.Length; index++) insert.Parameters[index].Value = reader.GetValue(index);
+                for (var index = 0; index < parameters.Length; index++) insert.Parameters[index].Value = reader.GetValue(index);
                 insert.ExecuteNonQuery();
             }
-            if (Convert.ToInt64(count.ExecuteScalar()) - before != expected)
-                throw new InvalidOperationException($"Account migration count does not match for {name}");
         }
 
         internal void ArchiveGameLogs(IEnumerable<ArchivedGameLog> entries)

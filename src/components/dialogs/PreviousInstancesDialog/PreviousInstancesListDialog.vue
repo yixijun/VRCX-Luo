@@ -171,7 +171,10 @@
                 displayName: previousInstancesListDialog.value.userRef.displayName,
                 location: row.location,
                 events: row.events
+            }).then(() => removeFromArray(rawRows.value, row)).catch((error) => {
+                console.error('Failed to delete room history visit', error);
             });
+            return;
         } else if (props.variant === 'user-created') {
             database.deleteGameLogInstanceByInstanceId({ location: row.location });
         } else {

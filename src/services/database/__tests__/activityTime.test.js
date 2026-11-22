@@ -114,6 +114,15 @@ test('recreates a completed activity from the journal even when its projected du
     expect(result.detailData.get(visit)).toHaveLength(1);
     expect(state.db.prepare('SELECT MAX(time) time FROM gamelog_join_leave').get().time).toBe(0);
 
+    state.db.prepare('INSERT INTO gamelog_location VALUES (?, 0, ?)')
+        .run('2026-11-21T01:00:00.000Z', visit);
+    const activity = await activityV2.getCurrentUserLocationSliceV2('2026-11-21T00:00:00.000Z');
+    expect(activity.find(({ location }) => location === visit)?.time).toBe(3603000);
+    expect(await activityV2.getCurrentUserLocationAfterV2('2026-11-21T00:00:00.000Z')).toEqual([
+        { created_at: '2026-11-21T01:00:00.000Z', location: visit, time: 3603000 }
+    ]);
+    expect(state.db.prepare('SELECT time FROM gamelog_location WHERE location = ?').get(visit).time).toBe(0);
+
     state.db.prepare('INSERT INTO gamelog_join_leave VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(4, '2026-11-21T02:02:03.000Z', 'OnPlayerLeft', 'Self', visit, 'usr_self', 3720000);
     const afterPolling = await gameLog.getInstanceActivity('2026-11-21T00:00:00.000Z', '2026-11-21T23:59:59.999Z');

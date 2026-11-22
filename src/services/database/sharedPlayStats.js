@@ -136,25 +136,16 @@ async function readSharedPlayVisits(connection, lastId, ownerId) {
     return collectCompletedVisits(rows, ownerId);
 }
 
-/** Combine recorded durations with completed visits from the same account's journal. */
-export function sumSharedPlayTime(events, visits, userId) {
-    const recoveredStarts = new Set();
-    const recoveredEnds = new Set();
-    const byRoom = new Map();
+/** Resolve each observation against completed visits from the account journal. */
+export function getSharedPlayPeriods(events, visits, userId) {
+    const recoveredStarts = new Map();
+    const recoveredEnds = new Map();
     const key = (event, timestamp) =>
         JSON.stringify([
             event.location,
             userId || playerKey(event.userId, event.displayName),
             timestamp
         ]);
-
-    function addInterval(location, start, end) {
-        if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
-            return;
-        if (!byRoom.has(location)) byRoom.set(location, []);
-        byRoom.get(location).push([start, end]);
-    }
-
     for (const event of events) {
         if (event.type !== 'OnPlayerJoined') continue;
         const start = Date.parse(event.createdAt);
@@ -163,35 +154,64 @@ export function sumSharedPlayTime(events, visits, userId) {
         );
         const id = event.userId || userId;
         if (!visit || (visit.userId && id && visit.userId !== id)) continue;
-        const startKey = key(event, start);
-        if (recoveredStarts.has(startKey)) continue;
-        recoveredStarts.add(startKey);
-        recoveredEnds.add(key(event, visit.end));
-        addInterval(event.location, start, visit.end);
-    }
-    for (const event of events) {
-        if (!Number.isFinite(event.time) || event.time <= 0) continue;
-        const end = Date.parse(event.createdAt);
-        const start = end - event.time;
-        if (
-            event.type === 'LegacySharedPlay' ||
-            (event.type === 'OnPlayerLeft' &&
-                !recoveredStarts.has(key(event, start)) &&
-                !recoveredEnds.has(key(event, end)))
-        ) {
-            addInterval(event.location, start, end);
-        }
+        const interval = { start, end: visit.end };
+        recoveredStarts.set(key(event, start), interval);
+        recoveredEnds.set(key(event, visit.end), interval);
     }
 
-    let total = 0;
-    for (const intervals of byRoom.values()) {
-        intervals.sort(([a], [b]) => a - b);
-        let previousEnd = -Infinity;
-        for (const [start, end] of intervals) {
-            if (end <= previousEnd) continue;
-            total += end - Math.max(start, previousEnd);
-            previousEnd = end;
+    const periods = [];
+    for (const event of events) {
+        const end = Date.parse(event.createdAt);
+        if (!Number.isFinite(end)) continue;
+        const duration =
+            Number.isFinite(event.time) &&
+            event.time > 0 &&
+            (event.type === 'OnPlayerLeft' || event.type === 'LegacySharedPlay')
+                ? event.time
+                : 0;
+        const start = end - duration;
+        let interval;
+        if (event.type === 'OnPlayerJoined') {
+            interval = recoveredStarts.get(key(event, start));
+        } else if (event.type === 'OnPlayerLeft') {
+            interval =
+                recoveredEnds.get(key(event, end)) ||
+                recoveredStarts.get(key(event, start));
+        }
+        periods.push({ event, ...(interval || { start, end }) });
+    }
+    return periods;
+}
+
+/** Merge overlapping durations for one player, keeping exact room identity. */
+export function mergeSharedPlayPeriods(periods) {
+    const byRoom = new Map();
+    for (const period of periods) {
+        if (period.start >= period.end) continue;
+        const { location } = period.event;
+        if (!byRoom.has(location)) byRoom.set(location, []);
+        byRoom.get(location).push(period);
+    }
+
+    const merged = [];
+    for (const roomPeriods of byRoom.values()) {
+        roomPeriods.sort((a, b) => a.start - b.start);
+        let current;
+        for (const period of roomPeriods) {
+            if (!current || period.start > current.end) {
+                current = { ...period };
+                merged.push(current);
+            } else if (period.end > current.end) {
+                current.end = period.end;
+                current.event = period.event;
+            }
         }
     }
-    return total;
+    return merged;
+}
+
+export function sumSharedPlayTime(events, visits, userId) {
+    return mergeSharedPlayPeriods(
+        getSharedPlayPeriods(events, visits, userId)
+    ).reduce((total, { start, end }) => total + end - start, 0);
 }

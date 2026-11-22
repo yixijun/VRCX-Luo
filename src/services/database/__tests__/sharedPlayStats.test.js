@@ -242,3 +242,99 @@ test('does not share journal results between accounts with the same event IDs', 
         secondDb.close();
     }
 });
+
+test('previous rooms include verified legacy visits and show recovered durations without room metadata', async () => {
+    await archive('a', 1, '10:00', 'location', firstRoom);
+    await archive('a', 2, '10:01', 'player-joined', firstRoom);
+    await archive('a', 3, '10:05', 'vrc-quit', firstRoom);
+    state.db.exec(`
+        DELETE FROM gamelog_location;
+        CREATE TABLE legacy_shared_play_v1
+            (user_id TEXT, location TEXT, started_at INTEGER, ended_at INTEGER, display_name TEXT);
+    `);
+    const ms = (clock) => Date.parse(`2026-10-22T${clock}:00.000Z`);
+    const insert = state.db.prepare(
+        'INSERT INTO legacy_shared_play_v1 VALUES (?, ?, ?, ?, ?)'
+    );
+    insert.run(
+        friend.id,
+        firstRoom,
+        ms('10:01'),
+        ms('10:05'),
+        friend.displayName
+    );
+    insert.run(
+        friend.id,
+        secondRoom,
+        ms('11:00'),
+        ms('11:03'),
+        friend.displayName
+    );
+    insert.run(
+        'usr_other',
+        'wrld_elsewhere:3',
+        ms('11:00'),
+        ms('11:03'),
+        friend.displayName
+    );
+
+    const rows = [...(await gameLog.getPreviousInstancesByUserId(friend))];
+    expect(rows).toMatchObject([
+        { location: firstRoom, time: 240000 },
+        { location: secondRoom, time: 180000 }
+    ]);
+
+    expect([
+        ...(await gameLog.getPlayersFromInstance(secondRoom)).values()
+    ]).toMatchObject([{ userId: friend.id, time: 180000, count: 1 }]);
+    expect(await gameLog.getPlayerDetailFromInstance(secondRoom)).toMatchObject(
+        [
+            {
+                user_id: friend.id,
+                time: 180000,
+                created_at: '2026-10-22T11:03:00.000Z'
+            }
+        ]
+    );
+
+    await gameLog.deleteGameLogInstance({ ...friend, ...rows[0] });
+    expect([
+        ...(await gameLog.getPreviousInstancesByUserId(friend))
+    ]).toMatchObject([{ location: secondRoom, time: 180000 }]);
+});
+
+test('the relationship timeline includes verified old and replayed room time once per player', async () => {
+    await archive('a', 1, '10:00', 'location', firstRoom);
+    await archive('a', 2, '10:01', 'player-joined', firstRoom);
+    await archive('a', 3, '10:05', 'location-destination', firstRoom);
+    state.db.exec(`CREATE TABLE legacy_shared_play_v1
+        (user_id TEXT, location TEXT, started_at INTEGER, ended_at INTEGER, display_name TEXT)`);
+    const ms = (clock) => Date.parse(`2026-10-22T${clock}:00.000Z`);
+    const insert = state.db.prepare(
+        'INSERT INTO legacy_shared_play_v1 VALUES (?, ?, ?, ?, ?)'
+    );
+    insert.run(
+        friend.id,
+        firstRoom,
+        ms('10:01'),
+        ms('10:05'),
+        friend.displayName
+    );
+    insert.run(
+        friend.id,
+        secondRoom,
+        ms('11:00'),
+        ms('11:03'),
+        friend.displayName
+    );
+
+    expect(await gameLog.getRelationshipTimelineData()).toEqual([
+        {
+            userId: friend.id,
+            displayName: friend.displayName,
+            day: '2026-10-22',
+            totalTime: 420000,
+            joinCount: 2
+        }
+    ]);
+});

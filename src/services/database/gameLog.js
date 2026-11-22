@@ -9,32 +9,68 @@ import {
 } from './gameLogQueryParameters.js';
 import { projectGameLogRow } from './gameLogRowProjection.js';
 import { collectRecordedRoomVisits } from './gameLogRoomActivity.js';
-import { getSharedPlayVisits, isSharedPlayRoom, sumSharedPlayTime } from './sharedPlayStats.js';
+import {
+    getSharedPlayPeriods,
+    getSharedPlayVisits,
+    isSharedPlayRoom,
+    mergeSharedPlayPeriods,
+    sumSharedPlayTime
+} from './sharedPlayStats.js';
 
-async function getSharedPlayEvents(userIds, displayNames) {
+async function getSharedPlayEvents(userIds, displayNames, { location = '', all = false } = {}) {
     const events = [];
-    const appendEvent = ([createdAt, userId, time, location, displayName, type]) => {
-        events.push({ createdAt, userId, time, location, displayName, type });
+    const appendEvent = ([createdAt, userId, time, location, displayName, type, id]) => {
+        events.push({ createdAt, userId, time, location, displayName, type, id });
     };
-    const ids = JSON.stringify(userIds);
+    const byUserIds = 'user_id IN (SELECT value FROM json_each(@userIds))';
+    const byUserOrNames = `${byUserIds} OR ((user_id IS NULL OR user_id = '') AND display_name IN (SELECT value FROM json_each(@names)))`;
+    let filter = byUserOrNames;
+    let legacyFilter = byUserIds;
+    let args = { '@userIds': JSON.stringify(userIds), '@names': JSON.stringify(displayNames) };
+    let legacyArgs = { '@userIds': args['@userIds'] };
+    if (location || all) {
+        filter = location ? 'location = @location' : "user_id <> '' AND user_id <> @ownerId";
+        legacyFilter = filter;
+        args = location ? { '@location': location } : { '@ownerId': dbVars.userId };
+        legacyArgs = args;
+    }
     await sqliteService.execute(
         appendEvent,
-        `SELECT created_at, user_id, time, location, display_name, type
+        `SELECT created_at, user_id, time, location, display_name, type, id
          FROM gamelog_join_leave
-         WHERE user_id IN (SELECT value FROM json_each(@userIds))
-            OR ((user_id IS NULL OR user_id = '') AND display_name IN (SELECT value FROM json_each(@names)))
+         WHERE ${filter}
          ORDER BY created_at DESC, id DESC`,
-        { '@userIds': ids, '@names': JSON.stringify(displayNames) }
+        args
     );
-    if (userIds.length && await hasGameLogTable('legacy_shared_play_v1')) {
-        await sqliteService.execute(appendEvent, `
+    if ((userIds.length || location || all) && await hasGameLogTable('legacy_shared_play_v1')) {
+        await sqliteService.execute((row) => appendEvent([
+            ...row.slice(0, 6), row.slice(6)
+        ]), `
             SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ended_at / 1000.0, 'unixepoch'),
-                   user_id, ended_at - started_at, location, display_name, 'LegacySharedPlay'
+                   user_id, ended_at - started_at, location, display_name, 'LegacySharedPlay',
+                   started_at, ended_at, display_name
             FROM legacy_shared_play_v1
-            WHERE user_id IN (SELECT value FROM json_each(@userIds))`, { '@userIds': ids });
+            WHERE ${legacyFilter}`, legacyArgs);
         events.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     }
     return events;
+}
+
+function groupSharedPlayEvents(events) {
+    const identities = new Map();
+    for (const { userId, displayName } of events) {
+        if (!userId || !displayName) continue;
+        if (!identities.has(displayName)) identities.set(displayName, userId);
+        else if (identities.get(displayName) !== userId) identities.set(displayName, '');
+    }
+    const byPlayer = new Map();
+    for (const event of events) {
+        const id = event.userId || identities.get(event.displayName) || '';
+        const key = JSON.stringify([id, id ? '' : event.displayName]);
+        if (!byPlayer.has(key)) byPlayer.set(key, { id, events: [] });
+        byPlayer.get(key).events.push(event);
+    }
+    return byPlayer;
 }
 
 function countSharedPlayRooms(events) {
@@ -72,6 +108,21 @@ async function getRecordedRoomVisits(userId) {
     const visits = collectRecordedRoomVisits(rows, userId);
     journalVisitsCache = { scope, userId, lastId, visits };
     return visits;
+}
+
+export async function withRecordedRoomTimes(rows) {
+    if (!rows.length) return rows;
+    const visits = await getRecordedRoomVisits(dbVars.userId);
+    if (!visits.length) return rows;
+    const times = new Map();
+    const key = (location, start) => JSON.stringify([location, start]);
+    for (const [, date, , , location, , , , start] of visits) {
+        times.set(key(location, start), Date.parse(date) - start);
+    }
+    return rows.map((row) => {
+        const time = times.get(key(row.location, Date.parse(row.created_at)));
+        return time > 0 ? { ...row, time } : row;
+    });
 }
 
 const gameLog = {
@@ -566,21 +617,8 @@ const gameLog = {
         if (!userIds.length && !displayNames.length) return [];
         const events = await getSharedPlayEvents(userIds, displayNames);
         if (!events.length) return [];
-        const identities = new Map();
-        for (const { userId, displayName } of events) {
-            if (!userId || !displayName) continue;
-            if (!identities.has(displayName)) identities.set(displayName, userId);
-            else if (identities.get(displayName) !== userId) identities.set(displayName, '');
-        }
-        const byPlayer = new Map();
-        for (const event of events) {
-            const id = event.userId || identities.get(event.displayName) || '';
-            const key = JSON.stringify([id, id ? '' : event.displayName]);
-            if (!byPlayer.has(key)) byPlayer.set(key, { id, events: [] });
-            byPlayer.get(key).events.push(event);
-        }
         const visits = await getSharedPlayVisits(dbVars.userId);
-        return Array.from(byPlayer.values(), ({ id, events: playerEvents }) => ({
+        return Array.from(groupSharedPlayEvents(events).values(), ({ id, events: playerEvents }) => ({
             lastSeen: playerEvents[0].createdAt,
             userId: id,
             timeSpent: sumSharedPlayTime(playerEvents, visits, id),
@@ -962,70 +1000,51 @@ const gameLog = {
     },
 
     async getPreviousInstancesByUserId(input) {
-        var groupingTimeTolerance = 1 * 60 * 60 * 1000; // 1 hour
-        var data = new Set();
-        var currentGroup;
-        var prevEvent;
-
+        const events = (await getSharedPlayEvents(
+            [input.id].filter(Boolean),
+            [input.displayName].filter(Boolean)
+        )).filter(({ location }) => isSharedPlayRoom(location));
+        if (!events.length) return new Set();
+        const locations = new Set(events.map(({ location }) => location));
+        const metadata = new Map();
         await sqliteService.execute(
-            (dbRow) => {
-                var [
-                    created_at_iso,
-                    created_at_ts,
-                    location,
-                    time,
-                    worldName,
-                    groupName,
-                    eventId,
-                    eventType
-                ] = dbRow;
-
-                if (
-                    !currentGroup ||
-                    currentGroup.location !== location ||
-                    (created_at_ts - currentGroup.last_ts >
-                        groupingTimeTolerance && // groups multiple OnPlayerJoined and OnPlayerLeft together if they are within time tolerance limit
-                        !(
-                            prevEvent === 'OnPlayerJoined' &&
-                            eventType === 'OnPlayerLeft'
-                        )) // allows OnPlayerLeft to connect with nearby OnPlayerJoined
-                ) {
-                    currentGroup = {
-                        created_at: created_at_iso,
-                        location,
-                        time,
-                        worldName,
-                        groupName,
-                        events: [eventId],
-                        last_ts: created_at_ts
-                    };
-
-                    data.add(currentGroup);
-                } else {
-                    currentGroup.time += time;
-                    currentGroup.last_ts = created_at_ts;
-                    currentGroup.events.push(eventId);
-                }
-
-                prevEvent = eventType;
-            },
-            `
-            WITH grouped_locations AS (
-                SELECT DISTINCT location, world_name, group_name
-                FROM gamelog_location
-            )
-            SELECT gamelog_join_leave.created_at, strftime('%s', gamelog_join_leave.created_at) * 1000 created_at_ts, gamelog_join_leave.location, gamelog_join_leave.time, grouped_locations.world_name, grouped_locations.group_name, gamelog_join_leave.id, gamelog_join_leave.type
-            FROM gamelog_join_leave
-            INNER JOIN grouped_locations ON gamelog_join_leave.location = grouped_locations.location
-            WHERE user_id = @userId OR display_name = @displayName
-            ORDER BY gamelog_join_leave.id ASC`,
-            {
-                '@userId': input.id,
-                '@displayName': input.displayName
-            }
+            ([location, worldName, groupName]) => metadata.set(location, { worldName, groupName }),
+            `SELECT location, world_name, group_name FROM (
+                SELECT location, world_name, group_name, ROW_NUMBER() OVER (
+                    PARTITION BY location ORDER BY COALESCE(world_name, '') <> '' DESC, created_at DESC, id DESC
+                ) AS rank
+                FROM gamelog_location WHERE location IN (SELECT value FROM json_each(@locations))
+             ) WHERE rank = 1`,
+            { '@locations': JSON.stringify([...locations]) }
         );
-
-        return data;
+        const visits = await getSharedPlayVisits(dbVars.userId);
+        const periods = getSharedPlayPeriods(events, visits, input.id).sort((a, b) => a.start - b.start);
+        const groups = [];
+        const groupingTimeTolerance = 60 * 60 * 1000;
+        let current;
+        for (const period of periods) {
+            const { location } = period.event;
+            if (!current || current.location !== location || period.start - current.end > groupingTimeTolerance) {
+                current = { location, start: period.start, end: period.end, periods: [] };
+                groups.push(current);
+            }
+            current.end = Math.max(current.end, period.end);
+            current.periods.push(period);
+        }
+        return new Set(groups.map(({ location, start, end, periods: groupPeriods }) => {
+            const room = metadata.get(location);
+            const time = mergeSharedPlayPeriods(groupPeriods)
+                .reduce((total, period) => total + period.end - period.start, 0);
+            return {
+                created_at: new Date(start).toISOString(),
+                location,
+                time,
+                worldName: room?.worldName || location.split(':')[0],
+                groupName: room?.groupName || '',
+                events: groupPeriods.map(({ event }) => event.id),
+                last_ts: end
+            };
+        }));
     },
 
     /**
@@ -1074,25 +1093,10 @@ const gameLog = {
     },
 
     async getPreviousInstancesByWorldId(input) {
-        var data = new Map();
+        const rows = [];
         await sqliteService.execute(
-            (dbRow) => {
-                var time = 0;
-                if (dbRow[2]) {
-                    time = dbRow[2];
-                }
-                var ref = data.get(dbRow[1]);
-                if (typeof ref !== 'undefined') {
-                    time += ref.time;
-                }
-                var row = {
-                    created_at: dbRow[0],
-                    location: dbRow[1],
-                    time,
-                    worldName: dbRow[3],
-                    groupName: dbRow[4]
-                };
-                data.set(row.location, row);
+            ([created_at, location, time, worldName, groupName]) => {
+                rows.push({ created_at, location, time, worldName, groupName });
             },
             `SELECT created_at, location, time, world_name, group_name
             FROM gamelog_location
@@ -1102,42 +1106,34 @@ const gameLog = {
                 '@worldId': input.id
             }
         );
+        const data = new Map();
+        for (const row of await withRecordedRoomTimes(rows)) {
+            const previous = data.get(row.location);
+            data.set(row.location, { ...row, time: (row.time || 0) + (previous?.time || 0) });
+        }
         return data;
     },
 
     async getPlayersFromInstance(location) {
-        var players = new Map();
-        await sqliteService.execute(
-            (dbRow) => {
-                var time = 0;
-                var count = 0;
-                var created_at = dbRow[0];
-                if (dbRow[3]) {
-                    time = dbRow[3];
-                }
-                var ref = players.get(dbRow[1]);
-                if (typeof ref !== 'undefined') {
-                    time += ref.time;
-                    count = ref.count;
-                    created_at = ref.created_at;
-                }
-                if (dbRow[4] === 'OnPlayerJoined') {
-                    count++;
-                }
-                var row = {
-                    created_at,
-                    displayName: dbRow[1],
-                    userId: dbRow[2],
-                    time,
-                    count
-                };
-                players.set(row.displayName, row);
-            },
-            `SELECT created_at, display_name, user_id, time, type FROM gamelog_join_leave WHERE location = @location`,
-            {
-                '@location': location
-            }
-        );
+        if (!location) return new Map();
+        const events = await getSharedPlayEvents([], [], { location });
+        const visits = events.length ? await getSharedPlayVisits(dbVars.userId) : new Map();
+        const players = new Map();
+        for (const [key, { id, events: playerEvents }] of groupSharedPlayEvents(events)) {
+            const periods = getSharedPlayPeriods(playerEvents, visits, id);
+            if (!periods.length) continue;
+            const merged = mergeSharedPlayPeriods(periods);
+            const joins = new Set(periods.filter(({ event }) => event.type === 'OnPlayerJoined' || event.type === 'LegacySharedPlay')
+                .map(({ start }) => merged.find((period) => start >= period.start && start <= period.end)?.start ?? start));
+            const first = periods.reduce((start, period) => Math.min(start, period.start), Infinity);
+            players.set(key, {
+                created_at: new Date(first).toISOString(),
+                displayName: playerEvents[0].displayName,
+                userId: id,
+                time: merged.reduce((total, period) => total + period.end - period.start, 0),
+                count: joins.size
+            });
+        }
         return players;
     },
 
@@ -1146,25 +1142,23 @@ const gameLog = {
      * @returns {Promise<Array<{created_at: string, display_name: string, user_id: string, time: number}>>}
      */
     async getPlayerDetailFromInstance(location) {
+        if (!location) return [];
+        const events = await getSharedPlayEvents([], [], { location });
+        if (!events.length) return [];
+        const visits = await getSharedPlayVisits(dbVars.userId);
         const entries = [];
-        await sqliteService.execute(
-            (dbRow) => {
+        for (const { id, events: playerEvents } of groupSharedPlayEvents(events).values()) {
+            const periods = getSharedPlayPeriods(playerEvents, visits, id);
+            for (const { event, start, end } of mergeSharedPlayPeriods(periods)) {
                 entries.push({
-                    created_at: dbRow[0],
-                    display_name: dbRow[1],
-                    user_id: dbRow[2],
-                    time: dbRow[3] || 0
+                    created_at: new Date(end).toISOString(),
+                    display_name: event.displayName,
+                    user_id: id,
+                    time: end - start
                 });
-            },
-            `SELECT created_at, display_name, user_id, time
-             FROM gamelog_join_leave
-             WHERE location = @location AND type = 'OnPlayerLeft'
-             ORDER BY created_at ASC`,
-            {
-                '@location': location
             }
-        );
-        return entries;
+        }
+        return entries.sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
 
     async getPreviousDisplayNamesByUserId(ref) {
@@ -1963,15 +1957,29 @@ const gameLog = {
         );
     },
 
-    deleteGameLogInstance(input) {
-        sqliteService.executeNonQuery(
-            `DELETE FROM gamelog_join_leave WHERE (user_id = @user_id OR display_name = @displayName) AND (location = @location) AND (id in (${input.events.join(',')}))`,
-            {
-                '@user_id': input.id,
-                '@displayName': input.displayName,
-                '@location': input.location
-            }
-        );
+    async deleteGameLogInstance(input) {
+        const ids = input.events.filter(Number.isInteger);
+        const legacy = input.events.filter(Array.isArray);
+        const args = { '@userId': input.id, '@location': input.location };
+        if (ids.length) {
+            await sqliteService.executeNonQuery(
+                `DELETE FROM gamelog_join_leave
+                 WHERE (user_id = @userId OR ((user_id IS NULL OR user_id = '') AND display_name = @name))
+                   AND location = @location AND id IN (SELECT value FROM json_each(@ids))`,
+                { ...args, '@name': input.displayName, '@ids': JSON.stringify(ids) }
+            );
+        }
+        if (legacy.length && await hasGameLogTable('legacy_shared_play_v1')) {
+            await sqliteService.executeNonQuery(
+                `DELETE FROM legacy_shared_play_v1
+                 WHERE user_id = @userId AND location = @location AND
+                    (started_at, ended_at, display_name) IN (
+                        SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')
+                        FROM json_each(@events)
+                    )`,
+                { ...args, '@events': JSON.stringify(legacy) }
+            );
+        }
     },
 
     deleteGameLogEntry(input) {
@@ -2042,36 +2050,30 @@ const gameLog = {
      * @returns {Promise<Array<{userId: string, displayName: string, day: string, totalTime: number, joinCount: number}>>}
      */
     async getRelationshipTimelineData() {
+        const events = await getSharedPlayEvents([], [], { all: true });
+        if (!events.length) return [];
+        const visits = await getSharedPlayVisits(dbVars.userId);
         const results = [];
-        await sqliteService.execute(
-            (row) => {
-                results.push({
-                    userId: row[0],
-                    displayName: row[1],
-                    day: row[2],
-                    totalTime: row[3],
-                    joinCount: row[4]
-                });
-            },
-            `SELECT
-                user_id,
-                display_name,
-                date(created_at) AS day,
-                SUM(time) AS total_time,
-                COUNT(DISTINCT location) AS joinCount
-            FROM gamelog_join_leave
-            WHERE type = 'OnPlayerLeft'
-                AND user_id != ''
-                AND user_id != @currentUserId
-                AND time > 0
-                AND location NOT IN ('', 'traveling')
-            GROUP BY user_id, day
-            ORDER BY day ASC`,
-            {
-                '@currentUserId': dbVars.userId
+        for (const { id, events: playerEvents } of groupSharedPlayEvents(events).values()) {
+            const byDay = new Map();
+            const periods = getSharedPlayPeriods(playerEvents, visits, id);
+            for (const { event, start, end } of mergeSharedPlayPeriods(periods)) {
+                if (!isSharedPlayRoom(event.location)) continue;
+                const day = new Date(end).toISOString().slice(0, 10);
+                if (!byDay.has(day)) byDay.set(day, { time: 0, rooms: new Set(), end: 0, displayName: '' });
+                const entry = byDay.get(day);
+                entry.time += end - start;
+                entry.rooms.add(event.location);
+                if (end >= entry.end) {
+                    entry.end = end;
+                    entry.displayName = event.displayName;
+                }
             }
-        );
-        return results;
+            for (const [day, { time, rooms, displayName }] of byDay) {
+                results.push({ userId: id, displayName, day, totalTime: time, joinCount: rooms.size });
+            }
+        }
+        return results.sort((a, b) => a.day.localeCompare(b.day));
     },
 
     // ── Sessions view queries (read-only, no existing behavior changed) ──

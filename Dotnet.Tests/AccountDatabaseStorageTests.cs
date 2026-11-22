@@ -195,11 +195,45 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         storage.MigrateAccount(key);
         storage.MigrateAccount(key);
 
-        Assert.Equal(3L, Scalar(account, "SELECT legacy_imported FROM account_storage_owner"));
+        Assert.Equal(4L, Scalar(account, "SELECT legacy_imported FROM account_storage_owner"));
         Assert.Equal(2L, Scalar(account, "SELECT COUNT(DISTINCT user_id) FROM legacy_shared_play_v1"));
         Assert.Equal(300000L, Scalar(account, $"SELECT SUM(ended_at - started_at) FROM legacy_shared_play_v1 WHERE user_id = '{AccountB}'"));
         Assert.Equal(0L, Scalar(account, "SELECT SUM(ended_at - started_at) FROM legacy_shared_play_v1 WHERE user_id = 'usr_join_only'"));
         Assert.Equal(9L, Scalar(legacy, "SELECT COUNT(*) FROM gamelog_join_leave"));
+    }
+
+    [Fact]
+    public void RestoresCachedAvatarsReferencedByTheAccountHistory()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        using var legacy = Open(path);
+        var historyA = NotesA.Replace("_notes", "_avatar_history");
+        var historyB = NotesB.Replace("_notes", "_avatar_history");
+        Execute(legacy, $"""
+            CREATE TABLE {historyA} (avatar_id TEXT PRIMARY KEY);
+            CREATE TABLE {historyB} (avatar_id TEXT PRIMARY KEY);
+            CREATE TABLE cache_avatar (id TEXT PRIMARY KEY, name TEXT);
+            INSERT INTO {historyA} VALUES ('avtr_own'), ('avtr_shared');
+            INSERT INTO {historyB} VALUES ('avtr_other'), ('avtr_shared');
+            INSERT INTO cache_avatar VALUES ('avtr_own', 'Own'), ('avtr_shared', 'Stale'), ('avtr_other', 'Other');
+            """);
+        using var storage = new AccountDatabaseStorage(path, legacy);
+        var key = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var account = storage.GetConnection(key);
+        Execute(account, $"""
+            UPDATE account_storage_owner SET legacy_imported = 3;
+            CREATE TABLE cache_avatar (id TEXT PRIMARY KEY, name TEXT);
+            INSERT INTO cache_avatar VALUES ('avtr_shared', 'Fresh');
+            CREATE TABLE {historyA} (avatar_id TEXT PRIMARY KEY);
+            INSERT INTO {historyA} VALUES ('avtr_own'), ('avtr_shared');
+            """);
+        storage.MigrateAccount(key);
+        storage.MigrateAccount(key);
+
+        Assert.Equal(2L, Scalar(account, "SELECT COUNT(*) FROM cache_avatar"));
+        Assert.Equal("Own", Scalar(account, "SELECT name FROM cache_avatar WHERE id = 'avtr_own'"));
+        Assert.Equal("Fresh", Scalar(account, "SELECT name FROM cache_avatar WHERE id = 'avtr_shared'"));
+        Assert.Equal(3L, Scalar(legacy, "SELECT COUNT(*) FROM cache_avatar"));
     }
 
     [Fact]
