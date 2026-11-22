@@ -10,6 +10,7 @@ import {
     isRealInstance,
     parseLocation
 } from '../shared/utils';
+import { filterTrustPromotions, highestTrustLevel } from '../shared/utils/trustRanks.js';
 import { getUserMemo } from '../coordinators/memoCoordinator';
 import { friendRequest, userRequest } from '../api';
 import { runInitFriendsListFlow } from '../coordinators/friendSyncCoordinator';
@@ -1073,10 +1074,11 @@ export const useFriendStore = defineStore('Friend', () => {
     async function migrateFriendLog(userId) {
         VRCXStorage.Remove(`${userId}_friendLogUpdatedAt`);
         VRCXStorage.Remove(`${userId}_friendLog`);
-        friendLogTable.value.data = await VRCXStorage.GetArray(
+        const history = await VRCXStorage.GetArray(
             `${userId}_friendLogTable`
         );
-        database.addFriendLogHistoryArray(friendLogTable.value.data);
+        database.addFriendLogHistoryArray(history);
+        friendLogTable.value.data = filterTrustPromotions(history);
         VRCXStorage.Remove(`${userId}_friendLogTable`);
         await configRepository.setBool(`friendLogInit_${userId}`, true);
     }
@@ -1429,7 +1431,7 @@ export const useFriendStore = defineStore('Friend', () => {
             const friendLogCurrent = {
                 userId,
                 displayName: ref.displayName,
-                trustLevel: ref.$trustLevelKnown ? ref.$trustLevel : (friendLog.get(userId)?.trustLevel || ''),
+                trustLevel: highestTrustLevel(friendLog.get(userId)?.trustLevel || '', ref.$trustLevelKnown ? ref.$trustLevel : undefined),
                 friendNumber: i + 1
             };
             friendLog.set(userId, friendLogCurrent);

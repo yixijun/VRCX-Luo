@@ -1,6 +1,7 @@
 import { dbVars } from '../database';
 
 import sqliteService from '../sqlite.js';
+import { filterTrustPromotions } from '../../shared/utils/trustRanks.js';
 
 const friendLogHistory = {
     async getFriendLogHistory() {
@@ -22,7 +23,7 @@ const friendLogHistory = {
             }
             friendLogHistory.unshift(row);
         }, `SELECT * FROM ${dbVars.userPrefix}_friend_log_history`);
-        return friendLogHistory;
+        return filterTrustPromotions(friendLogHistory);
     },
 
     addFriendLogHistory(entry) {

@@ -3,6 +3,7 @@ import { i18n } from '../plugins/i18n';
 import { database } from '../services/database';
 import { friendRequest, userRequest } from '../api';
 import { getNameColour } from '../shared/utils';
+import { getTrustRankOrder, highestTrustLevel } from '../shared/utils/trustRanks.js';
 import { handleFavoriteDelete } from './favoriteCoordinator';
 import { useAppearanceSettingsStore } from '../stores/settings/appearance';
 import { useFriendStore } from '../stores/friend';
@@ -241,7 +242,7 @@ export function updateFriendship(ref) {
         ref.$friendNumber = 0; // no null
     }
     const displayName = ref.displayName || ctx.displayName;
-    const trustLevel = ref.$trustLevelKnown ? ref.$trustLevel : ctx.trustLevel;
+    const trustLevel = highestTrustLevel(ctx.trustLevel, ref.$trustLevelKnown ? ref.$trustLevel : undefined);
     const displayNameChanged = displayName !== ctx.displayName;
     const trustLevelChanged = trustLevel !== ctx.trustLevel;
 
@@ -262,10 +263,7 @@ export function updateFriendship(ref) {
         uiStore.notifyMenu('friend-log');
     }
 
-    const legacyVeteranChange =
-        (ctx.trustLevel === 'Trusted User' && trustLevel === 'Veteran User') ||
-        (ctx.trustLevel === 'Veteran User' && trustLevel === 'Trusted User');
-    if (trustLevelChanged && ctx.trustLevel && trustLevel && !legacyVeteranChange) {
+    if (trustLevelChanged && getTrustRankOrder(ctx.trustLevel)) {
         const entry = {
             created_at: new Date().toJSON(),
             type: 'TrustLevel',

@@ -47,13 +47,23 @@ describe('friend trust history observations', () => {
         expect(queueFriendLogNoty).toHaveBeenCalledTimes(1);
     });
 
-    test('records a confirmed downgrade and quietly establishes a previously unknown rank', () => {
+    test('ignores lower observations and only records a new highest rank', () => {
+        friendLog.get(id).trustLevel = 'Known User';
         updateFriendship({ id, displayName: 'Friend', $trustLevel: 'Visitor', $trustLevelKnown: true });
-        expect(addFriendLogHistory).toHaveBeenCalledWith(expect.objectContaining({
-            type: 'TrustLevel', previousTrustLevel: 'Trusted User', trustLevel: 'Visitor'
+        updateFriendship({ id, displayName: 'Friend', $trustLevel: 'Known User', $trustLevelKnown: true });
+        expect(friendLog.get(id).trustLevel).toBe('Known User');
+        expect(addFriendLogHistory).not.toHaveBeenCalled();
+        expect(queueFriendLogNoty).not.toHaveBeenCalled();
+        expect(setFriendLogCurrent).not.toHaveBeenCalled();
+
+        updateFriendship({ id, displayName: 'Friend', $trustLevel: 'Trusted User', $trustLevelKnown: true });
+        expect(addFriendLogHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            type: 'TrustLevel', previousTrustLevel: 'Known User', trustLevel: 'Trusted User'
         }));
-        addFriendLogHistory.mockClear();
-        setFriendLogCurrent.mockClear();
+        expect(friendLog.get(id).trustLevel).toBe('Trusted User');
+    });
+
+    test('quietly establishes a previously unknown rank', () => {
         friendLog.get(id).trustLevel = '';
 
         updateFriendship({ id, displayName: 'Friend', $trustLevel: 'Known User', $trustLevelKnown: true });

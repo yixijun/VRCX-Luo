@@ -1,11 +1,5 @@
 import { removeEmojis, replaceBioSymbols } from './base/string';
-
-const TRUST_RANKS = [
-    { tag: 'system_trust_veteran', level: 'Trusted User', color: 'veteran', order: 5 },
-    { tag: 'system_trust_trusted', level: 'Known User', color: 'trusted', order: 4 },
-    { tag: 'system_trust_known', level: 'User', color: 'known', order: 3 },
-    { tag: 'system_trust_basic', level: 'New User', color: 'basic', order: 2 }
-];
+import { TRUST_RANKS } from './trustRanks.js';
 
 /** Keep cached rank tags when a partial user update has no rank information. */
 export function mergeUserTrustTags(json, previousTags, trustTagsComplete) {

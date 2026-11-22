@@ -1,6 +1,7 @@
 import { dbVars } from '../database';
 
 import sqliteService from '../sqlite.js';
+import { highestTrustLevel } from '../../shared/utils/trustRanks.js';
 
 const friendLogCurrent = {
     async getFriendLogCurrent() {
@@ -14,6 +15,16 @@ const friendLogCurrent = {
             };
             friendLogCurrent.unshift(row);
         }, `SELECT * FROM ${dbVars.userPrefix}_friend_log_current`);
+        if (!friendLogCurrent.length) return friendLogCurrent;
+
+        // Earlier versions could replace the snapshot with a lower observation.
+        const byUser = new Map(friendLogCurrent.map((row) => [row.userId, row]));
+        await sqliteService.execute(([userId, previous, observed]) => {
+            const current = byUser.get(userId);
+            if (current) {
+                current.trustLevel = highestTrustLevel(highestTrustLevel(current.trustLevel, previous), observed);
+            }
+        }, `SELECT user_id, previous_trust_level, trust_level FROM ${dbVars.userPrefix}_friend_log_history WHERE type = 'TrustLevel'`);
         return friendLogCurrent;
     },
 
