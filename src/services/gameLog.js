@@ -55,6 +55,22 @@ class GameLogService {
         );
     }
 
+    async startRecording(config) {
+        const disabled = await config.getBool('VRCX_gameLogDisabled');
+        if (disabled === true) return;
+        if (disabled === null) {
+            // A default-enabled installation may have an old automatic 24-hour cutoff.
+            await this.setDateTill(new Date(0).toISOString());
+            return;
+        }
+
+        const key = 'VRCX_gameLogRecordingResumeAt';
+        const savedResume = Date.parse((await config.getString(key)) || '');
+        const start = new Date(Number.isFinite(savedResume) ? savedResume : Date.now()).toISOString();
+        if (!Number.isFinite(savedResume)) await config.setString(key, start);
+        await this.setDateTill(start);
+    }
+
     async setDateTill(dateTill) {
         await LogWatcher.SetDateTill(dateTill);
     }

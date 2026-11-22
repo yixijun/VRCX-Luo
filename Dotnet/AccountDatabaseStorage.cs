@@ -17,6 +17,15 @@ namespace VRCX
         internal const string UnassignedScope = "unassigned";
         private const int OwnedTableImportVersion = 1;
         private const int RoomHistoryImportVersion = 2;
+        private const int SharedPlayImportVersion = 3;
+        private const string HasMatchingJoin = """
+            EXISTS (
+                SELECT 1 FROM gamelog_join_leave j
+                WHERE j.user_id = e.user_id AND j.type = 'OnPlayerJoined' AND j.location = e.location
+                  AND ABS(ROUND(julianday(j.created_at) * 86400000)
+                          - (ROUND(julianday(e.created_at) * 86400000) - e.time)) <= 1
+            )
+            """;
         private static readonly Regex AccountId = new(@"\A[A-Za-z0-9_-]{1,128}\z", RegexOptions.Compiled);
         private static readonly Regex OfficialAccountId = new(@"\Ausr_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z", RegexOptions.Compiled);
         private static readonly string[] OwnedTables =
@@ -103,8 +112,9 @@ namespace VRCX
             var importVersion = Convert.ToInt32(Scalar(connection, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1"));
             var importOwnedTables = importVersion < OwnedTableImportVersion;
             var importRoomHistory = importVersion < RoomHistoryImportVersion;
+            var importSharedPlay = importVersion < SharedPlayImportVersion;
             var importInstanceActivity = !HasTable(connection, "legacy_instance_activity_v1");
-            if (!importRoomHistory && !importInstanceActivity) return;
+            if (!importSharedPlay && !importInstanceActivity) return;
 
             EnsureBackup();
             var prefix = scope.UserId.Replace("_", "").Replace("-", "");
@@ -120,10 +130,12 @@ namespace VRCX
             if (importInstanceActivity)
                 ImportLegacyInstanceActivity(archive, connection, transaction, scope.UserId);
             if (importRoomHistory)
-            {
                 ImportLegacyRoomHistory(archive, connection, transaction, scope.UserId);
+            if (importSharedPlay)
+            {
+                ImportLegacySharedPlay(archive, connection, transaction, scope.UserId);
                 using var markComplete = new SQLiteCommand("UPDATE account_storage_owner SET legacy_imported = @version WHERE id = 1", connection) { Transaction = transaction };
-                markComplete.Parameters.AddWithValue("@version", RoomHistoryImportVersion);
+                markComplete.Parameters.AddWithValue("@version", SharedPlayImportVersion);
                 markComplete.ExecuteNonQuery();
             }
             transaction.Commit();
@@ -164,12 +176,7 @@ namespace VRCX
                   AND typeof(e.time) = 'integer' AND e.time > 0
                   AND substr(e.location, 1, 5) = 'wrld_' AND instr(e.location, ':') > 5
                   AND trim(substr(e.location, instr(e.location, ':') + 1)) <> ''
-                  AND EXISTS (
-                      SELECT 1 FROM gamelog_join_leave j
-                      WHERE j.user_id = e.user_id AND j.type = 'OnPlayerJoined' AND j.location = e.location
-                        AND ABS(ROUND(julianday(j.created_at) * 86400000)
-                                - (ROUND(julianday(e.created_at) * 86400000) - e.time)) <= 1
-                  )
+                  AND {HasMatchingJoin}
                 ORDER BY e.id
                 """, [("@user", userId)]);
             using var reader = read.ExecuteReader();
@@ -179,6 +186,68 @@ namespace VRCX
                 """, connection) { Transaction = transaction };
             foreach (var parameter in new[] { "@id", "@date", "@name", "@location", "@user", "@time", "@world" })
                 insert.Parameters.Add(new SQLiteParameter { ParameterName = parameter });
+            insert.Prepare();
+            while (reader.Read())
+            {
+                for (var index = 0; index < insert.Parameters.Count; index++)
+                    insert.Parameters[index].Value = reader.GetValue(index);
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        private static void ImportLegacySharedPlay(SQLiteConnection archive, SQLiteConnection connection,
+            SQLiteTransaction transaction, string userId)
+        {
+            using var schema = new SQLiteCommand("""
+                CREATE TABLE legacy_shared_play_v1 (
+                    user_id TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    started_at INTEGER NOT NULL,
+                    ended_at INTEGER NOT NULL,
+                    display_name TEXT NOT NULL,
+                    PRIMARY KEY (user_id, location, started_at, ended_at, display_name)
+                ) WITHOUT ROWID;
+                """, connection) { Transaction = transaction };
+            schema.ExecuteNonQuery();
+            if (!HasTable(archive, "gamelog_join_leave")) return;
+
+            // The legacy log could have been written by any local account. Only
+            // the observed overlap between two identified players is attributable.
+            using var read = Command(archive, $"""
+                WITH owner_visits AS MATERIALIZED (
+                    SELECT e.location,
+                           CAST(ROUND((julianday(e.created_at) - 2440587.5) * 86400000) AS INTEGER) AS ended_at,
+                           e.time
+                    FROM gamelog_join_leave e
+                    WHERE e.user_id = @user AND e.type = 'OnPlayerLeft'
+                      AND typeof(e.time) = 'integer' AND e.time > 0
+                      AND substr(e.location, 1, 5) = 'wrld_' AND instr(e.location, ':') > 5
+                      AND trim(substr(e.location, instr(e.location, ':') + 1)) <> ''
+                      AND {HasMatchingJoin}
+                ), peers AS MATERIALIZED (
+                    SELECT e.*, CAST(ROUND((julianday(e.created_at) - 2440587.5) * 86400000) AS INTEGER) AS ended_at
+                    FROM gamelog_join_leave e
+                    WHERE e.location IN (SELECT location FROM owner_visits)
+                      AND e.user_id <> '' AND e.user_id <> @user
+                      AND (e.type = 'OnPlayerJoined' OR
+                          (e.type = 'OnPlayerLeft' AND typeof(e.time) = 'integer' AND e.time > 0 AND {HasMatchingJoin}))
+                ), overlaps AS (
+                    SELECT p.user_id, p.location,
+                           MAX(o.ended_at - o.time, p.ended_at - CASE WHEN p.type = 'OnPlayerLeft' THEN p.time ELSE 0 END) AS start,
+                           MIN(o.ended_at, p.ended_at) AS end,
+                           COALESCE(p.display_name, '') AS display_name
+                    FROM owner_visits o JOIN peers p ON p.location = o.location
+                )
+                SELECT DISTINCT user_id, location, start, end, display_name
+                FROM overlaps WHERE start <= end
+                """, [("@user", userId)]);
+            using var reader = read.ExecuteReader();
+            using var insert = new SQLiteCommand("""
+                INSERT INTO legacy_shared_play_v1 (user_id, location, started_at, ended_at, display_name)
+                VALUES (@user, @location, @start, @end, @name)
+                """, connection) { Transaction = transaction };
+            foreach (var name in new[] { "@user", "@location", "@start", "@end", "@name" })
+                insert.Parameters.Add(new SQLiteParameter { ParameterName = name });
             insert.Prepare();
             while (reader.Read())
             {

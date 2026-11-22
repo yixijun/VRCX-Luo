@@ -669,12 +669,7 @@ export async function getGameLogTable() {
         }
     });
     if (!(await useVrcxStore().waitForDatabaseInit())) return;
-    if (!(await configRepository.getBool('VRCX_gameLogDisabled', false))) {
-        const resume = Date.parse(await configRepository.getString('VRCX_gameLogRecordingResumeAt', ''));
-        const start = new Date(Number.isFinite(resume) ? resume : Date.now() - 86400000).toJSON();
-        if (!Number.isFinite(resume)) await configRepository.setString('VRCX_gameLogRecordingResumeAt', start);
-        await gameLogService.setDateTill(start);
-    }
+    await gameLogService.startRecording(configRepository);
 }
 
 /**

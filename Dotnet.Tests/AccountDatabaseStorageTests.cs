@@ -171,6 +171,38 @@ public sealed class AccountDatabaseStorageTests : IDisposable
     }
 
     [Fact]
+    public void UpgradesSharedPlayUsingOnlyVerifiedCoPresenceInTheSameRoom()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        using var legacy = Open(path);
+        Execute(legacy, "CREATE TABLE gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER)");
+        Execute(legacy, $"""
+            INSERT INTO gamelog_join_leave VALUES
+              (1, '2026-10-22T10:00:00.000Z', 'OnPlayerJoined', 'A', 'wrld_a:1', '{AccountA}', 0),
+              (2, '2026-10-22T10:10:00.000Z', 'OnPlayerLeft', 'A', 'wrld_a:1', '{AccountA}', 600000),
+              (3, '2026-10-22T10:05:00.000Z', 'OnPlayerJoined', 'B', 'wrld_a:1', '{AccountB}', 0),
+              (4, '2026-10-22T10:20:00.000Z', 'OnPlayerLeft', 'B', 'wrld_a:1', '{AccountB}', 900000),
+              (5, '2026-10-22T10:06:00.000Z', 'OnPlayerJoined', 'Join only', 'wrld_a:1', 'usr_join_only', 0),
+              (6, '2026-10-22T10:12:00.000Z', 'OnPlayerLeft', 'Inconsistent exit', 'wrld_a:1', 'usr_join_only', 365000),
+              (7, '2026-10-22T10:07:00.000Z', 'OnPlayerJoined', 'Unknown ID', 'wrld_a:1', '', 0),
+              (8, '2026-10-22T10:07:00.000Z', 'OnPlayerJoined', 'Other room', 'wrld_a:2', 'usr_other_room', 0),
+              (9, '2026-10-22T10:11:00.000Z', 'OnPlayerJoined', 'Later', 'wrld_a:1', 'usr_later', 0);
+            """);
+        using var storage = new AccountDatabaseStorage(path, legacy);
+        var key = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var account = storage.GetConnection(key);
+        Execute(account, "UPDATE account_storage_owner SET legacy_imported = 2");
+        storage.MigrateAccount(key);
+        storage.MigrateAccount(key);
+
+        Assert.Equal(3L, Scalar(account, "SELECT legacy_imported FROM account_storage_owner"));
+        Assert.Equal(2L, Scalar(account, "SELECT COUNT(DISTINCT user_id) FROM legacy_shared_play_v1"));
+        Assert.Equal(300000L, Scalar(account, $"SELECT SUM(ended_at - started_at) FROM legacy_shared_play_v1 WHERE user_id = '{AccountB}'"));
+        Assert.Equal(0L, Scalar(account, "SELECT SUM(ended_at - started_at) FROM legacy_shared_play_v1 WHERE user_id = 'usr_join_only'"));
+        Assert.Equal(9L, Scalar(legacy, "SELECT COUNT(*) FROM gamelog_join_leave"));
+    }
+
+    [Fact]
     public void FailedMigrationRollsBackAndCanBeRetried()
     {
         var path = Path.Combine(folder, "old.sqlite3");

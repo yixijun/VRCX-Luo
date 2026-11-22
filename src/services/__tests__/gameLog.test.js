@@ -8,6 +8,30 @@ vi.mock('../sqlite.js', () => ({
 
 const svc = new LogWatcherService();
 
+describe('game log recording start', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    test.each([
+        [null, '1970-01-01T00:00:00.000Z'],
+        [false, '2026-10-22T12:00:00.000Z'],
+        [true, null]
+    ])('chooses the history cutoff when the saved setting is %s', async (disabled, start) => {
+        const setDateTill = vi.fn();
+        vi.stubGlobal('LogWatcher', { SetDateTill: setDateTill });
+        const config = {
+            getBool: vi.fn().mockResolvedValue(disabled),
+            getString: vi.fn().mockResolvedValue('2026-10-22T12:00:00.000Z'),
+            setString: vi.fn()
+        };
+
+        await svc.startRecording(config);
+
+        if (start) expect(setDateTill).toHaveBeenCalledExactlyOnceWith(start);
+        else expect(setDateTill).not.toHaveBeenCalled();
+        expect(config.setString).not.toHaveBeenCalled();
+    });
+});
+
 describe('current room logs', () => {
     afterEach(() => {
         vi.unstubAllGlobals();

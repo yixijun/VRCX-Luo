@@ -9,6 +9,37 @@ import {
 } from './gameLogQueryParameters.js';
 import { projectGameLogRow } from './gameLogRowProjection.js';
 import { collectRecordedRoomVisits } from './gameLogRoomActivity.js';
+import { getSharedPlayVisits, isSharedPlayRoom, sumSharedPlayTime } from './sharedPlayStats.js';
+
+async function getSharedPlayEvents(userIds, displayNames) {
+    const events = [];
+    const appendEvent = ([createdAt, userId, time, location, displayName, type]) => {
+        events.push({ createdAt, userId, time, location, displayName, type });
+    };
+    const ids = JSON.stringify(userIds);
+    await sqliteService.execute(
+        appendEvent,
+        `SELECT created_at, user_id, time, location, display_name, type
+         FROM gamelog_join_leave
+         WHERE user_id IN (SELECT value FROM json_each(@userIds))
+            OR ((user_id IS NULL OR user_id = '') AND display_name IN (SELECT value FROM json_each(@names)))
+         ORDER BY created_at DESC, id DESC`,
+        { '@userIds': ids, '@names': JSON.stringify(displayNames) }
+    );
+    if (userIds.length && await hasGameLogTable('legacy_shared_play_v1')) {
+        await sqliteService.execute(appendEvent, `
+            SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ended_at / 1000.0, 'unixepoch'),
+                   user_id, ended_at - started_at, location, display_name, 'LegacySharedPlay'
+            FROM legacy_shared_play_v1
+            WHERE user_id IN (SELECT value FROM json_each(@userIds))`, { '@userIds': ids });
+        events.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    }
+    return events;
+}
+
+function countSharedPlayRooms(events) {
+    return new Set(events.map(({ location }) => location).filter(isSharedPlayRoom)).size;
+}
 
 async function hasGameLogTable(name) {
     let exists = false;
@@ -494,142 +525,68 @@ const gameLog = {
     },
 
     async getJoinCount(input) {
-        var ref = {
-            joinCount: '',
-            userId: ''
-        };
-        await sqliteService.execute(
-            (row) => {
-                if (row[1]) {
-                    ref = {
-                        joinCount: row[0],
-                        userId: row[1]
-                    };
-                } else {
-                    ref = {
-                        joinCount: row[0],
-                        userId: input.id
-                    };
-                }
-            },
-            `SELECT COUNT(DISTINCT location) FROM gamelog_join_leave WHERE (type = 'OnPlayerJoined') AND (user_id = @userId OR display_name = @displayName)`,
-            {
-                '@userId': input.id,
-                '@displayName': input.displayName
-            }
+        const events = await getSharedPlayEvents(
+            [input.id].filter(Boolean),
+            [input.displayName].filter(Boolean)
         );
-        return ref;
+        const encounters = events.filter(({ type }) =>
+            type === 'OnPlayerJoined' || type === 'LegacySharedPlay'
+        );
+        return { joinCount: countSharedPlayRooms(encounters), userId: input.id };
     },
 
     async getTimeSpent(input) {
-        var ref = {
-            timeSpent: 0,
-            userId: input.id
-        };
-        await sqliteService.execute(
-            (row) => {
-                if (typeof row[0] === 'number') {
-                    ref.timeSpent += row[0];
-                }
-            },
-            `SELECT time FROM gamelog_join_leave WHERE (type = 'OnPlayerLeft') AND (user_id = @userId OR display_name = @displayName)`,
-            {
-                '@userId': input.id,
-                '@displayName': input.displayName
-            }
-        );
-        return ref;
+        const { timeSpent, userId } = await this.getUserStats(input, false);
+        return { timeSpent, userId };
     },
 
     async getUserStats(input, inCurrentWorld) {
-        var i = 0;
-        var instances = new Set();
-        var ref = {
-            timeSpent: 0,
-            lastSeen: '',
-            joinCount: 0,
-            userId: input.id,
-            previousDisplayNames: new Map()
-        };
-        await sqliteService.execute(
-            (row) => {
-                if (typeof row[2] === 'number') {
-                    ref.timeSpent += row[2];
-                }
-                i++;
-                if (i === 1 || (inCurrentWorld && i === 2)) {
-                    ref.lastSeen = row[0];
-                }
-                instances.add(row[3]);
-                if (input.displayName !== row[4]) {
-                    ref.previousDisplayNames.set(row[4], row[0]);
-                }
-            },
-            `SELECT created_at, user_id, time, location, display_name FROM gamelog_join_leave WHERE user_id = @userId OR display_name = @displayName ORDER BY id DESC`,
-            {
-                '@userId': input.id,
-                '@displayName': input.displayName
-            }
+        const events = await getSharedPlayEvents(
+            [input.id].filter(Boolean),
+            [input.displayName].filter(Boolean)
         );
-        instances.delete('');
-        ref.joinCount = instances.size;
-        return ref;
+        const previousDisplayNames = new Map();
+        for (const { displayName, createdAt } of events) {
+            if (displayName !== input.displayName && !previousDisplayNames.has(displayName)) {
+                previousDisplayNames.set(displayName, createdAt);
+            }
+        }
+        let lastSeen = events[0]?.createdAt || '';
+        if (inCurrentWorld && events.length > 1) lastSeen = events[1].createdAt;
+        return {
+            timeSpent: events.length ? sumSharedPlayTime(events, await getSharedPlayVisits(dbVars.userId), input.id) : 0,
+            lastSeen,
+            joinCount: countSharedPlayRooms(events),
+            userId: input.id,
+            previousDisplayNames
+        };
     },
 
     async getAllUserStats(userIds, displayNames) {
-        if (!userIds.length && !displayNames.length) {
-            return [];
+        if (!userIds.length && !displayNames.length) return [];
+        const events = await getSharedPlayEvents(userIds, displayNames);
+        if (!events.length) return [];
+        const identities = new Map();
+        for (const { userId, displayName } of events) {
+            if (!userId || !displayName) continue;
+            if (!identities.has(displayName)) identities.set(displayName, userId);
+            else if (identities.get(displayName) !== userId) identities.set(displayName, '');
         }
-        var data = [];
-        // this makes me most sad
-        var userIdsString = '';
-        for (var userId of userIds) {
-            userIdsString += `'${userId}', `;
+        const byPlayer = new Map();
+        for (const event of events) {
+            const id = event.userId || identities.get(event.displayName) || '';
+            const key = JSON.stringify([id, id ? '' : event.displayName]);
+            if (!byPlayer.has(key)) byPlayer.set(key, { id, events: [] });
+            byPlayer.get(key).events.push(event);
         }
-        userIdsString = userIdsString.slice(0, -2);
-        var displayNamesString = '';
-        for (var displayName of displayNames) {
-            displayNamesString += `'${displayName.replaceAll("'", "''")}', `;
-        }
-        displayNamesString = displayNamesString.slice(0, -2);
-        var whereClauses = [];
-        if (userIdsString) {
-            whereClauses.push(`g.user_id IN (${userIdsString})`);
-        }
-        if (displayNamesString) {
-            whereClauses.push(`g.display_name IN (${displayNamesString})`);
-        }
-
-        await sqliteService.execute(
-            (dbRow) => {
-                var row = {
-                    lastSeen: dbRow[0],
-                    userId: dbRow[1],
-                    timeSpent: dbRow[2],
-                    joinCount: dbRow[3],
-                    displayName: dbRow[4]
-                };
-                data.push(row);
-            },
-            `SELECT
-                g.created_at,
-                g.user_id,
-                SUM(g.time) AS timeSpent,
-                COUNT(DISTINCT g.location) AS joinCount,
-                g.display_name,
-                MAX(g.id) AS max_id
-            FROM
-                gamelog_join_leave g
-            WHERE
-                ${whereClauses.join('\n                OR ')}
-            GROUP BY
-                g.user_id,
-                g.display_name
-            ORDER BY
-                g.user_id DESC
-            `
-        );
-        return data;
+        const visits = await getSharedPlayVisits(dbVars.userId);
+        return Array.from(byPlayer.values(), ({ id, events: playerEvents }) => ({
+            lastSeen: playerEvents[0].createdAt,
+            userId: id,
+            timeSpent: sumSharedPlayTime(playerEvents, visits, id),
+            joinCount: countSharedPlayRooms(playerEvents),
+            displayName: playerEvents[0].displayName
+        }));
     },
 
     async getGameLogByLocation(instanceId, filters, vipList = []) {
