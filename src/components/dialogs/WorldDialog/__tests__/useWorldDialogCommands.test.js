@@ -87,7 +87,6 @@ function createDeps(overrides = {}) {
         showWorldDialog: vi.fn(),
         showFavoriteDialog: vi.fn(),
         newInstanceSelfInvite: vi.fn(),
-        showPreviousInstancesListDialog: vi.fn(),
         showFullscreenImageDialog: vi.fn(),
         ...overrides
     };
@@ -173,19 +172,19 @@ describe('useWorldDialogCommands', () => {
             expect(deps.newInstanceSelfInvite).toHaveBeenCalledWith('wrld_123');
         });
 
-        test('Previous Instances calls showPreviousInstancesListDialog', () => {
-            const worldDialog = createWorldDialog();
-            const deps = createDeps();
+        test('Previous Instances selects and remembers the history tab', () => {
+            const worldDialog = createWorldDialog({
+                activeTab: 'Info',
+                lastActiveTab: 'Info'
+            });
             const { worldDialogCommand } = useWorldDialogCommands(
                 worldDialog,
-                deps
+                createDeps()
             );
 
             worldDialogCommand('Previous Instances');
-            expect(deps.showPreviousInstancesListDialog).toHaveBeenCalledWith(
-                'world',
-                worldDialog.value.ref
-            );
+            expect(worldDialog.value.activeTab).toBe('PreviousInstances');
+            expect(worldDialog.value.lastActiveTab).toBe('PreviousInstances');
         });
 
         test('Change Tags sets isSetWorldTagsDialogVisible to true', () => {

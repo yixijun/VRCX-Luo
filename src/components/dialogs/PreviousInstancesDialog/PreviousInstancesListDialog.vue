@@ -1,6 +1,6 @@
 <template>
     <div class="flex min-h-0 flex-1 flex-col">
-        <DialogHeader>
+        <DialogHeader v-if="!worldId">
             <DialogTitle>{{
                 variant === 'user-created'
                     ? t('dialog.previous_instances.header_created_by_user')
@@ -19,13 +19,13 @@
             :on-page-change="handlePageChange"
             :on-sort-change="handleSortChange">
             <template #toolbar>
-                <div style="display: flex; align-items: center; justify-content: space-between">
-                    <span class="text-sm" v-text="headerText"></span>
+                <div class="flex items-center gap-2">
+                    <span v-if="!worldId" class="text-sm" v-text="headerText"></span>
                     <InputGroupField
                         v-model="search"
                         :placeholder="t('dialog.previous_instances.search_placeholder')"
                         clearable
-                        class="w-1/3"
+                        class="ml-auto w-1/3"
                         style="display: block" />
                 </div>
             </template>
@@ -67,7 +67,8 @@
             type: String,
             required: true,
             validator: (value) => ['user', 'user-created', 'world', 'group'].includes(value)
-        }
+        },
+        worldId: { type: String, default: '' }
     });
 
     const instanceStore = useInstanceStore();
@@ -81,16 +82,13 @@
     const vrcxStore = useVrcxStore();
     const { t } = useI18n();
 
-    const dialogState = computed(() => {
-        return previousInstancesListDialog.value;
-    });
-
     const getListState = () => {
         const state = previousInstancesListState.value[props.variant];
         if (state) {
             return state;
         }
         previousInstancesListState.value[props.variant] = {
+            lastId: '',
             sortBy: [{ id: 'created_at', desc: true }],
             search: '',
             pageSize: 10,
@@ -122,16 +120,19 @@
     });
 
     const headerText = computed(() => {
-        const state = dialogState.value;
+        const state = previousInstancesListDialog.value;
         if (props.variant === 'user' || props.variant === 'user-created') return state?.userRef?.displayName ?? '';
         if (props.variant === 'world') return state?.worldRef?.name ?? '';
         return state?.groupRef?.name ?? '';
     });
 
     const currentId = computed(() => {
-        if (props.variant === 'user' || props.variant === 'user-created') return dialogState.value?.userRef?.id ?? '';
-        if (props.variant === 'world') return dialogState.value?.worldRef?.id ?? '';
-        return dialogState.value?.groupRef?.id ?? '';
+        if (props.worldId) return props.worldId;
+        const state = previousInstancesListDialog.value;
+        if (!state.visible) return '';
+        if (props.variant === 'user' || props.variant === 'user-created') return state.userRef?.id ?? '';
+        if (props.variant === 'world') return state.worldRef?.id ?? '';
+        return state.groupRef?.id ?? '';
     });
 
     const persistKey = computed(() => {
@@ -280,63 +281,53 @@
         return [...new Set(worldIds)];
     }
 
-    const refreshTable = async () => {
-        loading.value = true;
-        const array = [];
-        try {
-            const D = previousInstancesListDialog.value;
-            if (currentId.value !== D.lastId) {
+    watch(
+        currentId,
+        async (id, _, onCleanup) => {
+            if (!id) return;
+
+            let cancelled = false;
+            onCleanup(() => {
+                cancelled = true;
+            });
+
+            const listState = getListState();
+            if (id !== listState.lastId) {
                 table.setPageIndex(0);
                 pageIndex.value = 0;
-                D.lastId = currentId.value;
+                listState.lastId = id;
             }
-            if (props.variant === 'user') {
-                const data = await database.getPreviousInstancesByUserId(D.userRef);
-                for (const item of data.values()) {
-                    item.$location = parseLocation(item.location);
-                    item.timer = item.time > 0 ? timeToText(item.time) : '';
-                    array.push(item);
-                }
-            } else if (props.variant === 'user-created') {
-                let worldIds = [];
-                try {
-                    worldIds = await getCreatedWorldIds(D.userRef);
-                } catch (error) {
-                    console.warn('Failed to load worlds created by user', error);
-                }
-                const data = await database.getInstancesCreatedByUser(D.userRef, worldIds);
-                for (const item of data.values()) {
-                    item.$location = parseLocation(item.location);
-                    item.timer = item.time > 0 ? timeToText(item.time) : '';
-                    array.push(item);
-                }
-            } else if (props.variant === 'world') {
-                const data = await database.getPreviousInstancesByWorldId(D.worldRef);
-                for (const ref of data.values()) {
-                    ref.$location = parseLocation(ref.location);
-                    ref.timer = ref.time > 0 ? timeToText(ref.time) : '';
-                    array.push(ref);
-                }
-            } else {
-                const data = await database.getPreviousInstancesByGroupId(D.groupRef.id);
-                for (const ref of data.values()) {
-                    ref.$location = parseLocation(ref.location);
-                    ref.timer = ref.time > 0 ? timeToText(ref.time) : '';
-                    array.push(ref);
-                }
-            }
-            array.sort(compareByCreatedAt);
-            rawRows.value = array;
-        } finally {
-            loading.value = false;
-        }
-    };
 
-    watch(
-        () => dialogState.value?.visible,
-        (visible) => {
-            if (visible) {
-                refreshTable();
+            loading.value = true;
+            rawRows.value = [];
+            try {
+                const { userRef } = previousInstancesListDialog.value;
+                let data;
+                if (props.variant === 'user') {
+                    data = await database.getPreviousInstancesByUserId(userRef);
+                } else if (props.variant === 'user-created') {
+                    let worldIds = [];
+                    try {
+                        worldIds = await getCreatedWorldIds(userRef);
+                    } catch (error) {
+                        console.warn('Failed to load worlds created by user', error);
+                    }
+                    data = await database.getInstancesCreatedByUser(userRef, worldIds);
+                } else if (props.variant === 'world') {
+                    data = await database.getPreviousInstancesByWorldId({ id });
+                } else {
+                    data = await database.getPreviousInstancesByGroupId(id);
+                }
+
+                if (cancelled) return;
+                const rows = Array.from(data.values(), (row) => {
+                    row.$location = parseLocation(row.location);
+                    row.timer = row.time > 0 ? timeToText(row.time) : '';
+                    return row;
+                });
+                rawRows.value = rows.sort(compareByCreatedAt);
+            } finally {
+                if (!cancelled) loading.value = false;
             }
         },
         { immediate: true }

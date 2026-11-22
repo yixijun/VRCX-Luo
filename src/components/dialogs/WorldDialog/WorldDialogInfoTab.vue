@@ -232,7 +232,7 @@
 
         <div
             class="box-border flex items-center p-1.5 text-[13px] cursor-pointer w-[167px]"
-            @click="showPreviousInstancesListDialog(worldDialog.ref)">
+            @click="$emit('show-previous-instances')">
             <div class="flex-1 overflow-hidden">
                 <div
                     class="block truncate font-medium leading-[18px]"
@@ -272,15 +272,16 @@
     import { useI18n } from 'vue-i18n';
 
     import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../ui/dropdown-menu';
-    import { useAuthStore, useInstanceStore, useWorldStore } from '../../../stores';
+    import { useAuthStore, useWorldStore } from '../../../stores';
     import { openExternalLink } from '../../../shared/utils';
     import { useWorldDialogInfo } from './useWorldDialogInfo';
+
+    defineEmits(['show-previous-instances']);
 
     const { t } = useI18n();
 
     const { worldDialog } = storeToRefs(useWorldStore());
     const authStore = useAuthStore();
-    const { showPreviousInstancesListDialog: openPreviousInstancesListDialog } = useInstanceStore();
 
     const {
         memo,
@@ -298,14 +299,6 @@
         commaNumber,
         formatDateFilter
     } = useWorldDialogInfo(worldDialog, { t, toast, sdkUnityVersion: authStore.cachedConfig.sdkUnityVersion });
-
-    /**
-     *
-     * @param worldRef
-     */
-    function showPreviousInstancesListDialog(worldRef) {
-        openPreviousInstancesListDialog('world', worldRef);
-    }
 </script>
 
 <style scoped>

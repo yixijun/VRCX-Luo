@@ -30,7 +30,6 @@ import { removeWorldFromCache } from '../../../coordinators/worldCoordinator';
  * @param {Function} deps.showWorldDialog - function to show world dialog
  * @param {Function} deps.showFavoriteDialog - function to show favorite dialog
  * @param {Function} deps.newInstanceSelfInvite - function for new instance self invite
- * @param {Function} deps.showPreviousInstancesListDialog - function to show previous instances
  * @param {Function} deps.showFullscreenImageDialog - function to show fullscreen image
  * @returns {object} commands composable API
  */
@@ -45,7 +44,6 @@ export function useWorldDialogCommands(
         showWorldDialog,
         showFavoriteDialog,
         newInstanceSelfInvite,
-        showPreviousInstancesListDialog: openPreviousInstancesListDialog,
         showFullscreenImageDialog
     }
 ) {
@@ -159,14 +157,6 @@ export function useWorldDialogCommands(
         D.worldId = worldDialog.value.id;
         D.urlList = worldDialog.value.ref?.urlList ?? [];
         D.visible = true;
-    }
-
-    /**
-     *
-     * @param worldRef
-     */
-    function showPreviousInstancesListDialog(worldRef) {
-        openPreviousInstancesListDialog('world', worldRef);
     }
 
     /**
@@ -389,7 +379,8 @@ export function useWorldDialogCommands(
                 copyWorldUrl();
             },
             'Previous Instances': () => {
-                showPreviousInstancesListDialog(D().ref);
+                D().activeTab = 'PreviousInstances';
+                D().lastActiveTab = 'PreviousInstances';
             },
             'New Instance': () => {
                 showNewInstanceDialog(D().$location.tag);
@@ -623,7 +614,6 @@ export function useWorldDialogCommands(
         copyWorldUrl,
         copyWorldName,
         showWorldAllowedDomainsDialog,
-        showPreviousInstancesListDialog,
         showFullscreenImageDialog,
         promptRenameWorld,
         promptChangeWorldDescription,

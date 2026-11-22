@@ -228,10 +228,6 @@
                                     <Home class="size-4" />
                                     {{ t('dialog.world.actions.make_home') }}
                                 </DropdownMenuItem>
-                                <DropdownMenuItem @click="worldDialogCommand('Previous Instances')">
-                                    <LineChart class="size-4" />
-                                    {{ t('dialog.world.actions.show_previous_instances') }}
-                                </DropdownMenuItem>
                                 <template v-if="currentUser.id !== worldDialog.ref.authorId">
                                     <DropdownMenuItem
                                         :disabled="!worldDialog.hasPersistData"
@@ -319,7 +315,14 @@
                     <WorldDialogInstancesTab />
                 </template>
                 <template #Info>
-                    <WorldDialogInfoTab />
+                    <WorldDialogInfoTab @show-previous-instances="worldDialogCommand('Previous Instances')" />
+                </template>
+                <template #PreviousInstances>
+                    <PreviousInstancesListDialog
+                        v-if="worldDialog.activeTab === 'PreviousInstances' && worldDialog.id && !worldDialog.loading"
+                        class="h-full"
+                        variant="world"
+                        :world-id="worldDialog.id" />
                 </template>
                 <template #Store>
                     <WorldDialogStoreTab ref="storeTabRef" />
@@ -373,7 +376,6 @@
         Home,
         Image,
         Languages,
-        LineChart,
         MessageSquare,
         Monitor,
         Pencil,
@@ -398,7 +400,6 @@
         useFavoriteStore,
         useGalleryStore,
         useGameStore,
-        useInstanceStore,
         useInviteStore,
         useLocationStore,
         useModalStore,
@@ -420,6 +421,7 @@
     import { useWorldDialogCommands } from './useWorldDialogCommands';
     import DialogJsonTab from '../DialogJsonTab.vue';
     import ImageCropDialog from '../ImageCropDialog.vue';
+    import PreviousInstancesListDialog from '../PreviousInstancesDialog/PreviousInstancesListDialog.vue';
     import WorldDialogInfoTab from './WorldDialogInfoTab.vue';
     import WorldDialogInstancesTab from './WorldDialogInstancesTab.vue';
     import WorldDialogStoreTab from './WorldDialogStoreTab.vue';
@@ -433,7 +435,6 @@
     const { lastLocation } = storeToRefs(useLocationStore());
     const { canOpenInstanceInGame } = useInviteStore();
     const { showFavoriteDialog } = useFavoriteStore();
-    const { showPreviousInstancesListDialog: openPreviousInstancesListDialog } = useInstanceStore();
     const { isGameRunning } = storeToRefs(useGameStore());
     const { showFullscreenImageDialog } = useGalleryStore();
     const { bioLanguage, translationApi } = storeToRefs(useAdvancedSettingsStore());
@@ -463,7 +464,6 @@
         showWorldDialog,
         showFavoriteDialog,
         newInstanceSelfInvite,
-        showPreviousInstancesListDialog: openPreviousInstancesListDialog,
         showFullscreenImageDialog
     });
 
@@ -482,6 +482,7 @@
     const worldDialogTabs = computed(() => [
         { value: 'Instances', label: t('dialog.world.instances.header') },
         { value: 'Info', label: t('dialog.world.info.header') },
+        { value: 'PreviousInstances', label: t('dialog.previous_instances.header') },
         ...(worldDialog.value.ref.storeId ? [{ value: 'Store', label: t('dialog.world.store.header') }] : []),
         { value: 'JSON', label: t('dialog.world.json.header') }
     ]);

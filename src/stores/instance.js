@@ -127,8 +127,7 @@ export const useInstanceStore = defineStore('Instance', () => {
         groupRef: {
             id: '',
             name: ''
-        },
-        lastId: ''
+        }
     });
 
     const previousInstancesInfoState = ref({
@@ -140,18 +139,21 @@ export const useInstanceStore = defineStore('Instance', () => {
 
     const previousInstancesListState = ref({
         user: {
+            lastId: '',
             sortBy: [{ id: 'created_at', desc: true }],
             search: '',
             pageSize: 10,
             pageIndex: 0
         },
         world: {
+            lastId: '',
             sortBy: [{ id: 'created_at', desc: true }],
             search: '',
             pageSize: 10,
             pageIndex: 0
         },
         group: {
+            lastId: '',
             sortBy: [{ id: 'created_at', desc: true }],
             search: '',
             pageSize: 10,
