@@ -18,9 +18,9 @@
             :on-page-size-change="handlePageSizeChange"
             :on-page-change="handlePageChange"
             :on-sort-change="handleSortChange">
-            <template #toolbar>
+            <template v-if="!worldId" #toolbar>
                 <div class="flex items-center gap-2">
-                    <span v-if="!worldId" class="text-sm" v-text="headerText"></span>
+                    <span class="text-sm" v-text="headerText"></span>
                     <InputGroupField
                         v-model="search"
                         :placeholder="t('dialog.previous_instances.search_placeholder')"
@@ -259,6 +259,11 @@
     const handleSortChange = (sorting) => {
         sortBy.value = sorting;
     };
+
+    watch(search, () => {
+        table.setPageIndex(0);
+        pageIndex.value = 0;
+    });
 
     async function getCreatedWorldIds(userRef) {
         const worldIds = [];

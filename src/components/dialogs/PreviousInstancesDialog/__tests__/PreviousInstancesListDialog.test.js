@@ -3,6 +3,8 @@ import { expect, test, vi } from 'vitest';
 import { ref } from 'vue';
 import PreviousInstancesListDialog from '../PreviousInstancesListDialog.vue';
 
+const mocks = vi.hoisted(() => ({ listState: null }));
+
 vi.mock('@/components/ui/dialog', () => ({
     DialogHeader: {
         name: 'DialogHeader',
@@ -27,7 +29,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key) => key }) }));
 vi.mock('@/api', () => ({ queryRequest: {} }));
 vi.mock('@/shared/utils', () => ({
     compareByCreatedAt: () => 0,
-    localeIncludes: () => false,
+    localeIncludes: (value, query) => value.toLowerCase().includes(query),
     parseLocation: (location) => ({ tag: location }),
     removeFromArray: vi.fn(),
     timeToText: vi.fn()
@@ -46,7 +48,7 @@ vi.mock('@/stores', () => ({
             visible: false,
             worldRef: { id: 'wrld_from_dialog' }
         }),
-        previousInstancesListState: ref({})
+        previousInstancesListState: (mocks.listState ??= ref({}))
     }),
     useLaunchStore: () => ({}),
     useModalStore: () => ({}),
@@ -63,6 +65,7 @@ function worldRows(location) {
 }
 
 test('loads the embedded world history and drops results from the previously selected world', async () => {
+    mocks.listState = ref({});
     const firstQuery = Promise.withResolvers();
     database.getPreviousInstancesByWorldId
         .mockReturnValueOnce(firstQuery.promise)
@@ -92,5 +95,32 @@ test('loads the embedded world history and drops results from the previously sel
     expect(
         table.getRowModel().rows.map((row) => row.original.location)
     ).toEqual(['wrld_second:12345']);
+    wrapper.unmount();
+});
+
+test('embedded world history uses the header query and resets pagination after filtering', async () => {
+    mocks.listState = ref({});
+    database.getPreviousInstancesByWorldId.mockResolvedValue(
+        new Map([
+            ['wrld_test:12345', { location: 'wrld_test:12345' }],
+            ['wrld_test:98765', { location: 'wrld_test:98765' }]
+        ])
+    );
+    const wrapper = shallowMount(PreviousInstancesListDialog, {
+        props: { variant: 'world', worldId: 'wrld_test' }
+    });
+    await flushPromises();
+
+    const layout = wrapper.findComponent({ name: 'DataTableLayout' });
+    expect(layout.vm.$slots.toolbar).toBeUndefined();
+    const table = layout.props('table');
+    table.setPageIndex(6);
+    mocks.listState.value.world.pageIndex = 6;
+    mocks.listState.value.world.search = '98765';
+    await flushPromises();
+
+    expect(table.getState().pagination.pageIndex).toBe(0);
+    expect(mocks.listState.value.world.pageIndex).toBe(0);
+    expect(table.getRowModel().rows.map((row) => row.original.location)).toEqual(['wrld_test:98765']);
     wrapper.unmount();
 });

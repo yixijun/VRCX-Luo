@@ -306,11 +306,33 @@
                 </div>
             </div>
             <TabsUnderline
+                class="world-dialog__tabs"
                 v-model="worldDialog.activeTab"
                 :items="worldDialogTabs"
                 :unmount-on-hide="false"
                 fill
                 @update:modelValue="worldDialogTabClick">
+                <template #actions>
+                    <Popover v-if="isWorldHistoryActive">
+                        <PopoverTrigger as-child>
+                            <Button
+                                size="icon-sm"
+                                class="ml-1 shrink-0"
+                                :variant="previousInstancesListState.world.search.trim() ? 'secondary' : 'ghost'"
+                                :aria-label="t('dialog.previous_instances.search_placeholder')"
+                                :title="t('dialog.previous_instances.search_placeholder')">
+                                <Search class="size-4" aria-hidden="true" />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" class="w-64 p-2">
+                            <InputGroupField
+                                v-model="previousInstancesListState.world.search"
+                                :aria-label="t('dialog.previous_instances.search_placeholder')"
+                                :placeholder="t('dialog.previous_instances.search_placeholder')"
+                                clearable />
+                        </PopoverContent>
+                    </Popover>
+                </template>
                 <template #Instances>
                     <WorldDialogInstancesTab />
                 </template>
@@ -319,7 +341,7 @@
                 </template>
                 <template #PreviousInstances>
                     <PreviousInstancesListDialog
-                        v-if="worldDialog.activeTab === 'PreviousInstances' && worldDialog.id && !worldDialog.loading"
+                        v-if="isWorldHistoryActive"
                         class="h-full"
                         variant="world"
                         :world-id="worldDialog.id" />
@@ -380,6 +402,7 @@
         Monitor,
         Pencil,
         RefreshCw,
+        Search,
         Share2,
         Smartphone,
         Star,
@@ -390,6 +413,8 @@
     import { computed, ref, watch } from 'vue';
     import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { Button } from '@/components/ui/button';
+    import { InputGroupField } from '@/components/ui/input-group';
+    import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
     import { Spinner } from '@/components/ui/spinner';
     import { TabsUnderline } from '@/components/ui/tabs';
     import { storeToRefs } from 'pinia';
@@ -400,6 +425,7 @@
         useFavoriteStore,
         useGalleryStore,
         useGameStore,
+        useInstanceStore,
         useInviteStore,
         useLocationStore,
         useModalStore,
@@ -431,6 +457,7 @@
     import WorldAllowedDomainsDialog from './WorldAllowedDomainsDialog.vue';
     const { currentUser, userDialog } = storeToRefs(useUserStore());
     const { worldDialog } = storeToRefs(useWorldStore());
+    const { previousInstancesListState } = storeToRefs(useInstanceStore());
     const { cachedWorlds } = useWorldStore();
     const { lastLocation } = storeToRefs(useLocationStore());
     const { canOpenInstanceInGame } = useInviteStore();
@@ -486,6 +513,10 @@
         ...(worldDialog.value.ref.storeId ? [{ value: 'Store', label: t('dialog.world.store.header') }] : []),
         { value: 'JSON', label: t('dialog.world.json.header') }
     ]);
+
+    const isWorldHistoryActive = computed(
+        () => worldDialog.value.activeTab === 'PreviousInstances' && !!worldDialog.value.id && !worldDialog.value.loading
+    );
 
     const treeData = ref({});
     const translatedDescription = ref('');
@@ -608,3 +639,18 @@
         }
     );
 </script>
+
+<style scoped>
+    .world-dialog__tabs :deep(.tabs-underline-header) {
+        padding: 0.25rem 0.375rem;
+        border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+        border-radius: var(--radius-xl);
+        background: color-mix(in srgb, var(--background) 94%, var(--foreground) 6%);
+    }
+
+    .world-dialog__tabs :deep([role='tablist']) {
+        padding: 0;
+        border: 0;
+    }
+
+</style>

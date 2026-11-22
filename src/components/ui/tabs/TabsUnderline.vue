@@ -97,9 +97,8 @@
 
     const listClass = computed(() => {
         return [
-            'tabs-underline-list relative flex w-full max-w-full shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-border px-1 scrollbar-hidden',
-            variant.value === 'pill' ? 'rounded-full bg-muted p-1' : '',
-            sticky.value ? 'sticky top-0 z-10 bg-background/92 backdrop-blur-md' : ''
+            'tabs-underline-list relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-border px-1 scrollbar-hidden',
+            variant.value === 'pill' ? 'rounded-full bg-muted p-1' : ''
         ].join(' ');
     });
 </script>
@@ -111,21 +110,26 @@
         :class="['w-full min-w-0', fill ? 'flex min-h-0 flex-col' : '']"
         :unmount-on-hide="unmountOnHide"
         @update:modelValue="onValueChange">
-        <TabsList ref="tabsListRef" :class="listClass" :aria-label="ariaLabel || undefined" @wheel="handleTabsWheel">
-            <TabsIndicator
-                class="pointer-events-none absolute left-0 bottom-0 h-0.5 w-(--reka-tabs-indicator-size) translate-x-(--reka-tabs-indicator-position) transition-[width,translate] duration-150 ease-out">
-                <div class="h-full w-full rounded-full bg-primary" />
-            </TabsIndicator>
+        <div
+            class="tabs-underline-header flex min-w-0 shrink-0 items-center"
+            :class="sticky && 'sticky top-0 z-10 bg-background/92 backdrop-blur-md'">
+            <TabsList ref="tabsListRef" :class="listClass" :aria-label="ariaLabel || undefined" @wheel="handleTabsWheel">
+                <TabsIndicator
+                    class="pointer-events-none absolute left-0 bottom-0 h-0.5 w-(--reka-tabs-indicator-size) translate-x-(--reka-tabs-indicator-position) transition-[width,translate] duration-150 ease-out">
+                    <div class="h-full w-full rounded-full bg-primary" />
+                </TabsIndicator>
 
-            <TabsTrigger
-                v-for="it in itemsList"
-                :key="it.value"
-                :value="it.value"
-                :disabled="it.disabled"
-                :class="triggerClass">
-                <slot :name="`label-${it.value}`">{{ it.label }}</slot>
-            </TabsTrigger>
-        </TabsList>
+                <TabsTrigger
+                    v-for="it in itemsList"
+                    :key="it.value"
+                    :value="it.value"
+                    :disabled="it.disabled"
+                    :class="triggerClass">
+                    <slot :name="`label-${it.value}`">{{ it.label }}</slot>
+                </TabsTrigger>
+            </TabsList>
+            <slot name="actions" />
+        </div>
 
         <TabsContent
             v-for="it in itemsList"
