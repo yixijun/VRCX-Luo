@@ -8,6 +8,41 @@ import {
     resolveGameLogFilterFlags
 } from './gameLogQueryParameters.js';
 import { projectGameLogRow } from './gameLogRowProjection.js';
+import { collectRecordedRoomVisits } from './gameLogRoomActivity.js';
+
+async function hasGameLogTable(name) {
+    let exists = false;
+    await sqliteService.execute(() => {
+        exists = true;
+    }, "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = @name", { '@name': name });
+    return exists;
+}
+
+let journalVisitsCache;
+async function getRecordedRoomVisits(userId) {
+    const scope = sqliteService.scope;
+    if (!userId || !(await hasGameLogTable('game_log_ingest'))) return [];
+    let lastId;
+    await sqliteService.execute(([id]) => { lastId = id; }, 'SELECT MAX(id) FROM game_log_ingest');
+    if (!lastId) return [];
+    if (scope && journalVisitsCache?.scope === scope && journalVisitsCache.userId === userId && journalVisitsCache.lastId === lastId) {
+        return journalVisitsCache.visits;
+    }
+    const rows = [];
+    await sqliteService.execute((row) => rows.push(row), `
+        SELECT source, id, location, payload FROM game_log_ingest
+        WHERE id <= @lastId AND (
+            json_extract(payload, '$[2]') IN ('location', 'location-destination', 'vrc-quit')
+            OR (json_extract(payload, '$[2]') IN ('player-joined', 'player-left')
+                AND json_extract(payload, '$[4]') = @userId)
+        )
+        ORDER BY source, line_number, id`,
+        { '@lastId': lastId, '@userId': userId });
+    const visits = collectRecordedRoomVisits(rows, userId);
+    journalVisitsCache = { scope, userId, lastId, visits };
+    return visits;
+}
+
 const gameLog = {
     async getGamelogDatabase() {
         var gamelogDatabase = [];
@@ -1432,69 +1467,97 @@ const gameLog = {
     async getInstanceActivity(startDate, endDate) {
         const currentUserData = [];
         const detailData = new Map();
+        const userId = dbVars.userId;
+        const appendRow = (row, migrated = false) => {
+            const rowData = {
+                id: row[0],
+                created_at: row[1],
+                type: row[2],
+                display_name: row[3],
+                location: row[4],
+                user_id: row[5],
+                time: row[6],
+                world_name: row[7] || '',
+                migrated
+            };
+
+            // skip dirty data
+            if (!rowData.location || rowData.location === 'traveling') return;
+            if (rowData.user_id === userId) currentUserData.push(rowData);
+            if (!detailData.has(rowData.location)) detailData.set(rowData.location, []);
+            detailData.get(rowData.location).push(rowData);
+        };
+
+        const liveRows = [];
+        const dateParameters = {
+            '@utc_start_date': startDate,
+            '@utc_end_date': endDate
+        };
         await sqliteService.execute(
-            (row) => {
-                const rowData = {
-                    id: row[0],
-                    created_at: row[1],
-                    type: row[2],
-                    display_name: row[3],
-                    location: row[4],
-                    user_id: row[5],
-                    time: row[6]
-                };
-
-                // skip dirty data
-                if (!rowData.location || rowData.location === 'traveling') {
-                    return;
-                }
-
-                if (rowData.user_id === dbVars.userId) {
-                    currentUserData.push(rowData);
-                }
-                const instanceData = detailData.get(rowData.location);
-
-                detailData.set(rowData.location, [
-                    ...(instanceData || []),
-                    rowData
-                ]);
-            },
+            (row) => liveRows.push(row),
             `SELECT
                      *
                 FROM
                     gamelog_join_leave
-                WHERE type = 'OnPlayerLeft'
-                    AND (
-                        strftime('%Y-%m-%dT%H:%M:%SZ', created_at, '-' || (time * 1.0 / 1000) || ' seconds') BETWEEN @utc_start_date AND @utc_end_date
-                        OR created_at BETWEEN @utc_start_date AND @utc_end_date
-                    );`,
-            {
-                '@utc_start_date': startDate,
-                '@utc_end_date': endDate
-            }
+                WHERE type = 'OnPlayerLeft' AND time > 0
+                  AND julianday(created_at) > julianday(@utc_start_date)
+                  AND julianday(created_at) - time / 86400000.0 <= julianday(@utc_end_date)`,
+            dateParameters
         );
 
+        const recorded = new Set();
+        const visitKeys = (row) => {
+            const end = Date.parse(row[1]);
+            return [`${row[4]}:start:${end - row[6]}`, `${row[4]}:end:${end}`];
+        };
+        function addOwnVisit(row, migrated = false) {
+            const keys = visitKeys(row);
+            if (keys.some((key) => recorded.has(key))) return;
+            keys.forEach((key) => recorded.add(key));
+            appendRow(row, migrated);
+        }
+        const dayStart = Date.parse(startDate);
+        const dayEnd = Date.parse(endDate);
+        for (const row of await getRecordedRoomVisits(userId)) {
+            const leave = Date.parse(row[1]);
+            if (leave > dayStart && leave - row[6] <= dayEnd) addOwnVisit(row);
+        }
+        for (const row of liveRows) {
+            if (row[5] === userId) addOwnVisit(row);
+            else appendRow(row);
+        }
+
+        if (await hasGameLogTable('legacy_instance_activity_v1')) {
+            await sqliteService.execute((row) => addOwnVisit(row, true), `SELECT -source_id, created_at, 'OnPlayerLeft', display_name, location, user_id, time, world_name
+                FROM legacy_instance_activity_v1
+                WHERE user_id = @userId AND julianday(created_at) > julianday(@utc_start_date)
+                  AND julianday(created_at) - time / 86400000.0 <= julianday(@utc_end_date)
+                ORDER BY created_at, time DESC, source_id`,
+                { ...dateParameters, '@userId': userId });
+        }
+        currentUserData.sort((a, b) => Date.parse(a.created_at) - a.time - (Date.parse(b.created_at) - b.time));
         return { currentUserData, detailData };
     },
 
     /**
-     * Get the All Date of Instance Activity for the current user
-     * @returns {Promise<string[]>}
+     * @returns {Promise<[string, number][]>} Completed visits as end time and duration.
      */
     async getDateOfInstanceActivity() {
-        let result = [];
+        const userId = dbVars.userId;
+        const intervals = (await getRecordedRoomVisits(userId)).map((row) => [row[1], row[6]]);
         await sqliteService.execute(
-            (row) => {
-                result.push(row[0]);
-            },
-            `SELECT created_at 
-                FROM gamelog_join_leave 
-                WHERE user_id = @userId`,
-            {
-                '@userId': dbVars.userId
-            }
+            (row) => intervals.push(row),
+            `SELECT created_at, time FROM gamelog_join_leave
+             WHERE user_id = @userId AND type = 'OnPlayerLeft' AND time > 0
+               AND location IS NOT NULL AND location NOT IN ('', 'traveling')`,
+            { '@userId': userId }
         );
-        return result;
+        if (await hasGameLogTable('legacy_instance_activity_v1')) {
+            await sqliteService.execute((row) => intervals.push(row),
+                'SELECT created_at, time FROM legacy_instance_activity_v1 WHERE user_id = @userId',
+                { '@userId': userId });
+        }
+        return intervals;
     },
 
     /**

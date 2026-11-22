@@ -11,17 +11,21 @@ export function useActivityDataProcessor(
     selectedDate
 ) {
     const totalOnlineTime = computed(() => {
-        return activityData.value?.reduce((acc, item, idx) => {
-            // If the joinTime of the first data is on the previous day,
-            // and the data traverses midnight, the duration starts at midnight
-            if (idx === 0) {
-                const midnight = dayjs.tz(selectedDate.value).startOf('day');
-                if (midnight.isAfter(item.joinTime)) {
-                    return item.leaveTime - dayjs.tz(midnight).valueOf();
-                }
-            }
-            return acc + item.time;
-        }, 0);
+        const day = dayjs.tz(selectedDate.value);
+        const dayStart = day.startOf('day').valueOf();
+        const dayEnd = day.endOf('day').valueOf() + 1;
+        const intervals = activityData.value.map(({ joinTime, leaveTime }) => [
+            Math.max(dayStart, joinTime.valueOf()),
+            Math.min(dayEnd, leaveTime.valueOf())
+        ]).filter(([start, end]) => end > start).sort(([startA], [startB]) => startA - startB);
+        let total = 0;
+        let countedThrough = dayStart;
+        for (const [start, end] of intervals) {
+            if (end <= countedThrough) continue;
+            total += end - Math.max(start, countedThrough);
+            countedThrough = end;
+        }
+        return total;
     });
 
     const filteredActivityDetailData = computed(() => {

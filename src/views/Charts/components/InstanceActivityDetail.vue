@@ -2,7 +2,11 @@
     <div style="width: 100%">
         <div class="mt-15" style="height: 25px">
             <transition name="el-fade-in-linear">
+                <div v-if="legacy" class="text-center">
+                    {{ activityDetailData.find((item) => item.world_name)?.world_name || t('side_panel.unknown_world') }}
+                </div>
                 <Location
+                    v-else
                     v-show="!isLoading"
                     class="flex items-center justify-center"
                     :location="activityDetailData[0]?.location"
@@ -21,6 +25,7 @@
     import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
     import { DataTableEmpty } from '@/components/ui/data-table';
     import { storeToRefs } from 'pinia';
+    import { useI18n } from 'vue-i18n';
 
     import dayjs from 'dayjs';
 
@@ -35,12 +40,14 @@
     const { isDarkMode, dtHour12 } = storeToRefs(useAppearanceSettingsStore());
 
     const { currentUser } = storeToRefs(useUserStore());
+    const { t } = useI18n();
 
     const props = defineProps({
         activityDetailData: {
             type: Array,
             required: true
         },
+        legacy: Boolean,
         barWidth: {
             type: Number,
             required: true,
@@ -103,9 +110,9 @@
             resizeObserver.value.disconnect();
             resizeObserver.value = null;
         }
-        if (echartsInstance.value) {
-            echartsInstance.value.dispose();
-            echartsInstance.value = null;
+        if (echartsInstance) {
+            echartsInstance.dispose();
+            echartsInstance = null;
         }
     });
 
@@ -165,7 +172,7 @@
                 if (options && options.series && options.series.length > 0) {
                     echartsInstance.clear();
                     echartsInstance.setOption(options, { notMerge: true });
-                    echartsInstance.on('click', 'yAxis', handleClickYAxisLabel);
+                    if (!props.legacy) echartsInstance.on('click', 'yAxis', handleClickYAxisLabel);
                 } else {
                     echartsInstance.clear();
                 }

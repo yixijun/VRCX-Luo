@@ -11,6 +11,8 @@ describe('Format Utils', () => {
         test('formats with seconds flag', () => {
             expect(timeToText(60000, true)).toBe('1m 0s');
             expect(timeToText(90000, true)).toBe('1m 30s');
+            expect(timeToText(119999, true)).toBe('1m 59s');
+            expect(timeToText(120000, true)).toBe('2m 0s');
         });
 
         test('handles zero and negative', () => {

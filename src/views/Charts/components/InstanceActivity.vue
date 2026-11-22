@@ -25,9 +25,9 @@
                     </HoverCard>
                 </div>
 
-                <div class="flex items-center">
+                <div class="flex flex-wrap items-center justify-end gap-y-2">
                     <TooltipWrapper :content="t('view.charts.instance_activity.refresh')" side="top">
-                        <Button class="rounded-full mr-1.5" size="icon" variant="ghost" @click="reloadData">
+                        <Button class="rounded-full mr-1.5" size="icon" variant="ghost" :disabled="isLoading" @click="reloadData()">
                             <RefreshCcw />
                         </Button>
                     </TooltipWrapper>
@@ -98,7 +98,7 @@
                             <Button
                                 variant="ghost"
                                 size="icon-sm"
-                                :disabled="isPrevDayBtnDisabled"
+                                :disabled="isLoading || isPrevDayBtnDisabled"
                                 @click="changeSelectedDateFromBtn(false)">
                                 <ArrowLeft />
                             </Button>
@@ -107,7 +107,7 @@
                             <Button
                                 variant="ghost"
                                 size="icon-sm"
-                                :disabled="isNextDayBtnDisabled"
+                                :disabled="isLoading || isNextDayBtnDisabled"
                                 @click="changeSelectedDateFromBtn(true)">
                                 <ArrowRight />
                             </Button>
@@ -128,7 +128,7 @@
                         <PopoverContent class="w-auto p-0" align="end">
                             <Calendar
                                 :model-value="calendarModelValue"
-                                :default-placeholder="defaultCalendarPlaceholder"
+                                :default-placeholder="calendarModelValue"
                                 :is-date-disabled="isCalendarDateDisabled"
                                 :prevent-deselect="true"
                                 :week-starts-on="weekStartsOn"
@@ -143,20 +143,24 @@
                     <div class="text-sm text-muted-foreground">
                         {{ t('view.charts.instance_activity.online_time') }}
                     </div>
-                    <div class="text-2xl font-semibold">
+                        <div v-if="isSelectedDateLoaded" class="text-2xl font-semibold">
                         {{ timeToText(totalOnlineTime, true) }}
                     </div>
+                        <div v-else class="text-2xl font-semibold">—</div>
                 </div>
             </div>
 
-            <div ref="activityChartRef" style="width: 100%"></div>
-            <div v-if="!isLoading && activityData.length === 0" class="flex items-center justify-center mt-[100px]">
+            <div ref="activityChartRef" :class="{ invisible: !isSelectedDateLoaded }" style="width: 100%"></div>
+            <p v-if="loadFailed" class="mt-6 text-center text-sm text-destructive">
+                {{ t('view.charts.instance_activity.load_failed') }}
+            </p>
+            <div v-else-if="!isLoading && activityData.length === 0" class="flex items-center justify-center mt-[100px]">
                 <DataTableEmpty type="nodata" />
             </div>
 
             <transition name="el-fade-in-linear">
                 <div
-                    v-show="isDetailVisible && !isLoading && activityData.length !== 0"
+                    v-show="isSelectedDateLoaded && isDetailVisible && !isLoading && activityData.length !== 0"
                     class="px-[400px] transition-[top] duration-300 ease-in-out">
                     <div class="flex items-center">
                         <Separator class="flex-1" />
@@ -165,12 +169,13 @@
                     </div>
                 </div>
             </transition>
-            <template v-if="isDetailVisible && activityData.length !== 0">
+            <template v-if="isSelectedDateLoaded && isDetailVisible && activityData.length !== 0">
                 <InstanceActivityDetail
                     v-for="arr in filteredActivityDetailData"
-                    :key="arr[0].location + arr[0].created_at"
+                    :key="`${arr[0].location}:${arr[0].created_at}`"
                     ref="activityDetailChartRef"
                     :activity-detail-data="arr"
+                    :legacy="arr.some((entry) => entry.migrated)"
                     :bar-width="barWidth" />
             </template>
         </div>
@@ -183,7 +188,7 @@
     import { computed, nextTick, onBeforeMount, onBeforeUnmount, onMounted, ref, watch } from 'vue';
     import { ArrowLeft, ArrowRight, Calendar as CalendarIcon, Info, RefreshCcw, Settings } from 'lucide-vue-next';
     import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-    import { fromDate, getLocalTimeZone, today } from '@internationalized/date';
+    import { fromDate, getLocalTimeZone } from '@internationalized/date';
     import { Button } from '@/components/ui/button';
     import { ButtonGroup } from '@/components/ui/button-group';
     import { Calendar } from '@/components/ui/calendar';
@@ -192,12 +197,18 @@
     import { storeToRefs } from 'pinia';
     import { toDate } from 'reka-ui/date';
     import { useI18n } from 'vue-i18n';
+    import { useIntervalFn, useNow } from '@vueuse/core';
 
     import BackToTop from '@/components/BackToTop.vue';
     import dayjs from 'dayjs';
 
     import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover';
     import { useAppearanceSettingsStore, useFriendStore, useUserStore } from '../../../stores';
+    import { useGameStore } from '../../../stores/game';
+    import { useLocationStore } from '../../../stores/location';
+    import { accountHub } from '../../../services/accountHub';
+    import gameLogService from '../../../services/gameLog';
+    import { getCurrentRoomVisit } from '../../../services/database/gameLogRoomActivity';
     import { parseLocation, timeToText } from '../../../shared/utils';
     import { Slider } from '../../../components/ui/slider';
     import { Switch } from '../../../components/ui/switch';
@@ -218,6 +229,8 @@
     const friendStore = useFriendStore();
     const { friends, allFavoriteFriendIds } = storeToRefs(friendStore);
     const { currentUser } = storeToRefs(useUserStore());
+    const { isGameRunning } = storeToRefs(useGameStore());
+    const { lastLocation, isLeavingInstance } = storeToRefs(useLocationStore());
     const { t } = useI18n();
     const { isDarkMode, dtHour12, weekStartsOn } = storeToRefs(appearanceSettingsStore);
 
@@ -261,20 +274,28 @@
         }
     );
 
+    const currentRoom = ref(null);
+    const now = useNow({ scheduler: (callback) => useIntervalFn(callback, 1000) });
     const {
-        activityData,
+        activityData: recordedActivityData,
         activityDetailData,
         allDateOfActivity,
-        worldNameArray,
+        worldNameArray: recordedWorldNames,
         getAllDateOfActivity,
+        getCurrentActivity,
         getWorldNameData,
         getActivityData
-    } = useInstanceActivityData();
+    } = useInstanceActivityData(currentRoom, now);
 
     let echartsInstance = null;
     const resizeObserver = ref(null);
     const { handleIntersectionObserver } = useIntersectionObserver();
     const isLoading = ref(true);
+    const loadFailed = ref(false);
+    const loadedDate = ref(null);
+    let disposed = false;
+    let reloading = false;
+    let reloadPending = false;
 
     let reloadData;
     const {
@@ -285,9 +306,27 @@
         getDatePickerDisabledDate
     } = useDateNavigation(allDateOfActivity, () => reloadData());
 
+    const isSelectedDateLoaded = computed(() => loadedDate.value === selectedDate.value.getTime());
+    const currentActivity = getCurrentActivity(selectedDate);
+    const activityData = computed(() => currentActivity.value
+        ? [...recordedActivityData.value, currentActivity.value]
+        : recordedActivityData.value);
+    const worldNameArray = computed(() => currentActivity.value
+        ? [...recordedWorldNames.value, currentActivity.value.world_name || t('side_panel.unknown_world')]
+        : recordedWorldNames.value);
+
+    watch(currentActivity, (activity, previous) => {
+        if (!echartsInstance || isLoading.value) return;
+        if (activity?.id !== previous?.id) {
+            initEcharts();
+        } else if (activity) {
+            const chartData = getChartData();
+            echartsInstance.setOption({ series: [{ data: chartData.offsets }, { data: chartData.durations }] });
+        }
+    });
+
     const isDatePickerOpen = ref(false);
     const calendarTimeZone = getLocalTimeZone();
-    const defaultCalendarPlaceholder = today(calendarTimeZone);
 
     const calendarModelValue = computed(() => {
         // Keep the rest of the feature using JS Date; adapt to Calendar's DateValue model.
@@ -369,21 +408,17 @@
         initializeSettings();
     });
 
-    onMounted(async () => {
-        try {
-            getAllDateOfActivity();
-            await getActivityData(selectedDate, currentUser, friends, allFavoriteFriendIds, () =>
-                handleIntersectionObserver(activityDetailChartRef)
-            );
-            await getWorldNameData();
-            initEcharts();
-        } catch (error) {
-            console.error('error in mounted', error);
-            isLoading.value = false;
-        }
-    });
+    onMounted(() => reloadData());
+
+    watch([
+        isGameRunning,
+        isLeavingInstance,
+        () => lastLocation.value.date,
+        () => lastLocation.value.playerList.get(currentUser.value.id)?.joinTime
+    ], () => reloadData());
 
     onBeforeUnmount(() => {
+        disposed = true;
         if (resizeObserver.value) {
             resizeObserver.value.disconnect();
             resizeObserver.value = null;
@@ -394,38 +429,51 @@
         }
     });
 
+    async function refreshCurrentRoom() {
+        const primary = accountHub.primarySession;
+        if (!isGameRunning.value || !primary?.databaseScope || primary.userId !== currentUser.value.id) {
+            currentRoom.value = null;
+            return;
+        }
+        const room = await gameLogService.getCurrentRoomLogs(primary.databaseScope, primary.userId, { processedOnly: false });
+        if (disposed) return;
+        currentRoom.value = isGameRunning.value && accountHub.primarySession === primary
+            ? getCurrentRoomVisit(room, primary.userId)
+            : null;
+    }
+
     reloadData = async function () {
+        if (disposed) return;
+        if (reloading) {
+            reloadPending = true;
+            return;
+        }
+        reloading = true;
         isLoading.value = true;
+        loadFailed.value = false;
         try {
-            await getActivityData(selectedDate, currentUser, friends, allFavoriteFriendIds, () =>
-                handleIntersectionObserver(activityDetailChartRef)
-            );
-            await getWorldNameData();
-            // possibility past 24:00
-            getAllDateOfActivity();
-
+            await refreshCurrentRoom();
+            if (disposed) return;
+            await getAllDateOfActivity();
+            if (disposed) return;
+            await getActivityData(selectedDate, currentUser, friends, allFavoriteFriendIds, () => {
+                if (!disposed) handleIntersectionObserver(activityDetailChartRef);
+            });
+            if (disposed) return;
+            await getWorldNameData(t('side_panel.unknown_world'));
+            loadedDate.value = selectedDate.value.getTime();
             await nextTick();
-
-            echartsInstance.off('click');
-
-            if (echartsInstance && activityData.value.length) {
-                const chartsHeight = activityData.value.length * (barWidth.value + 10) + 200;
-                echartsInstance.resize({
-                    height: chartsHeight,
-                    animation: {
-                        duration: 300
-                    }
-                });
-                echartsInstance.setOption(getNewOption(), { notMerge: true });
-                const handleClickYAxisLabel = handleYAxisLabelClick;
-                echartsInstance.on('click', 'yAxis', handleClickYAxisLabel);
-            } else if (echartsInstance) {
-                echartsInstance.clear();
-            }
+            if (!disposed) initEcharts();
         } catch (error) {
+            loadFailed.value = true;
             console.error('Error in reloadData:', error);
         } finally {
+            reloading = false;
             isLoading.value = false;
+            if (reloadPending) {
+                reloadPending = false;
+                void reloadData();
+            }
         }
     };
 
@@ -439,6 +487,7 @@
             console.error('handleClickYAxisLabel failed, no activity data found for index:', params?.dataIndex);
             return;
         }
+        if (targetActivity.inProgress) return;
 
         const detailDataIdx = filteredActivityDetailData.value.findIndex((arr) => {
             const sameLocation = arr[0]?.location === targetActivity.location;
@@ -517,7 +566,6 @@
             } else {
                 echartsInstance.clear();
             }
-            isLoading.value = false;
         };
 
         const initEchartsInstance = () => {
@@ -542,10 +590,26 @@
         }
         afterInit();
     }
+
+    function getChartData() {
+        const date = dayjs.tz(selectedDate.value);
+        const dayStart = date.startOf('day').valueOf();
+        const dayEnd = date.endOf('day').valueOf() + 1;
+        const offsets = [];
+        const durations = [];
+        for (const item of activityData.value) {
+            const start = Math.max(dayStart, item.joinTime.valueOf());
+            offsets.push(start - dayStart);
+            durations.push(Math.max(0, Math.min(dayEnd, item.leaveTime.valueOf()) - start));
+        }
+        return { offsets, durations, dayStart, dayEnd };
+    }
+
     /**
      *
      */
     function getNewOption() {
+        const { offsets, durations, dayStart, dayEnd } = getChartData();
         // FIXME(kube): this is a bandaid to make the formater shut up
         // this should be looked at by someone with more experience
         const getTooltip = (params) => {
@@ -613,13 +677,12 @@
             xAxis: {
                 type: 'value',
                 min: 0,
-                // axisLabel max 24:00
-                max: 24 * 60 * 60 * 1000,
+                max: dayEnd - dayStart,
                 // axisLabel interval 3hr
                 interval: 3 * 60 * 60 * 1000,
                 axisLine: { show: true },
                 axisLabel: {
-                    formatter: (value) => dayjs(value).utc().format(format)
+                    formatter: (value) => dayjs(dayStart + value).tz().format(format)
                 },
                 splitLine: { lineStyle: { type: 'dashed' } }
             },
@@ -638,15 +701,7 @@
                             color: 'transparent'
                         }
                     },
-                    data: activityData.value.map((item, idx) => {
-                        if (idx === 0) {
-                            const midnight = dayjs.tz(selectedDate.value).startOf('day');
-                            if (midnight.isAfter(item.joinTime)) {
-                                return 0;
-                            }
-                        }
-                        return item.joinTime - dayjs.tz(selectedDate.value).startOf('day').valueOf();
-                    })
+                    data: offsets
                 },
                 {
                     name: 'Time',
@@ -663,17 +718,7 @@
                         shadowOffsetX: 0.7,
                         shadowOffsetY: 0.5
                     },
-                    data: activityData.value.map((item, idx) => {
-                        // If the joinTime of the first data is on the previous day,
-                        // and the data traverses midnight, the duration starts at midnight
-                        if (idx === 0) {
-                            const midnight = dayjs.tz(selectedDate.value).startOf('day');
-                            if (midnight.isAfter(item.joinTime)) {
-                                return item.leaveTime - dayjs.tz(midnight).valueOf();
-                            }
-                        }
-                        return item.time;
-                    })
+                    data: durations
                 }
             ],
             backgroundColor: 'transparent'

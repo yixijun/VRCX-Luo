@@ -1,7 +1,57 @@
 import { LogWatcherService } from '../gameLog.js';
 import { parseRawGameLog } from '../gameLogParser.js';
+import sqliteService from '../sqlite.js';
+
+vi.mock('../sqlite.js', () => ({
+    default: { forScope: vi.fn() }
+}));
 
 const svc = new LogWatcherService();
+
+describe('current room logs', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.clearAllMocks();
+    });
+
+    test('does not read a journal when the host cannot verify the room owner', async () => {
+        const getCurrentRoomLog = vi.fn().mockResolvedValue('');
+        vi.stubGlobal('LogWatcher', { GetCurrentRoomLog: getCurrentRoomLog });
+
+        await expect(svc.getCurrentRoomLogs('scope-a', 'usr_a')).resolves.toBeNull();
+        expect(getCurrentRoomLog).toHaveBeenCalledWith('usr_a');
+        expect(sqliteService.forScope).not.toHaveBeenCalled();
+    });
+
+    test('reads processed events from the verified room in the account journal', async () => {
+        vi.stubGlobal('LogWatcher', {
+            GetCurrentRoomLog: vi.fn().mockResolvedValue(JSON.stringify({
+                source: 'log-a', line: 22, lastLine: 45
+            }))
+        });
+        const execute = vi.fn()
+            .mockImplementationOnce((read) => read([1]))
+            .mockImplementationOnce((read) => {
+                read([JSON.stringify(['log', 'date', 'location', 'wrld_a:42', 'Room'])]);
+                read([JSON.stringify(['log', 'date', 'player-joined', 'Player', 'usr_b'])]);
+            });
+        sqliteService.forScope.mockReturnValue({ execute });
+
+        await expect(svc.getCurrentRoomLogs('scope-a', 'usr_a')).resolves.toMatchObject({
+            source: 'log-a',
+            logs: [
+                { type: 'location', location: 'wrld_a:42' },
+                { type: 'player-joined', userId: 'usr_b' }
+            ]
+        });
+        expect(sqliteService.forScope).toHaveBeenCalledWith('scope-a');
+        expect(execute).toHaveBeenLastCalledWith(
+            expect.any(Function),
+            expect.stringContaining('line_number BETWEEN @line AND @lastLine AND processed = 1'),
+            { '@source': 'log-a', '@line': 22, '@lastLine': 45 }
+        );
+    });
+});
 
 describe('parseRawGameLog', () => {
     test('parses location type', () => {

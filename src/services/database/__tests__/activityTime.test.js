@@ -17,7 +17,7 @@ vi.mock('../../sqlite.js', () => ({
         }
     }
 }));
-vi.mock('../index.js', () => ({ dbVars: { userPrefix: 'test' } }));
+vi.mock('../index.js', () => ({ dbVars: { userPrefix: 'test', userId: 'usr_self' } }));
 import { gameLog } from '../gameLog.js';
 import { activityV2 } from '../activityV2.js';
 
@@ -33,6 +33,68 @@ beforeEach(() => {
             ('2026-11-03T16:14:48.888Z', 'OnPlayerLeft', 'room');`);
 });
 afterEach(() => state.db.close());
+
+test('normal activity includes confirmed migrated visits without counting a live visit twice', async () => {
+    state.db.exec(`
+        DROP TABLE gamelog_join_leave;
+        CREATE TABLE gamelog_join_leave (id INTEGER, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER);
+        CREATE TABLE legacy_instance_activity_v1 (source_id INTEGER, created_at TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER, world_name TEXT);
+        INSERT INTO gamelog_join_leave VALUES
+            (1, '2026-10-15T01:00:00.000Z', 'OnPlayerLeft', 'Self', 'wrld_live:1', 'usr_self', 300000),
+            (2, '2026-10-15T02:00:00.000Z', 'OnPlayerLeft', 'Self', 'wrld_saved:2', 'usr_self', 0);
+        INSERT INTO legacy_instance_activity_v1 VALUES
+            (11, '2026-10-15T01:00:00Z', 'Self', 'wrld_live:1', 'usr_self', 420000, 'Live'),
+            (12, '2026-10-15T02:00:00Z', 'Self', 'wrld_saved:2', 'usr_self', 600000, 'Saved'),
+            (13, '2026-10-15T02:00:00Z', 'Other', 'wrld_private:3', 'usr_other', 600000, 'Other'),
+            (14, '2026-10-15T03:00:00Z', 'Self', 'wrld_old:4', 'usr_self', 600000, 'Old');
+    `);
+    const result = await gameLog.getInstanceActivity('2026-10-15T00:00:00.000Z', '2026-10-15T23:59:59.999Z');
+    expect(result.currentUserData.map(({ location, time, migrated }) => [location, time, migrated])).toEqual([
+        ['wrld_live:1', 300000, false],
+        ['wrld_saved:2', 600000, true],
+        ['wrld_old:4', 600000, true]
+    ]);
+    expect(result.detailData.has('wrld_private:3')).toBe(false);
+    expect(result.detailData.get('wrld_saved:2')).toHaveLength(1);
+    expect(await gameLog.getDateOfInstanceActivity()).toHaveLength(4);
+});
+
+test('recreates a completed activity from the journal even when its projected durations are zero', async () => {
+    state.db.exec(`
+        DROP TABLE gamelog_join_leave;
+        CREATE TABLE gamelog_join_leave (id INTEGER, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER);
+        CREATE TABLE game_log_ingest (id INTEGER PRIMARY KEY, source TEXT, line_number INTEGER, location TEXT, payload TEXT);
+        INSERT INTO gamelog_join_leave VALUES
+            (1, '2026-11-21T01:00:03.000Z', 'OnPlayerJoined', 'Self', 'wrld_vrc:1', 'usr_self', 0),
+            (2, '2026-11-21T02:00:03.000Z', 'OnPlayerLeft', 'Self', 'wrld_vrc:1', 'usr_self', 0),
+            (3, '2026-11-22T08:00:03.000Z', 'OnPlayerJoined', 'Self', 'wrld_vrc:1', 'usr_self', 0);
+    `);
+    const add = state.db.prepare('INSERT INTO game_log_ingest VALUES (?, ?, ?, ?, ?)');
+    const visit = 'wrld_vrc:1';
+    const record = (line, dt, type, location, args) => {
+        add.run(line, 'one-log-file', line, location, JSON.stringify(['log', dt, type, ...args]));
+    };
+    record(1, '2026-11-21T01:00:00.000Z', 'location', visit, [visit, 'Night room']);
+    record(2, '2026-11-21T01:00:03.000Z', 'player-joined', visit, ['Self', 'usr_self']);
+    record(3, '2026-11-21T01:30:00.000Z', 'player-left', visit, ['Other', 'usr_other']);
+    record(4, '2026-11-21T02:00:03.000Z', 'location-destination', visit, []);
+    record(5, '2026-11-22T08:00:00.000Z', 'location', visit, [visit, 'Night room']);
+    record(6, '2026-11-22T08:00:03.000Z', 'player-joined', visit, ['Self', 'usr_self']);
+
+    expect(await gameLog.getDateOfInstanceActivity()).toEqual([['2026-11-21T02:00:03.000Z', 3600000]]);
+    const result = await gameLog.getInstanceActivity('2026-11-21T00:00:00.000Z', '2026-11-21T23:59:59.999Z');
+    expect(result.currentUserData).toMatchObject([
+        { location: visit, time: 3600000, world_name: 'Night room', user_id: 'usr_self' }
+    ]);
+    expect(result.detailData.get(visit)).toHaveLength(1);
+    expect(state.db.prepare('SELECT MAX(time) time FROM gamelog_join_leave').get().time).toBe(0);
+
+    state.db.prepare('INSERT INTO gamelog_join_leave VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(4, '2026-11-21T02:02:03.000Z', 'OnPlayerLeft', 'Self', visit, 'usr_self', 3720000);
+    const afterPolling = await gameLog.getInstanceActivity('2026-11-21T00:00:00.000Z', '2026-11-21T23:59:59.999Z');
+    expect(afterPolling.currentUserData.map((row) => [row.created_at, row.time]))
+        .toEqual([['2026-11-21T02:00:03.000Z', 3600000]]);
+});
 
 test('does not extend a completed visit when restoring it on the next launch', async () => {
     await gameLog.updateGamelogLocationTimeToDatabase({

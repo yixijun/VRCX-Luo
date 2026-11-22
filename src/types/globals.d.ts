@@ -176,6 +176,7 @@ declare global {
     };
 
     const LogWatcher: {
+        GetCurrentRoomLog(userId: string): Promise<string>;
         SetDateTill(date: string): Promise<void>;
         StopRecording(): Promise<void>;
         GetLogLines(): Array<any>;

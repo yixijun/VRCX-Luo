@@ -1,37 +1,72 @@
-import { nextTick, reactive, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
 import dayjs from 'dayjs';
 
 import { database } from '../../../services/database';
 import { getWorldName } from '../../../shared/utils';
 
-export function useInstanceActivityData() {
+export function useInstanceActivityData(currentRoom, now) {
     const activityData = ref([]);
     const activityDetailData = ref([]);
-    const allDateOfActivity = ref(new Set());
+    const recordedDates = ref(new Set());
     const worldNameArray = ref([]);
 
-    async function getAllDateOfActivity() {
-        const utcDateStrings =
-            (await database.getDateOfInstanceActivity()) || [];
-        const uniqueDates = new Set();
-
-        for (const utcString of utcDateStrings) {
-            const formattedDate = dayjs
-                .utc(utcString)
-                .tz()
-                .format('YYYY-MM-DD');
-            uniqueDates.add(formattedDate);
+    function addActivityDates(dates, start, lastDay) {
+        for (let day = dayjs.utc(start.tz().format('YYYY-MM-DD')); day.isValid() && !day.isAfter(lastDay); day = day.add(1, 'day')) {
+            dates.add(day.format('YYYY-MM-DD'));
         }
-
-        allDateOfActivity.value = reactive(uniqueDates);
     }
 
-    async function getWorldNameData() {
+    const currentActivityEndDay = computed(() => {
+        const room = currentRoom?.value;
+        if (!room || now.value.valueOf() <= room.joinedAt) return '';
+        return dayjs(now.value.valueOf() - 1).tz().format('YYYY-MM-DD');
+    });
+
+    const allDateOfActivity = computed(() => {
+        const lastDay = currentActivityEndDay.value;
+        if (!lastDay) return recordedDates.value;
+        const dates = new Set(recordedDates.value);
+        addActivityDates(dates, dayjs(currentRoom.value.joinedAt), dayjs.utc(lastDay));
+        return dates;
+    });
+
+    async function getAllDateOfActivity() {
+        const uniqueDates = new Set();
+        const intervals = await database.getDateOfInstanceActivity();
+        for (const [createdAt, duration] of intervals) {
+            if (!(duration > 0)) continue;
+            const end = dayjs.utc(createdAt);
+            if (!end.isValid()) continue;
+            const lastDay = end.subtract(1, 'millisecond').tz().format('YYYY-MM-DD');
+            addActivityDates(uniqueDates, end.subtract(duration, 'millisecond'), dayjs.utc(lastDay));
+        }
+        recordedDates.value = uniqueDates;
+    }
+
+    function getCurrentActivity(selectedDate) {
+        return computed(() => {
+            const room = currentRoom?.value;
+            if (!room) return null;
+            const date = dayjs.tz(selectedDate.value);
+            const end = now.value.valueOf();
+            if (end <= room.joinedAt || end <= date.startOf('day').valueOf() ||
+                room.joinedAt > date.endOf('day').valueOf()) return null;
+            return {
+                ...room,
+                joinTime: dayjs(room.joinedAt),
+                leaveTime: dayjs(end),
+                time: end - room.joinedAt,
+                inProgress: true
+            };
+        });
+    }
+
+    async function getWorldNameData(unknownWorld = '') {
         worldNameArray.value = await Promise.all(
-            activityData.value.map(async (item) => {
-                return await getWorldName(item.location);
-            })
+            activityData.value.map((item) =>
+                item.world_name || (item.migrated ? unknownWorld : getWorldName(item.location))
+            )
         );
     }
 
@@ -50,10 +85,7 @@ export function useInstanceActivityData() {
             .tz(selectedDate.value)
             .endOf('day')
             .toISOString();
-        const dbData = await database.getInstanceActivity(
-            localStartDate,
-            localEndDate
-        );
+        const dbData = await database.getInstanceActivity(localStartDate, localEndDate);
 
         const transformData = (item) => ({
             ...item,
@@ -217,6 +249,7 @@ export function useInstanceActivityData() {
         worldNameArray,
 
         getAllDateOfActivity,
+        getCurrentActivity,
         getWorldNameData,
         getActivityData
     };

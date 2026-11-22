@@ -92,25 +92,90 @@ namespace VRCX
         {
             if (!scopes.TryGetValue(key, out var scope) || key == UnassignedScope)
                 throw new ArgumentException("Unknown account database scope");
-            var connection = scope.Connection;
-            if (Convert.ToInt64(Scalar(connection, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1")) == 1)
-                return;
-
             // Noncanonical IDs and custom endpoints cannot establish ownership of
             // a legacy table because the old schema discarded punctuation and origin.
             if (scope.Endpoint != OfficialEndpoint || !OfficialAccountId.IsMatch(scope.UserId)) return;
+
+            var connection = scope.Connection;
+            var importOwnedTables = Convert.ToInt64(Scalar(connection, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1")) == 0;
+            var importInstanceActivity = !HasTable(connection, "legacy_instance_activity_v1");
+            if (!importOwnedTables && !importInstanceActivity) return;
 
             EnsureBackup();
             var prefix = scope.UserId.Replace("_", "").Replace("-", "");
             using var archive = OpenDatabase(BackupPath, true);
             using var transaction = connection.BeginTransaction();
-            foreach (var suffix in OwnedTables)
+            if (importOwnedTables)
             {
-                CopyOwnedTable(archive, connection, transaction, prefix + "_" + suffix);
+                foreach (var suffix in OwnedTables)
+                {
+                    CopyOwnedTable(archive, connection, transaction, prefix + "_" + suffix);
+                }
+                using var markComplete = new SQLiteCommand("UPDATE account_storage_owner SET legacy_imported = 1 WHERE id = 1", connection) { Transaction = transaction };
+                markComplete.ExecuteNonQuery();
             }
-            using var markComplete = new SQLiteCommand("UPDATE account_storage_owner SET legacy_imported = 1 WHERE id = 1", connection) { Transaction = transaction };
-            markComplete.ExecuteNonQuery();
+            if (importInstanceActivity)
+                ImportLegacyInstanceActivity(archive, connection, transaction, scope.UserId);
             transaction.Commit();
+        }
+
+        private static bool HasTable(SQLiteConnection connection, string name) =>
+            Convert.ToInt64(Scalar(connection, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = @name", ("@name", name))) != 0;
+
+        private static void ImportLegacyInstanceActivity(SQLiteConnection archive, SQLiteConnection connection, SQLiteTransaction transaction, string userId)
+        {
+            // Creating the versioned table and inserting its rows commit together.
+            // Its presence also marks an empty import as complete.
+            using var schema = new SQLiteCommand("""
+                CREATE TABLE legacy_instance_activity_v1 (
+                    source_id INTEGER PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    time INTEGER NOT NULL,
+                    world_name TEXT NOT NULL
+                );
+                CREATE INDEX legacy_instance_activity_v1_date ON legacy_instance_activity_v1 (user_id, created_at);
+                """, connection) { Transaction = transaction };
+            schema.ExecuteNonQuery();
+            if (!HasTable(archive, "gamelog_join_leave")) return;
+
+            // A player ID on a single log row only identifies an observed player.
+            // Import that account's own activity interval only when the other
+            // endpoint is independently recorded for the same ID and room.
+            var worldName = HasTable(archive, "gamelog_location")
+                ? "COALESCE((SELECT MAX(l.world_name) FROM gamelog_location l WHERE l.location = e.location), '')"
+                : "''";
+            using var read = Command(archive, $"""
+                SELECT e.id, e.created_at, COALESCE(e.display_name, ''), e.location, e.user_id, e.time, {worldName}
+                FROM gamelog_join_leave e
+                WHERE e.user_id = @user AND e.type = 'OnPlayerLeft'
+                  AND typeof(e.time) = 'integer' AND e.time > 0
+                  AND substr(e.location, 1, 5) = 'wrld_' AND instr(e.location, ':') > 5
+                  AND trim(substr(e.location, instr(e.location, ':') + 1)) <> ''
+                  AND EXISTS (
+                      SELECT 1 FROM gamelog_join_leave j
+                      WHERE j.user_id = e.user_id AND j.type = 'OnPlayerJoined' AND j.location = e.location
+                        AND ABS(ROUND(julianday(j.created_at) * 86400000)
+                                - (ROUND(julianday(e.created_at) * 86400000) - e.time)) <= 1
+                  )
+                ORDER BY e.id
+                """, [("@user", userId)]);
+            using var reader = read.ExecuteReader();
+            using var insert = new SQLiteCommand("""
+                INSERT INTO legacy_instance_activity_v1 (source_id, created_at, display_name, location, user_id, time, world_name)
+                VALUES (@id, @date, @name, @location, @user, @time, @world)
+                """, connection) { Transaction = transaction };
+            foreach (var parameter in new[] { "@id", "@date", "@name", "@location", "@user", "@time", "@world" })
+                insert.Parameters.Add(new SQLiteParameter { ParameterName = parameter });
+            insert.Prepare();
+            while (reader.Read())
+            {
+                for (var index = 0; index < insert.Parameters.Count; index++)
+                    insert.Parameters[index].Value = reader.GetValue(index);
+                insert.ExecuteNonQuery();
+            }
         }
 
         private static void CopyOwnedTable(SQLiteConnection archive, SQLiteConnection connection, SQLiteTransaction transaction, string name)

@@ -226,6 +226,7 @@
         "active": "ACTIVE",
         "offline": "OFFLINE",
         "pending_offline": "Pending Offline",
+        "unknown_world": "Unknown world",
         "settings": {
             "display": "Display",
             "sort": "Sort",
@@ -680,6 +681,7 @@
         "charts": {
             "instance_activity": {
                 "header": "Instance Activity",
+                "load_failed": "Could not load activity records.",
                 "online_time": "Online Time",
                 "previous_day": "Previous Day",
                 "next_day": "Next Day",

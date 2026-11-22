@@ -233,6 +233,7 @@
         "active": "活跃中（仅登录网页端）",
         "offline": "离线",
         "pending_offline": "可能离线",
+        "unknown_world": "未知世界",
         "settings": {
             "display": "显示",
             "sort": "排序",
@@ -687,6 +688,7 @@
         "charts": {
             "instance_activity": {
                 "header": "活动记录",
+                "load_failed": "活动记录加载失败。",
                 "online_time": "在线时长",
                 "previous_day": "前一天",
                 "next_day": "后一天",

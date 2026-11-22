@@ -69,6 +69,51 @@ public sealed class AccountDatabaseStorageTests : IDisposable
     }
 
     [Fact]
+    public void AutomaticallyAddsOnlyConfirmedOwnActivityToNewAndPreviouslyMigratedAccounts()
+    {
+        var path = Path.Combine(folder, "old.sqlite3");
+        using var legacy = Open(path);
+        Execute(legacy, "CREATE TABLE gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT, location TEXT, user_id TEXT, time INTEGER)");
+        Execute(legacy, "CREATE TABLE gamelog_location (location TEXT, world_name TEXT)");
+        Execute(legacy, "INSERT INTO gamelog_location VALUES ('wrld_a:1', 'Room A'), ('wrld_b:2', 'Room B')");
+        Execute(legacy, $"""
+            INSERT INTO gamelog_join_leave VALUES
+              (1, '2026-10-01T23:55:00.000Z', 'OnPlayerJoined', 'A', 'wrld_a:1', '{AccountA}', 0),
+              (2, '2026-10-02T00:05:00.000Z', 'OnPlayerLeft', 'A', 'wrld_a:1', '{AccountA}', 600000),
+              (3, '2026-10-01T23:55:00.000Z', 'OnPlayerJoined', 'Other', 'wrld_a:1', 'usr_other', 0),
+              (4, '2026-10-02T00:05:00.000Z', 'OnPlayerLeft', 'Other', 'wrld_a:1', 'usr_other', 600000),
+              (5, '2026-10-02T00:06:00.000Z', 'OnPlayerLeft', 'A', 'wrld_a:1', '{AccountA}', 600000),
+              (6, '2026-10-02T00:00:00Z', 'OnPlayerJoined', 'B', 'wrld_b:2', '{AccountB}', 0),
+              (7, '2026-10-02T00:10:00.000Z', 'OnPlayerLeft', 'B', 'wrld_b:2', '{AccountB}', 600000),
+              (8, '2026-10-02T00:11:00.000Z', 'OnPlayerLeft', 'A', 'wrld_b:2', '{AccountA}', 660000),
+              (9, '2026-10-01T23:55:00.000Z', 'OnPlayerJoined', 'A', 'wrld_a:1', '', 0),
+              (10, '2026-10-02T00:05:00.000Z', 'OnPlayerLeft', 'A', 'wrld_a:1', '', 600000);
+            """);
+        using var storage = new AccountDatabaseStorage(path, legacy);
+        var a = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var b = storage.OpenAccount(AccountB, AccountDatabaseStorage.OfficialEndpoint);
+        var accountA = storage.GetConnection(a);
+        var accountB = storage.GetConnection(b);
+        Execute(accountA, "UPDATE account_storage_owner SET legacy_imported = 1");
+        storage.MigrateAccount(a);
+        storage.MigrateAccount(b);
+        storage.MigrateAccount(a);
+        storage.MigrateAccount(b);
+
+        Assert.Equal(1L, Scalar(accountA, "SELECT COUNT(*) FROM legacy_instance_activity_v1"));
+        Assert.Equal(AccountA, Scalar(accountA, "SELECT user_id FROM legacy_instance_activity_v1"));
+        Assert.Equal(2L, Scalar(accountA, "SELECT source_id FROM legacy_instance_activity_v1"));
+        Assert.Equal("Room A", Scalar(accountA, "SELECT world_name FROM legacy_instance_activity_v1"));
+        Assert.Equal(1L, Scalar(accountB, "SELECT COUNT(*) FROM legacy_instance_activity_v1"));
+        Assert.Equal(AccountB, Scalar(accountB, "SELECT user_id FROM legacy_instance_activity_v1"));
+        Assert.Equal(7L, Scalar(accountB, "SELECT source_id FROM legacy_instance_activity_v1"));
+        Assert.Equal(1L, Scalar(accountB, "SELECT legacy_imported FROM account_storage_owner WHERE id = 1"));
+        using var backup = Open(storage.BackupPath, true);
+        Assert.Equal(10L, Scalar(backup, "SELECT COUNT(*) FROM gamelog_join_leave"));
+        Assert.Equal(10L, Scalar(legacy, "SELECT COUNT(*) FROM gamelog_join_leave"));
+    }
+
+    [Fact]
     public void FailedMigrationRollsBackAndCanBeRetried()
     {
         var path = Path.Combine(folder, "old.sqlite3");
@@ -140,6 +185,23 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         Assert.Empty(trackerA.Owner);
         trackerA.Observe("[Behaviour] Authenticated <provider>", time.AddSeconds(45), 119);
         Assert.Empty(trackerA.Owner);
+    }
+
+    [Theory]
+    [InlineData("[Behaviour] Authenticated via steam")]
+    [InlineData("[Behaviour] Authenticated <provider>")]
+    public void LoginConfirmationAttributesOnlyTheRecentVerifiedAccount(string confirmation)
+    {
+        var tracker = new GameLogOwnership();
+        var time = DateTime.UnixEpoch.AddHours(1);
+        Assert.True(tracker.Observe(confirmation, time, 99));
+        Assert.Empty(tracker.Owner);
+        tracker.Observe($"[Authentication - Module] Preforming post login checks for Player ({AccountA})", time, 100);
+        Assert.True(tracker.Observe(confirmation, time.AddSeconds(1), 109));
+        Assert.Equal(AccountA, tracker.Owner);
+        tracker.Observe("[Authentication - Module] Initializing authentication...", time.AddSeconds(2), 110);
+        Assert.True(tracker.Observe(confirmation, time.AddSeconds(3), 111));
+        Assert.Empty(tracker.Owner);
     }
 
     private static void CreateAccountTables(SQLiteConnection connection, string notes)

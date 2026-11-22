@@ -14,14 +14,14 @@ export function useDateNavigation(allDateOfActivity, reloadData) {
     });
 
     const isNextDayBtnDisabled = computed(() => {
-        return dayjs(selectedDate.value).isSameOrAfter(
+        return !allDateOfActivityArray.value.length || dayjs(selectedDate.value).isSameOrAfter(
             allDateOfActivityArray.value[0],
             'day'
         );
     });
 
     const isPrevDayBtnDisabled = computed(() => {
-        return dayjs(selectedDate.value).isSame(
+        return !allDateOfActivityArray.value.length || !dayjs(selectedDate.value).isAfter(
             allDateOfActivityArray.value[
                 allDateOfActivityArray.value.length - 1
             ],

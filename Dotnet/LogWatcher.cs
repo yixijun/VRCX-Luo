@@ -87,6 +87,27 @@ namespace VRCX
             lock (m_UpdateLock) threadActive = false;
         }
 
+        public string GetCurrentRoomLog(string userId)
+        {
+            var startedAt = Program.AppApiInstance.GetGameProcessStartTime();
+            if (startedAt <= 0 || string.IsNullOrEmpty(userId)) return "";
+            var startedAtUtc = DateTimeOffset.FromUnixTimeMilliseconds(startedAt).UtcDateTime;
+            lock (m_UpdateLock)
+            {
+                if (!threadActive || m_ResetLog || m_FirstRun || m_PendingArchive.Count != 0) return "";
+                LogContext latest = null;
+                foreach (var context in m_LogContextMap.Values)
+                {
+                    if (latest == null || context.CreatedAtUtc > latest.CreatedAtUtc)
+                        latest = context;
+                }
+                if (latest == null || latest.CreatedAtUtc < startedAtUtc ||
+                    latest.Ownership.Owner != userId || latest.CurrentRoomLine == 0) return "";
+
+                return JsonSerializer.Serialize(new { source = latest.Source, line = latest.CurrentRoomLine, lastLine = latest.Line });
+            }
+        }
+
         private void ThreadLoop()
         {
             while (m_Thread != null)
@@ -151,7 +172,7 @@ namespace VRCX
                     }
                     else
                     {
-                        logContext = new LogContext { Source = source };
+                        logContext = new LogContext { Source = source, CreatedAtUtc = fileInfo.CreationTimeUtc };
                         deletedNameSet.Remove(fileInfo.Name);
                         m_LogContextMap[fileInfo.Name] = logContext;
                     }
@@ -225,6 +246,7 @@ namespace VRCX
                         if (logContext.Ownership.Observe(line.Substring(34), lineDate, logContext.Line))
                         {
                             logContext.CurrentLocation = "";
+                            logContext.CurrentRoomLine = 0;
                             continue;
                         }
                         // check if date is older than last database entry
@@ -302,10 +324,18 @@ namespace VRCX
         private void AppendLog(string[] item)
         {
             if (!m_LogContextMap.TryGetValue(item[0], out var context)) return;
-            if (item[2] == "location") context.CurrentLocation = item[3];
+            if (item[2] == "location")
+            {
+                context.CurrentLocation = item[3];
+                context.CurrentRoomLine = context.Line;
+            }
             m_PendingArchive.Add(new ArchivedGameLog(context.Ownership.Owner, context.Source, context.Line,
                 context.CurrentLocation, JsonSerializer.Serialize(item), m_FirstRun ? "" : m_LiveRun));
-            if (item[2] is "vrc-quit" or "location-destination") context.CurrentLocation = "";
+            if (item[2] is "vrc-quit" or "location-destination")
+            {
+                context.CurrentLocation = "";
+                context.CurrentRoomLine = 0;
+            }
             if (item[2] == "vrc-quit") context.Ownership.Reset();
         }
 
@@ -1428,8 +1458,10 @@ namespace VRCX
         private class LogContext
         {
             public string Source = "";
+            public DateTime CreatedAtUtc;
             public GameLogOwnership Ownership = new();
             public string CurrentLocation = "";
+            public long CurrentRoomLine;
             public long Line;
             public bool AudioDeviceChanged;
             public string LastAudioDevice;

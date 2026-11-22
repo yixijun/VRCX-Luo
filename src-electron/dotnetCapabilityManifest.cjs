@@ -176,6 +176,7 @@ const DOTNET_CAPABILITIES = Object.freeze({
     ]),
     LogWatcher: Object.freeze([
         'Exit',
+        'GetCurrentRoomLog',
         'GetLogLines',
         'Init',
         'Reset',
@@ -402,6 +403,7 @@ defineSchemas('SQLite', {
 });
 
 defineSchemas('LogWatcher', {
+    GetCurrentRoomLog: exact(string),
     SetDateTill: exact(string)
 });
 

@@ -15,6 +15,28 @@ class GameLogService {
         return parseRawGameLog(dt, type, args);
     }
 
+    async getCurrentRoomLogs(scope, userId, { processedOnly = true } = {}) {
+        const room = await LogWatcher.GetCurrentRoomLog(userId);
+        if (!room) return null;
+        const { source, line, lastLine } = JSON.parse(room);
+        const logs = [];
+        const connection = sqliteService.forScope(scope);
+        let hasJournal = false;
+        await connection.execute(() => { hasJournal = true; }, "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'game_log_ingest'");
+        if (!hasJournal) return null;
+
+        await connection.execute(([payload]) => {
+            const [, dt, type, ...args] = JSON.parse(payload);
+            logs.push(this.parseRawGameLog(dt, type, args));
+        }, `SELECT payload FROM game_log_ingest
+            WHERE source = @source AND line_number BETWEEN @line AND @lastLine${processedOnly ? ' AND processed = 1' : ''}
+                AND json_extract(payload, '$[2]') IN ('location', 'player-joined', 'player-left')
+            ORDER BY line_number, id`, {
+            '@source': source, '@line': line, '@lastLine': lastLine
+        });
+        return logs[0]?.type === 'location' ? { source, logs } : null;
+    }
+
     async listPending(scope) {
         const connection = sqliteService.forScope(scope);
         const rows = [];
