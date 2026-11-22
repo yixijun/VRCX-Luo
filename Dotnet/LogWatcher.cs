@@ -26,6 +26,7 @@ namespace VRCX
         private DirectoryInfo m_LogDirectoryInfo;
         private bool m_FirstRun = true;
         private bool m_ResetLog;
+        private bool m_GameModeChanged;
         private volatile bool threadActive;
         private Thread? m_Thread;
         private DateTime tillDate;
@@ -87,6 +88,24 @@ namespace VRCX
             lock (m_UpdateLock) threadActive = false;
         }
 
+        public string GetCurrentGameMode()
+        {
+            var startedAt = Program.AppApiInstance.GetGameProcessStartTime();
+            if (startedAt <= 0) return "";
+            var startedAtUtc = DateTimeOffset.FromUnixTimeMilliseconds(startedAt).UtcDateTime;
+            lock (m_UpdateLock)
+            {
+                if (!threadActive || m_ResetLog) return "";
+                LogContext latest = null;
+                foreach (var context in m_LogContextMap.Values)
+                {
+                    if (latest == null || context.CreatedAtUtc > latest.CreatedAtUtc)
+                        latest = context;
+                }
+                return latest != null && latest.CreatedAtUtc >= startedAtUtc ? latest.GameMode : "";
+            }
+        }
+
         public string GetCurrentRoomLog(string userId)
         {
             var startedAt = Program.AppApiInstance.GetGameProcessStartTime();
@@ -130,9 +149,24 @@ namespace VRCX
         /// </summary>
         private void Update()
         {
+            bool gameModeChanged;
             lock (m_UpdateLock)
             {
                 if (threadActive && FlushArchive()) UpdateCore();
+                gameModeChanged = m_GameModeChanged;
+                m_GameModeChanged = false;
+            }
+
+            if (gameModeChanged)
+            {
+                try
+                {
+                    Program.AppApiInstance.CheckGameRunning();
+                }
+                catch (InvalidOperationException exception)
+                {
+                    logger.Debug(exception, "Renderer was not ready for the game mode update");
+                }
             }
         }
 
@@ -243,6 +277,13 @@ namespace VRCX
                         ))
                     {
                         lineDate = lineDate.ToUniversalTime();
+                        // VRChat initializes VR before account authentication and before the recording cutoff.
+                        var gameMode = GameLogLaunchMode.Detect(line.AsSpan(34));
+                        if (gameMode != "" && logContext.GameMode != gameMode)
+                        {
+                            logContext.GameMode = gameMode;
+                            m_GameModeChanged = true;
+                        }
                         if (logContext.Ownership.Observe(line.Substring(34), lineDate, logContext.Line))
                         {
                             logContext.CurrentLocation = "";
@@ -1207,8 +1248,9 @@ namespace VRCX
 
             // 2024.07.26 01:48:56 Log        -  STEAMVR HMD Model: Index
 
-            if (string.Compare(line, offset, "Initializing VRSDK.", 0, 19, StringComparison.Ordinal) != 0 &&
-                string.Compare(line, offset, "STEAMVR HMD Model: ", 0, 20, StringComparison.Ordinal) != 0)
+            var message = line.AsSpan(offset);
+            if (!message.StartsWith("Initializing VRSDK.", StringComparison.Ordinal) &&
+                GameLogLaunchMode.Detect(message) != "vr")
                 return false;
 
             AppendLog(new[]
@@ -1459,6 +1501,7 @@ namespace VRCX
         {
             public string Source = "";
             public DateTime CreatedAtUtc;
+            public string GameMode = "";
             public GameLogOwnership Ownership = new();
             public string CurrentLocation = "";
             public long CurrentRoomLine;

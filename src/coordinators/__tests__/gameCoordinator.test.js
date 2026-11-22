@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     userStore: {
@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
         isGameNoVR: false,
         setLastSession: vi.fn(),
         setIsGameRunning: vi.fn(),
+        setIsGameNoVR: vi.fn(),
         isGameRunning: false,
         setIsSteamVRRunning: vi.fn(),
         isSteamVRRunning: false,
@@ -169,8 +170,42 @@ vi.mock('worker-timers', () => ({
 
 import {
     runCheckIfGameCrashedFlow,
-    runGameRunningChangedFlow
+    runGameRunningChangedFlow,
+    runUpdateIsGameRunningFlow
 } from '../gameCoordinator';
+
+describe('runUpdateIsGameRunningFlow', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.gameStore.isGameRunning = true;
+        mocks.gameStore.isSteamVRRunning = true;
+        mocks.gameStore.isGameNoVR = true;
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    test('uses the current VR session mode even if no account log has set it', async () => {
+        vi.stubGlobal('LogWatcher', { GetCurrentGameMode: vi.fn().mockResolvedValue('vr') });
+        await runUpdateIsGameRunningFlow(true, true);
+
+        expect(mocks.gameStore.setIsGameNoVR).toHaveBeenCalledWith(false);
+        expect(mocks.configRepository.setBool).toHaveBeenCalledWith('isGameNoVR', false);
+        expect(mocks.vrStore.updateOpenVR).toHaveBeenCalledAfter(mocks.gameStore.setIsGameNoVR);
+    });
+
+    test('keeps the known mode until VRChat reports the current mode', async () => {
+        vi.stubGlobal('LogWatcher', { GetCurrentGameMode: vi.fn().mockResolvedValue('') });
+        await runUpdateIsGameRunningFlow(true, true);
+        expect(mocks.gameStore.setIsGameNoVR).not.toHaveBeenCalled();
+        expect(mocks.vrStore.updateOpenVR).toHaveBeenCalledOnce();
+    });
+
+    test('recognizes explicit desktop mode with SteamVR still running', async () => {
+        mocks.gameStore.isGameNoVR = false;
+        vi.stubGlobal('LogWatcher', { GetCurrentGameMode: vi.fn().mockResolvedValue('desktop') });
+        await runUpdateIsGameRunningFlow(true, true);
+        expect(mocks.gameStore.setIsGameNoVR).toHaveBeenCalledWith(true);
+    });
+});
 
 describe('runGameRunningChangedFlow', () => {
     beforeEach(() => {

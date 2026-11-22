@@ -25,12 +25,14 @@ export const useGameStore = defineStore('Game', () => {
     const lastSessionDurationMs = ref(0);
 
     const lastOfflineAt = ref(0);
+    let hasRuntimeGameMode = false;
 
     /**
      *
      */
     async function init() {
-        isGameNoVR.value = await configRepository.getBool('isGameNoVR');
+        const savedGameMode = await configRepository.getBool('isGameNoVR');
+        if (!hasRuntimeGameMode) isGameNoVR.value = savedGameMode;
         const [savedMs, savedAt] = await Promise.all([
             configRepository.getString('VRCX_lastGameSessionMs', null),
             configRepository.getString('VRCX_lastGameOfflineAt', null)
@@ -52,6 +54,7 @@ export const useGameStore = defineStore('Game', () => {
      * @param {boolean} value Whether game was launched in non-VR mode.
      */
     function setIsGameNoVR(value) {
+        hasRuntimeGameMode = true;
         isGameNoVR.value = value;
     }
 

@@ -18,6 +18,7 @@
   <ItemGroup>
     <Compile Include="..\Dotnet\AccountDatabaseStorage.cs" Link="AccountDatabaseStorage.cs" />
     <Compile Include="..\Dotnet\GameLogOwnership.cs" Link="GameLogOwnership.cs" />
+    <Compile Include="..\Dotnet\GameLogLaunchMode.cs" Link="GameLogLaunchMode.cs" />
     <Compile Include="..\Dotnet\AppApi\Cef\LocalSecrets.cs" Link="LocalSecrets.cs" />
     <Compile Include="..\Dotnet\Cef\CloseToTrayDecision.cs" Link="CloseToTrayDecision.cs" />
     <Compile Include="..\Dotnet\Cef\VrWorkspaceFileFilters.cs" Link="VrWorkspaceFileFilters.cs" />

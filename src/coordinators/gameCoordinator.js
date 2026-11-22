@@ -26,6 +26,9 @@ import { useVrStore } from '../stores/vr';
 import { useWorldStore } from '../stores/world';
 import configRepository from '../services/config';
 import * as workerTimers from 'worker-timers';
+
+let gameStateRevision = 0;
+
 /**
  * Runs shared side effects when game running state changes.
  * @param {boolean} isGameRunning Whether VRChat is running.
@@ -101,15 +104,38 @@ export async function runUpdateIsGameRunningFlow(
     if (advancedSettingsStore.gameLogDisabled) {
         return;
     }
+    const revision = ++gameStateRevision;
     if (isGameRunningArg !== gameStore.isGameRunning) {
         gameStore.setIsGameRunning(isGameRunningArg);
         await runGameRunningChangedFlow(isGameRunningArg);
         console.log(new Date(), 'isGameRunning', isGameRunningArg);
     }
+    if (revision !== gameStateRevision) return;
 
     if (isSteamVRRunningArg !== gameStore.isSteamVRRunning) {
         gameStore.setIsSteamVRRunning(isSteamVRRunningArg);
         console.log('isSteamVRRunning:', isSteamVRRunningArg);
+    }
+
+    if (
+        isGameRunningArg &&
+        typeof LogWatcher !== 'undefined' &&
+        typeof LogWatcher.GetCurrentGameMode === 'function'
+    ) {
+        const mode = await LogWatcher.GetCurrentGameMode().catch((error) => {
+            console.warn('Could not read the current VRChat mode', error);
+            return '';
+        });
+        if (revision !== gameStateRevision) return;
+        if (mode === 'vr' || mode === 'desktop') {
+            const desktopMode = mode === 'desktop';
+            if (gameStore.isGameNoVR !== desktopMode) {
+                gameStore.setIsGameNoVR(desktopMode);
+                void configRepository.setBool('isGameNoVR', desktopMode).catch((error) => {
+                    console.warn('Could not save the current VRChat mode', error);
+                });
+            }
+        }
     }
     vrStore.updateOpenVR();
 }
