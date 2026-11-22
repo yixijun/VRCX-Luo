@@ -33,29 +33,11 @@ function isRestrictedStatus(status) {
 
 function getPrivacyState(location, status) {
     const parsed = parseLocation(location);
-    if (isRestrictedStatus(status)) {
-        if (
-            parsed.isPrivate ||
-            parsed.isOffline ||
-            parsed.isTraveling ||
-            !location
-        ) {
-            return 'suspected-private';
-        }
-        if (!parsed.isRealInstance) {
-            return 'unknown';
-        }
-        return 'status-restricted';
-    }
-    if (
-        parsed.isPrivate ||
-        parsed.isOffline ||
-        parsed.isTraveling ||
-        !parsed.isRealInstance
-    ) {
+    const restricted = isRestrictedStatus(status);
+    if (parsed.isPrivate && restricted) return 'suspected-private';
+    if (!parsed.isRealInstance || !parsed.worldId || !parsed.instanceId)
         return 'unknown';
-    }
-    return 'confirmed';
+    return restricted ? 'status-restricted' : 'confirmed';
 }
 
 function clipSegment(startAt, endAt, rangeStartMs, rangeEndMs) {
@@ -98,50 +80,49 @@ function makeRecord({
     };
 }
 
-function applyStatusTimeline(baseRecord, statusEvents, rangeEndMs) {
-    const { startAt, endAt: visibleEndAt } = baseRecord;
-    const endAt = baseRecord.isOpenTail ? rangeEndMs : visibleEndAt;
-    if (!Number.isFinite(endAt) || endAt <= startAt) {
-        return [];
-    }
-
-    let status = '';
-    let statusDescription = '';
-    for (const event of statusEvents) {
-        if (event.createdAt <= startAt) {
-            status = event.status;
-            statusDescription = event.statusDescription;
+function firstStatusAfter(events, timestamp) {
+    let start = 0;
+    let end = events.length;
+    while (start < end) {
+        const middle = Math.floor((start + end) / 2);
+        if (events[middle].createdAt <= timestamp) {
+            start = middle + 1;
         } else {
-            break;
+            end = middle;
         }
     }
+    return start;
+}
 
-    const boundaries = statusEvents.filter(
-        (event) => event.createdAt > startAt && event.createdAt < endAt
-    );
+function applyStatusTimeline(baseRecord, statusEvents) {
+    const { startAt, endAt, isOpenTail } = baseRecord;
+    if (baseRecord.sourceKind === 'unknown') {
+        return [makeRecord({ ...baseRecord, id: `${baseRecord.id}:0` })];
+    }
+
     const records = [];
     let cursor = startAt;
-    let segmentIndex = 0;
-    for (const boundary of [...boundaries, { createdAt: endAt }]) {
-        const segmentEnd = Math.min(boundary.createdAt, endAt);
-        if (segmentEnd > cursor) {
+    let boundaryIndex = firstStatusAfter(statusEvents, startAt);
+    for (;;) {
+        const status = statusEvents[boundaryIndex - 1];
+        const nextBoundary = statusEvents[boundaryIndex]?.createdAt ?? endAt;
+        const segmentEnd = Math.min(nextBoundary, endAt);
+        if (segmentEnd > cursor || (isOpenTail && startAt === endAt)) {
             records.push(
                 makeRecord({
                     ...baseRecord,
-                    id: `${baseRecord.id}:${segmentIndex++}`,
+                    id: `${baseRecord.id}:${records.length}`,
                     startAt: cursor,
                     endAt: segmentEnd,
-                    isOpenTail: baseRecord.isOpenTail && segmentEnd === endAt,
-                    status,
-                    statusDescription
+                    isOpenTail: isOpenTail && segmentEnd === endAt,
+                    status: status?.status,
+                    statusDescription: status?.statusDescription
                 })
             );
         }
-        if (boundary.createdAt < endAt) {
-            status = boundary.status;
-            statusDescription = boundary.statusDescription;
-            cursor = boundary.createdAt;
-        }
+        if (segmentEnd === endAt) break;
+        cursor = segmentEnd;
+        boundaryIndex++;
     }
     return records;
 }
@@ -152,7 +133,11 @@ function createRawSessions(rows, rangeStartMs, rangeEndMs) {
             ...row,
             createdAtMs: toTimestamp(row.createdAt || row.created_at)
         }))
-        .filter((row) => Number.isFinite(row.createdAtMs))
+        .filter(
+            (row) =>
+                Number.isFinite(row.createdAtMs) &&
+                row.createdAtMs <= rangeEndMs
+        )
         .sort((a, b) => a.createdAtMs - b.createdAtMs);
 
     const worldNames = new Map();
@@ -168,17 +153,20 @@ function createRawSessions(rows, rangeStartMs, rangeEndMs) {
     }
 
     const sessions = [];
+    let lastEventAt = rangeStartMs;
     for (const row of orderedRows) {
+        const previousEventAt = lastEventAt;
+        lastEventAt = Math.max(lastEventAt, row.createdAtMs);
+        if (row.kind === 'online') continue;
+
         const location =
-            row.kind === 'gps'
-                ? row.previousLocation || ''
-                : row.location || '';
+            row.kind === 'gps' ? row.previousLocation : row.location;
         const duration = toDuration(row.time);
         if (!location || duration <= 0) {
             continue;
         }
         const clipped = clipSegment(
-            row.createdAtMs - duration,
+            Math.max(previousEventAt, row.createdAtMs - duration),
             row.createdAtMs,
             rangeStartMs,
             rangeEndMs
@@ -203,7 +191,7 @@ function createRawSessions(rows, rangeStartMs, rangeEndMs) {
             sourceKind: row.kind
         });
     }
-    return sessions;
+    return { sessions, lastEventAt };
 }
 
 function createUnknownGaps(sessions) {
@@ -279,32 +267,35 @@ function buildFriendActivitySessions({
 }) {
     const boundedStart = Math.max(0, Number(rangeStartMs) || 0);
     const boundedEnd = Number(rangeEndMs) || Date.now();
-    const rawSessions = createRawSessions(rows, boundedStart, boundedEnd);
+    const { sessions: rawSessions, lastEventAt } = createRawSessions(
+        rows,
+        boundedStart,
+        boundedEnd
+    );
     if (currentSession?.location) {
-        const startAt = toTimestamp(currentSession.startAt);
-        if (Number.isFinite(startAt) && startAt < boundedEnd) {
-            const clipped = clipSegment(
+        const startAt = Math.max(
+            toTimestamp(currentSession.startAt),
+            lastEventAt
+        );
+        if (Number.isFinite(startAt) && startAt <= boundedEnd) {
+            rawSessions.push({
+                id: `current:${currentSession.location}:${startAt}`,
+                location: currentSession.location,
+                worldName: currentSession.worldName || '',
+                groupName: currentSession.groupName || '',
                 startAt,
-                boundedEnd,
-                boundedStart,
-                boundedEnd
-            );
-            if (clipped) {
-                rawSessions.push({
-                    id: 'current',
-                    location: currentSession.location,
-                    worldName: currentSession.worldName || '',
-                    groupName: currentSession.groupName || '',
-                    ...clipped,
-                    isOpenTail: true,
-                    sourceCreatedAt: null,
-                    sourceKind: 'current'
-                });
-            }
+                endAt: boundedEnd,
+                isOpenTail: true,
+                sourceCreatedAt: null,
+                sourceKind: 'current'
+            });
         }
     }
 
-    const unknownStartAt = toTimestamp(unknownTailStartAt);
+    const unknownStartAt = Math.max(
+        toTimestamp(unknownTailStartAt),
+        lastEventAt
+    );
     if (Number.isFinite(unknownStartAt) && unknownStartAt < boundedEnd) {
         const clipped = clipSegment(
             unknownStartAt,
@@ -336,7 +327,7 @@ function buildFriendActivitySessions({
         ...createUnknownGaps(rawSessions)
     ];
     const records = sessionsWithUnknownGaps.flatMap((session) =>
-        applyStatusTimeline(session, statusEvents, boundedEnd)
+        applyStatusTimeline(session, statusEvents)
     );
 
     return records.sort((a, b) => {
@@ -366,7 +357,7 @@ function getCurrentFriendActivitySession(
         parsed.isOffline ||
         parsed.isTraveling ||
         !Number.isFinite(startAt) ||
-        startAt >= now
+        startAt > now
     ) {
         return null;
     }
@@ -379,7 +370,11 @@ function navigateToFriendActivityPage({
     closeDialog,
     push
 }) {
-    if (!userId || typeof closeDialog !== 'function' || typeof push !== 'function') {
+    if (
+        !userId ||
+        typeof closeDialog !== 'function' ||
+        typeof push !== 'function'
+    ) {
         return false;
     }
 

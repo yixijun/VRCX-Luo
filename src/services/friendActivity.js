@@ -5,72 +5,39 @@ import {
     getFriendActivityRangeStart
 } from '../shared/utils/friendActivity';
 
-const DEFAULT_PAGE_SIZE = 25;
-const RAW_PAGE_LIMIT = 500;
 const TRACKING_STARTED_AT = Date.now();
 
 function toIso(timestamp) {
     return new Date(timestamp).toISOString();
 }
 
-async function loadFriendActivityPage({
+async function loadFriendActivityTimeline({
     userId,
     rangeDays = 30,
-    beforeAt = null,
-    limit = DEFAULT_PAGE_SIZE,
-    fullRange = false,
     currentSession = null,
     unknownTailStartAt = null,
     now = Date.now
 }) {
     if (!userId) {
-        return { items: [], hasMore: false, nextBeforeAt: null };
+        return [];
     }
 
     const nowMs = now();
     const rangeStartMs = getFriendActivityRangeStart(rangeDays, nowMs);
-    const pageEndMs = beforeAt ? Math.min(Number(beforeAt), nowMs) : nowMs;
-    // SQLite treats a negative LIMIT as unlimited.
-    const rawLimit = fullRange ? -1 : Math.max(RAW_PAGE_LIMIT, Number(limit) * 12);
+    const range = { userId, fromIso: toIso(rangeStartMs), toIso: toIso(nowMs) };
     const [rows, statusRows] = await Promise.all([
-        database.getFriendActivityRows({
-            userId,
-            fromIso: toIso(rangeStartMs),
-            beforeIso: beforeAt ? toIso(pageEndMs) : '',
-            limit: rawLimit
-        }),
-        database.getFriendActivityStatusRows({
-            userId,
-            fromIso: toIso(rangeStartMs),
-            beforeIso: beforeAt ? toIso(pageEndMs) : ''
-        })
+        database.getFriendActivityRows(range),
+        database.getFriendActivityStatusRows(range)
     ]);
 
-    const items = buildFriendActivitySessions({
+    return buildFriendActivitySessions({
         rows,
         statusRows,
         rangeStartMs,
-        rangeEndMs: pageEndMs,
-        currentSession: beforeAt ? null : currentSession,
-        unknownTailStartAt: beforeAt ? null : unknownTailStartAt
+        rangeEndMs: nowMs,
+        currentSession,
+        unknownTailStartAt
     });
-    if (fullRange) {
-        return { items, hasMore: false, nextBeforeAt: null };
-    }
-    const visibleItems = items.slice(
-        0,
-        Math.max(1, Number(limit) || DEFAULT_PAGE_SIZE)
-    );
-    const lastItem = visibleItems[visibleItems.length - 1];
-    const nextBeforeAt = lastItem
-        ? lastItem.sourceCreatedAt || lastItem.endAt || lastItem.startAt
-        : null;
-
-    return {
-        items: visibleItems,
-        hasMore: rows.length >= rawLimit || items.length > visibleItems.length,
-        nextBeforeAt
-    };
 }
 
 function getFriendActivityCurrentState(
@@ -91,7 +58,13 @@ function getFriendActivityCurrentState(
     if (currentSession && currentSession.startAt >= TRACKING_STARTED_AT) {
         return { currentSession, unknownTailStartAt: null };
     }
-    return { currentSession: null, unknownTailStartAt: TRACKING_STARTED_AT };
+    return {
+        currentSession: null,
+        unknownTailStartAt: Math.max(
+            TRACKING_STARTED_AT,
+            Number(ref.$online_for) || 0
+        )
+    };
 }
 
 async function loadFriendActivityPreview({
@@ -101,19 +74,18 @@ async function loadFriendActivityPreview({
     unknownTailStartAt = null,
     now = Date.now
 }) {
-    const result = await loadFriendActivityPage({
+    const records = await loadFriendActivityTimeline({
         userId,
         rangeDays,
-        limit: 5,
         currentSession,
         unknownTailStartAt,
         now
     });
-    return result.items;
+    return records.slice(0, 5);
 }
 
 export {
     getFriendActivityCurrentState,
-    loadFriendActivityPage,
+    loadFriendActivityTimeline,
     loadFriendActivityPreview
 };

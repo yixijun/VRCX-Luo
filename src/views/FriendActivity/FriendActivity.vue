@@ -61,7 +61,7 @@
                     size="sm"
                     class="shrink-0 bg-background/70"
                     :disabled="loading"
-                    @click="refreshLatest">
+                    @click="loadTimeline()">
                     <Loader2 v-if="loading" class="mr-1.5 size-4 animate-spin" />
                     <RefreshCw v-else class="mr-1.5 size-4" />
                     {{ t('dialog.user.activity.refresh_hint') }}
@@ -154,7 +154,7 @@
                                     {{ getStatusLabel(record.status) }}
                                 </span>
                                 <Button
-                                    v-if="record.location"
+                                    v-if="record.isKnownLocation"
                                     variant="ghost"
                                     size="icon-sm"
                                     class="size-7 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -184,17 +184,16 @@
                 v-if="canLoadMore"
                 variant="outline"
                 class="mx-auto mt-5 flex"
-                :disabled="loading || loadingMore"
+                :disabled="loading"
                 @click="loadMore">
-                <Loader2 v-if="loadingMore" class="mr-1.5 size-4 animate-spin" />
-                {{ loadingMore ? t('dialog.user.activity.room_activity.loading_more') : t('common.load_more') }}
+                {{ t('common.load_more') }}
             </Button>
         </div>
     </div>
 </template>
 
 <script setup>
-    import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+    import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
     import { useRoute, useRouter } from 'vue-router';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
@@ -208,7 +207,7 @@
     import { accessTypeLocaleKeyMap } from '@/shared/constants';
     import { prefersReducedMotion } from '@/shared/utils/motion';
     import { copyToClipboard, parseLocation, timeToText, translateAccessType } from '@/shared/utils';
-    import { getFriendActivityCurrentState, loadFriendActivityPage } from '@/services/friendActivity';
+    import { getFriendActivityCurrentState, loadFriendActivityTimeline } from '@/services/friendActivity';
     import { useFriendStore, useUserStore } from '@/stores';
     import { useWorldStore } from '@/stores/world';
     import { showWorldDialog } from '@/coordinators/worldCoordinator';
@@ -232,19 +231,16 @@
     const listRef = ref(null);
     const normalizePeriod = (value) => (['7', '30', '90', '365', 'all'].includes(String(value)) ? String(value) : '30');
     const selectedPeriod = ref(normalizePeriod(props.initialPeriod || route.query.period));
-    const records = ref([]);
+    const records = shallowRef([]);
     const loading = ref(false);
-    const loadingMore = ref(false);
     const loadFailed = ref(false);
-    const hasMore = ref(false);
-    const cursor = ref(null);
     const hasNewRecords = ref(false);
     const showUnknown = ref(true);
     const showSuspectedPrivate = ref(true);
     const searchText = ref('');
     const searchQuery = computed(() => searchText.value.trim().toLowerCase());
     const isSearching = computed(() => Boolean(searchQuery.value));
-    const searchResultLimit = ref(pageSize);
+    const visibleLimit = ref(pageSize);
     const expandedRecordId = ref('');
     const liveNow = ref(Date.now());
     let requestId = 0;
@@ -269,49 +265,36 @@
             );
         });
     });
-    const visibleRecords = computed(() =>
-        isSearching.value ? filteredRecords.value.slice(0, searchResultLimit.value) : filteredRecords.value
-    );
-    const canLoadMore = computed(() =>
-        isSearching.value ? filteredRecords.value.length > searchResultLimit.value : hasMore.value
-    );
+    const visibleRecords = computed(() => filteredRecords.value.slice(0, visibleLimit.value));
+    const canLoadMore = computed(() => filteredRecords.value.length > visibleLimit.value);
     const rangeDays = computed(() => (selectedPeriod.value === 'all' ? 0 : Number(selectedPeriod.value)));
 
-    function getCurrentSession() {
+    function getCurrentSession(snapshotAt) {
         const location = friendRef.value?.location || '';
         const worldId = parseLocation(location).worldId;
         const worldName = worldStore.cachedWorlds.get(worldId)?.name || '';
-        return getFriendActivityCurrentState(friendRef.value, worldName, '', liveNow.value);
+        return getFriendActivityCurrentState(friendRef.value, worldName, '', snapshotAt);
     }
 
-    async function loadPage({ reset = true, silent = false } = {}) {
+    async function loadTimeline({ silent = false } = {}) {
         const currentRequestId = ++requestId;
+        const snapshotAt = Date.now();
+        const previousFirstId = records.value[0]?.id;
         loadFailed.value = false;
-        if (reset) {
-            if (!silent) loading.value = true;
-        } else {
-            loadingMore.value = true;
-        }
+        if (!silent) loading.value = true;
         try {
-            const result = await loadFriendActivityPage({
+            const timeline = await loadFriendActivityTimeline({
                 userId: userId.value,
                 rangeDays: rangeDays.value,
-                beforeAt: reset ? null : cursor.value,
-                limit: pageSize,
-                fullRange: isSearching.value,
-                ...(reset ? getCurrentSession() : { currentSession: null, unknownTailStartAt: null }),
-                now: () => liveNow.value
+                ...getCurrentSession(snapshotAt),
+                now: () => snapshotAt
             });
             if (currentRequestId !== requestId) return;
-            if (reset) {
-                records.value = result.items;
-            } else {
-                const existing = new Set(records.value.map((record) => record.id));
-                records.value = [...records.value, ...result.items.filter((record) => !existing.has(record.id))];
+            records.value = timeline;
+            liveNow.value = Date.now();
+            if (previousFirstId && timeline[0]?.id !== previousFirstId && listRef.value?.scrollTop > 12) {
+                hasNewRecords.value = true;
             }
-            cursor.value = result.nextBeforeAt;
-            hasMore.value = result.hasMore && result.items.length > 0;
-            return result;
         } catch (error) {
             if (currentRequestId === requestId) {
                 loadFailed.value = true;
@@ -320,48 +303,12 @@
         } finally {
             if (currentRequestId === requestId) {
                 loading.value = false;
-                loadingMore.value = false;
             }
         }
     }
 
-    async function refreshLatest() {
-        if (isSearching.value) {
-            await loadPage();
-            return;
-        }
-        const previousFirstId = records.value[0]?.id || '';
-        const previousRecords = records.value;
-        const previousCursor = cursor.value;
-        const previousHasMore = hasMore.value;
-        const result = await loadPage({ reset: true, silent: true });
-        if (!result) return;
-        if (previousRecords.length > result.items.length) {
-            const merged = new Map();
-            for (const record of [...result.items, ...previousRecords]) {
-                merged.set(record.id, record);
-            }
-            records.value = [...merged.values()].sort((a, b) => getRecordSortTime(b) - getRecordSortTime(a));
-            cursor.value = previousCursor;
-            hasMore.value = previousHasMore;
-        }
-        if (!previousFirstId || result.items[0]?.id === previousFirstId) return;
-        if ((listRef.value?.scrollTop || 0) > 12) {
-            hasNewRecords.value = true;
-        }
-    }
-
-    function getRecordSortTime(record) {
-        return record.isOpenTail ? liveNow.value : record.endAt || 0;
-    }
-
-    async function loadMore() {
-        if (isSearching.value) {
-            searchResultLimit.value += pageSize;
-            return;
-        }
-        if (!hasMore.value || loadingMore.value || !cursor.value) return;
-        await loadPage({ reset: false });
+    function loadMore() {
+        visibleLimit.value += pageSize;
     }
 
     function jumpToTop() {
@@ -463,8 +410,8 @@
             if (period) selectedPeriod.value = normalizePeriod(period);
         }
     );
-    watch([searchQuery, selectedPeriod, userId], () => {
-        searchResultLimit.value = pageSize;
+    watch([searchQuery, selectedPeriod, userId, showUnknown, showSuspectedPrivate], () => {
+        visibleLimit.value = pageSize;
         if (listRef.value) listRef.value.scrollTop = 0;
     });
     watch(
@@ -474,22 +421,20 @@
             friendRef.value?.state,
             friendRef.value?.$location_at
         ],
-        () => void refreshLatest()
+        () => void loadTimeline({ silent: true })
     );
-    watch([selectedPeriod, userId, isSearching], () => {
+    watch([selectedPeriod, userId], () => {
         records.value = [];
         expandedRecordId.value = '';
         hasNewRecords.value = false;
-        hasMore.value = false;
-        cursor.value = null;
-        void loadPage();
+        void loadTimeline();
     });
 
     onMounted(() => {
         liveTimer = setInterval(() => {
             liveNow.value = Date.now();
         }, 1000);
-        void loadPage({ reset: true });
+        void loadTimeline();
     });
 
     onBeforeUnmount(() => {

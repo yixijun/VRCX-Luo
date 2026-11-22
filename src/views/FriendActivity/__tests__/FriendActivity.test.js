@@ -4,12 +4,15 @@ import { ref } from 'vue';
 
 import FriendActivity from '../FriendActivity.vue';
 
-const { getRows } = vi.hoisted(() => ({ getRows: vi.fn() }));
+const { getRows, getStatusRows } = vi.hoisted(() => ({
+    getRows: vi.fn(),
+    getStatusRows: vi.fn()
+}));
 
 vi.mock('@/services/database', () => ({
     database: {
         getFriendActivityRows: getRows,
-        getFriendActivityStatusRows: async () => []
+        getFriendActivityStatusRows: getStatusRows
     }
 }));
 vi.mock('vue-router', () => ({
@@ -41,13 +44,14 @@ let wrapper;
 afterEach(() => {
     wrapper?.unmount();
     getRows.mockReset();
+    getStatusRows.mockReset();
 });
 
-function openRoomActivity(rows) {
-    getRows.mockImplementation(async ({ fromIso, limit }) => {
-        const inRange = rows.filter((row) => row.createdAt >= fromIso);
-        return limit < 0 ? inRange : inRange.slice(0, limit);
-    });
+function openRoomActivity(rows, statuses = []) {
+    getRows.mockImplementation(async ({ fromIso, toIso }) =>
+        rows.filter((row) => row.createdAt >= fromIso && row.createdAt <= toIso)
+    );
+    getStatusRows.mockResolvedValue(statuses);
     wrapper = mount(FriendActivity, {
         props: { userId: 'usr_friend', embedded: true }
     });
@@ -66,7 +70,7 @@ function makeVisit(index, names = {}) {
     };
 }
 
-test('finds an older room outside the initial fetch by name, group, or instance ID', async () => {
+test('finds an older room outside the visible page by name, group, or instance ID', async () => {
     const rows = Array.from({ length: 501 }, (_, index) => makeVisit(index));
     rows.push(
         makeVisit(501, {
@@ -89,9 +93,7 @@ test('finds an older room outside the initial fetch by name, group, or instance 
         expect(view.findAll('article')).toHaveLength(1);
         expect(view.get('article').text()).toContain('Café Lounge');
     }
-    expect(getRows.mock.calls.map(([options]) => options.limit)).toEqual([
-        500, -1
-    ]);
+    expect(getRows).toHaveBeenCalledTimes(1);
 
     await view.setProps({ initialPeriod: '7' });
     await flushPromises();
@@ -122,5 +124,29 @@ test('paginates the matching rooms and keeps unknown locations out of the result
         .find((button) => button.text() === 'common.load_more');
     await more.trigger('click');
     expect(view.findAll('article')).toHaveLength(30);
-    expect(getRows).toHaveBeenCalledTimes(2);
+    expect(getRows).toHaveBeenCalledTimes(1);
+});
+
+test('keeps both slices of a visit split by a status change across the page boundary', async () => {
+    const rows = Array.from({ length: 24 }, (_, index) => makeVisit(index));
+    rows.push(makeVisit(24, { worldName: '房间跨页', time: 35 * 60_000 }));
+    const view = openRoomActivity(rows, [
+        {
+            createdAt: new Date(Date.now() - 40 * 60_000).toISOString(),
+            status: 'busy'
+        }
+    ]);
+    await flushPromises();
+    expect(
+        view.findAll('article').filter((row) => row.text().includes('房间跨页'))
+    ).toHaveLength(1);
+
+    await view
+        .findAll('button')
+        .find((button) => button.text() === 'common.load_more')
+        .trigger('click');
+    await flushPromises();
+    expect(
+        view.findAll('article').filter((row) => row.text().includes('房间跨页'))
+    ).toHaveLength(2);
 });

@@ -2,14 +2,8 @@ import { dbVars } from '../database';
 import sqliteService from '../sqlite.js';
 
 const friendActivity = {
-    async getFriendActivityRows({
-        userId,
-        fromIso,
-        beforeIso = '',
-        limit = 500
-    }) {
+    async getFriendActivityRows({ userId, fromIso, toIso }) {
         const results = [];
-        const beforeQuery = beforeIso ? 'AND created_at < @beforeIso' : '';
         await sqliteService.execute(
             (row) => {
                 results.push({
@@ -27,27 +21,25 @@ const friendActivity = {
              FROM (
                  SELECT 'gps' AS kind, id AS source_id, created_at, location, world_name, previous_location, time, group_name
                  FROM ${dbVars.userPrefix}_feed_gps
-                 WHERE user_id = @userId AND created_at >= @fromIso ${beforeQuery}
+                 WHERE user_id = @userId AND created_at BETWEEN @fromIso AND @toIso
                  UNION ALL
-                 SELECT 'offline' AS kind, id AS source_id, created_at, location, world_name, '' AS previous_location, time, group_name
+                 SELECT CASE type WHEN 'Online' THEN 'online' ELSE 'offline' END AS kind,
+                        id AS source_id, created_at, location, world_name, '' AS previous_location, time, group_name
                  FROM ${dbVars.userPrefix}_feed_online_offline
-                 WHERE user_id = @userId AND type = 'Offline' AND created_at >= @fromIso ${beforeQuery}
+                 WHERE user_id = @userId AND type IN ('Online', 'Offline') AND created_at BETWEEN @fromIso AND @toIso
              )
-             ORDER BY created_at DESC, source_id DESC
-             LIMIT @limit`,
+             ORDER BY created_at ASC, CASE kind WHEN 'gps' THEN 0 WHEN 'offline' THEN 1 ELSE 2 END, source_id ASC`,
             {
                 '@userId': userId,
                 '@fromIso': fromIso,
-                ...(beforeIso ? { '@beforeIso': beforeIso } : {}),
-                '@limit': limit
+                '@toIso': toIso
             }
         );
         return results;
     },
 
-    async getFriendActivityStatusRows({ userId, fromIso, beforeIso = '' }) {
+    async getFriendActivityStatusRows({ userId, fromIso, toIso }) {
         const results = [];
-        const beforeQuery = beforeIso ? 'AND created_at < @beforeIso' : '';
         await sqliteService.execute(
             (row) => {
                 results.push({
@@ -56,23 +48,24 @@ const friendActivity = {
                     statusDescription: row[2] || ''
                 });
             },
-            `SELECT created_at, status, status_description
-             FROM (
+            `SELECT created_at, status, status_description FROM (
+                 SELECT * FROM (
+                     SELECT created_at, status, status_description, id
+                     FROM ${dbVars.userPrefix}_feed_status
+                     WHERE user_id = @userId AND created_at < @fromIso
+                     ORDER BY created_at DESC, id DESC
+                     LIMIT 1
+                 )
+                 UNION ALL
                  SELECT created_at, status, status_description, id
                  FROM ${dbVars.userPrefix}_feed_status
-                 WHERE user_id = @userId AND created_at < @fromIso
-                 ORDER BY created_at DESC, id DESC
-                 LIMIT 1
+                 WHERE user_id = @userId AND created_at BETWEEN @fromIso AND @toIso
              )
-             UNION ALL
-             SELECT created_at, status, status_description
-             FROM ${dbVars.userPrefix}_feed_status
-             WHERE user_id = @userId AND created_at >= @fromIso ${beforeQuery}
-             ORDER BY created_at ASC`,
+             ORDER BY created_at ASC, id ASC`,
             {
                 '@userId': userId,
                 '@fromIso': fromIso,
-                ...(beforeIso ? { '@beforeIso': beforeIso } : {})
+                '@toIso': toIso
             }
         );
         return results;
