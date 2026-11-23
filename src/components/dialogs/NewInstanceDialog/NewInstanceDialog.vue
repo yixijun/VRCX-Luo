@@ -43,24 +43,14 @@
                                                 buildInstance();
                                             }
                                         ">
-                                        <ToggleGroupItem value="public">{{
-                                            t('dialog.new_instance.access_type_public')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="group">{{
-                                            t('dialog.new_instance.access_type_group')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="friends+">{{
-                                            t('dialog.new_instance.access_type_friend_plus')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="friends">{{
-                                            t('dialog.new_instance.access_type_friend')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="invite+">{{
-                                            t('dialog.new_instance.access_type_invite_plus')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="invite">{{
-                                            t('dialog.new_instance.access_type_invite')
-                                        }}</ToggleGroupItem>
+                                        <ToggleGroupItem
+                                            v-for="option in accessOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                            class="gap-1">
+                                            <component :is="option.icon" class="size-3.5" aria-hidden="true" />
+                                            {{ t(option.label) }}
+                                        </ToggleGroupItem>
                                     </ToggleGroup>
                                 </FieldContent>
                             </Field>
@@ -81,18 +71,14 @@
                                                 buildInstance();
                                             }
                                         ">
-                                        <ToggleGroupItem value="US West">{{
-                                            t('dialog.new_instance.region_usw')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="US East">{{
-                                            t('dialog.new_instance.region_use')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="Europe">{{
-                                            t('dialog.new_instance.region_eu')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="Japan">{{
-                                            t('dialog.new_instance.region_jp')
-                                        }}</ToggleGroupItem>
+                                        <ToggleGroupItem
+                                            v-for="option in regionOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                            class="gap-1">
+                                            <span class="flags" :class="option.flag" aria-hidden="true" />
+                                            {{ t(option.label) }}
+                                        </ToggleGroupItem>
                                     </ToggleGroup>
                                 </FieldContent>
                             </Field>
@@ -340,24 +326,14 @@
                                                 buildLegacyInstance();
                                             }
                                         ">
-                                        <ToggleGroupItem value="public">{{
-                                            t('dialog.new_instance.access_type_public')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="group">{{
-                                            t('dialog.new_instance.access_type_group')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="friends+">{{
-                                            t('dialog.new_instance.access_type_friend_plus')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="friends">{{
-                                            t('dialog.new_instance.access_type_friend')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="invite+">{{
-                                            t('dialog.new_instance.access_type_invite_plus')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="invite">{{
-                                            t('dialog.new_instance.access_type_invite')
-                                        }}</ToggleGroupItem>
+                                        <ToggleGroupItem
+                                            v-for="option in accessOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                            class="gap-1">
+                                            <component :is="option.icon" class="size-3.5" aria-hidden="true" />
+                                            {{ t(option.label) }}
+                                        </ToggleGroupItem>
                                     </ToggleGroup>
                                 </FieldContent>
                             </Field>
@@ -378,18 +354,14 @@
                                                 buildLegacyInstance();
                                             }
                                         ">
-                                        <ToggleGroupItem value="US West">{{
-                                            t('dialog.new_instance.region_usw')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="US East">{{
-                                            t('dialog.new_instance.region_use')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="Europe">{{
-                                            t('dialog.new_instance.region_eu')
-                                        }}</ToggleGroupItem>
-                                        <ToggleGroupItem value="Japan">{{
-                                            t('dialog.new_instance.region_jp')
-                                        }}</ToggleGroupItem>
+                                        <ToggleGroupItem
+                                            v-for="option in regionOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                            class="gap-1">
+                                            <span class="flags" :class="option.flag" aria-hidden="true" />
+                                            {{ t(option.label) }}
+                                        </ToggleGroupItem>
                                     </ToggleGroup>
                                 </FieldContent>
                             </Field>
@@ -626,7 +598,7 @@
     import { Field, FieldContent, FieldGroup, FieldLabel } from '@/components/ui/field';
     import { computed, ref, toRef, useId } from 'vue';
     import { Button } from '@/components/ui/button';
-    import { Check as CheckIcon } from 'lucide-vue-next';
+    import { Check as CheckIcon, Globe, Mail, MailPlus, UserRound, UserRoundPlus, UsersRound } from 'lucide-vue-next';
     import { Checkbox } from '@/components/ui/checkbox';
     import { InputGroupField } from '@/components/ui/input-group';
     import { Label } from '@/components/ui/label';
@@ -665,6 +637,20 @@
 
     const { t } = useI18n();
     const optionId = useId();
+    const accessOptions = [
+        { value: 'public', label: 'dialog.new_instance.access_type_public', icon: Globe },
+        { value: 'group', label: 'dialog.new_instance.access_type_group', icon: UsersRound },
+        { value: 'friends+', label: 'dialog.new_instance.access_type_friend_plus', icon: UserRoundPlus },
+        { value: 'friends', label: 'dialog.new_instance.access_type_friend', icon: UserRound },
+        { value: 'invite+', label: 'dialog.new_instance.access_type_invite_plus', icon: MailPlus },
+        { value: 'invite', label: 'dialog.new_instance.access_type_invite', icon: Mail }
+    ];
+    const regionOptions = [
+        { value: 'US West', label: 'dialog.new_instance.region_usw', flag: 'usw' },
+        { value: 'US East', label: 'dialog.new_instance.region_use', flag: 'use' },
+        { value: 'Europe', label: 'dialog.new_instance.region_eu', flag: 'eu' },
+        { value: 'Japan', label: 'dialog.new_instance.region_jp', flag: 'jp' }
+    ];
 
     const { vipFriends, onlineFriends, activeFriends, offlineFriends } = storeToRefs(useFriendStore());
     const { currentUserGroups } = storeToRefs(useGroupStore());
