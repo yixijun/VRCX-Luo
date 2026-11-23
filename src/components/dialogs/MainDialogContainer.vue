@@ -282,11 +282,12 @@
 <template>
     <Dialog v-if="renderedType" v-model:open="isOpen">
         <DialogContent
+            class="gap-2"
             :class="[dialogClass, dialogMotionClass]"
             :style="[dialogMotionStyle, dialogProfileStyle]"
             :show-close-button="false"
             @pointerDownOutside="handlePointerDownOutside">
-            <Breadcrumb v-if="shouldShowBreadcrumbs" class="mb-2 flex-shrink-0">
+            <Breadcrumb v-if="shouldShowBreadcrumbs" class="shrink-0">
                 <BreadcrumbList>
                     <TooltipWrapper :content="backCrumbLabel" :disabled="!backCrumbLabel" :delayDuration="500">
                         <Button variant="ghost" size="icon-sm" @click="handleBreadcrumbClick(dialogCrumbs.length - 2)">
