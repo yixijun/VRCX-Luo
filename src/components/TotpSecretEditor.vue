@@ -3,28 +3,29 @@
         <p class="text-xs text-muted-foreground">{{ t('totp.local_storage') }}</p>
         <div v-if="saved" class="space-y-2">
             <p class="text-xs text-muted-foreground">{{ t('totp.saved') }}</p>
-            <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
-                <div :id="codePreviewId" aria-live="off">
-                    <p class="text-xs text-muted-foreground">{{ t('totp.current_code') }}</p>
-                    <p v-if="showCode && code" data-testid="totp-code" class="font-mono text-2xl tracking-widest select-text">
-                        {{ code }}
-                    </p>
-                    <p v-else class="font-mono text-2xl tracking-widest text-muted-foreground" aria-hidden="true">••••••</p>
-                    <p v-if="showCode && code" class="text-xs text-muted-foreground">
-                        {{ t('totp.expires_in', { seconds: remaining }) }}
-                    </p>
-                </div>
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    :disabled="busy || !previewActive"
-                    :aria-expanded="showCode"
-                    :aria-controls="codePreviewId"
-                    @click="toggleCode">
-                    {{ t(showCode ? 'totp.hide_code' : 'totp.show_code') }}
-                </Button>
-            </div>
+            <button
+                type="button"
+                data-testid="totp-code-preview"
+                class="block w-full cursor-pointer touch-manipulation select-none rounded-md border p-3 text-left hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default"
+                :disabled="!canUseCode"
+                :title="t('totp.code_gestures')"
+                :aria-label="t(showCode ? 'totp.hide_code' : 'totp.show_code')"
+                :aria-expanded="showCode"
+                :aria-controls="codePreviewId"
+                :aria-describedby="showCode && code ? codePreviewId : undefined"
+                @click="handleCodeClick"
+                @dblclick.prevent="handleCodeDoubleClick"
+                @keydown.ctrl.c.exact.prevent="copyCurrentCode"
+                @keydown.meta.c.exact.prevent="copyCurrentCode">
+                <span class="pointer-events-none block text-xs text-muted-foreground">{{ t('totp.current_code') }}</span>
+                <span :id="codePreviewId" class="pointer-events-none block font-mono text-2xl tracking-widest">
+                    <span v-if="showCode && code" data-testid="totp-code">{{ code }}</span>
+                    <span v-else class="text-muted-foreground" aria-hidden="true">••••••</span>
+                </span>
+                <span v-if="showCode && code" class="pointer-events-none block text-xs text-muted-foreground">
+                    {{ t('totp.expires_in', { seconds: remaining }) }}
+                </span>
+            </button>
         </div>
         <InputGroupField
             v-model="secret"
@@ -59,11 +60,12 @@
 </template>
 
 <script setup>
-    import { onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue';
+    import { computed, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { Button } from '@/components/ui/button';
     import { Switch } from '@/components/ui/switch';
     import { InputGroupField } from '@/components/ui/input-group';
+    import { copyToClipboard } from '@/shared/utils/appActions';
     import { generateTotp, parseTotpSecret } from '../services/totp';
     import {
         hasTotpSecret,
@@ -89,13 +91,22 @@
     const error = ref('');
     const allowLoginFill = ref(false);
     const permissionReady = ref(false);
+    const canUseCode = computed(() => props.previewActive && Boolean(props.identity) && saved.value && !busy.value);
     const toggleId = useId();
     const codePreviewId = useId();
     let revision = 0;
     let previewRevision = 0;
     let timer;
+    let clickTimer;
+    let visibleBeforeClick;
     let currentSecret = null;
     let lastPeriod = -1;
+    const periodAt = (now) => Math.floor(now / 30000);
+
+    function clearCodeClick() {
+        clearTimeout(clickTimer);
+        visibleBeforeClick = undefined;
+    }
 
     function hideCode() {
         previewRevision++;
@@ -106,11 +117,16 @@
         lastPeriod = -1;
     }
 
+    function resetCodePreview() {
+        clearCodeClick();
+        hideCode();
+    }
+
     async function tick() {
         const current = previewRevision;
         const now = Date.now();
         remaining.value = 30 - (Math.floor(now / 1000) % 30);
-        const period = Math.floor(now / 30000);
+        const period = periodAt(now);
         if (!currentSecret || period === lastPeriod) return;
         lastPeriod = period;
         code.value = '';
@@ -119,7 +135,7 @@
             if (
                 current === previewRevision &&
                 lastPeriod === period &&
-                Math.floor(Date.now() / 30000) === period
+                periodAt(Date.now()) === period
             )
                 code.value = value;
         } catch {
@@ -135,7 +151,7 @@
             hideCode();
             return;
         }
-        if (!props.previewActive || !props.identity || !saved.value || busy.value) return;
+        if (!canUseCode.value) return;
         const current = ++previewRevision;
         showCode.value = true;
         error.value = '';
@@ -158,11 +174,56 @@
         }
     }
 
+    function handleCodeClick(event) {
+        if (!canUseCode.value) return;
+        if (event.detail === 0) {
+            clearCodeClick();
+            void toggleCode();
+            return;
+        }
+        clearTimeout(clickTimer);
+        if (event.detail !== 1) return;
+        visibleBeforeClick = showCode.value;
+        clickTimer = setTimeout(() => void toggleCode(), 400);
+    }
+
+    function handleCodeDoubleClick() {
+        const previousVisibility = visibleBeforeClick;
+        clearCodeClick();
+        // A system double-click can arrive after the single-click timer fires.
+        if (previousVisibility !== undefined && previousVisibility !== showCode.value) {
+            void toggleCode();
+        }
+        void copyCurrentCode();
+    }
+
+    async function copyCurrentCode() {
+        if (!canUseCode.value) return;
+        const current = previewRevision;
+        try {
+            const stored = currentSecret ?? (await getTotpSecret(props.identity));
+            if (current !== previewRevision || !stored) return;
+
+            let now = Date.now();
+            let value = await generateTotp(stored, { now });
+            const latest = Date.now();
+            if (current === previewRevision && periodAt(latest) !== periodAt(now)) {
+                now = latest;
+                value = await generateTotp(stored, { now });
+            }
+            if (current === previewRevision && periodAt(Date.now()) === periodAt(now)) {
+                copyToClipboard(value);
+            }
+        } catch {
+            if (current === previewRevision) error.value = t('totp.storage_unavailable');
+        }
+    }
+
     watch(
         () => props.identity,
         async () => {
             const current = ++revision;
-            hideCode();
+            resetCodePreview();
             secret.value = '';
             saved.value = false;
             allowLoginFill.value = false;
@@ -183,13 +244,13 @@
     );
 
     watch(() => props.previewActive, (active) => {
-        if (!active) hideCode();
+        if (!active) resetCodePreview();
     });
-    onDeactivated(hideCode);
+    onDeactivated(resetCodePreview);
 
     onBeforeUnmount(() => {
         revision++;
-        hideCode();
+        resetCodePreview();
         secret.value = '';
     });
 
@@ -223,7 +284,7 @@
         }
         busy.value = true;
         error.value = '';
-        hideCode();
+        resetCodePreview();
         const current = revision;
         try {
             await saveTotpSecret(props.identity, parsed);
@@ -242,7 +303,7 @@
         if (busy.value || !props.identity) return;
         busy.value = true;
         const current = ++revision;
-        hideCode();
+        resetCodePreview();
         try {
             await removeTotpSecret(props.identity);
             if (current !== revision) return;

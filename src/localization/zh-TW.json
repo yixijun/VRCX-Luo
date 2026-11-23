@@ -3841,6 +3841,7 @@
         "current_code": "目前一次性驗證碼",
         "show_code": "顯示驗證碼",
         "hide_code": "隱藏驗證碼",
+        "code_gestures": "單擊顯示或隱藏，雙擊複製",
         "expires_in": "{seconds} 秒後更新",
         "choose_method": "選擇驗證方式",
         "available_methods": "請選擇電子郵件或 TOTP。僅支援伺服器允許的驗證方式。",

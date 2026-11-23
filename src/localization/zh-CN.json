@@ -4429,6 +4429,7 @@
         "current_code": "当前一次性验证码",
         "show_code": "显示验证码",
         "hide_code": "隐藏验证码",
+        "code_gestures": "单击显示或隐藏，双击复制",
         "expires_in": "{seconds} 秒后刷新",
         "choose_method": "选择验证方式",
         "available_methods": "请选择邮箱或 TOTP。仅支持服务器允许的验证方式。",

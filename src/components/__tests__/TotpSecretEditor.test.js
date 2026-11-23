@@ -7,9 +7,13 @@ const mocks = vi.hoisted(() => ({
     remove: vi.fn(),
     getPermission: vi.fn(),
     setPermission: vi.fn(),
-    generate: vi.fn()
+    generate: vi.fn(),
+    copyToClipboard: vi.fn()
 }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key) => key }) }));
+vi.mock('@/shared/utils/appActions', () => ({
+    copyToClipboard: mocks.copyToClipboard
+}));
 vi.mock('../../services/totpSecrets', () => ({
     hasTotpSecret: mocks.has,
     getTotpSecret: mocks.get,
@@ -45,6 +49,16 @@ const identity = {
     endpoint: 'https://api.vrchat.cloud/api/1'
 };
 const key = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+
+function preview(wrapper) {
+    return wrapper.get('[data-testid=totp-code-preview]');
+}
+
+function dispatchClick(region, type, detail) {
+    region.element.dispatchEvent(
+        new MouseEvent(type, { detail, bubbles: true, cancelable: true })
+    );
+}
 
 function button(wrapper, label) {
     return wrapper.findAll('button').find((item) => item.text() === label);
@@ -93,16 +107,64 @@ describe('TOTP settings editor', () => {
         expect(mocks.get).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
 
-        await button(wrapper, 'totp.show_code').trigger('click');
+        dispatchClick(preview(wrapper), 'click', 1);
+        await vi.advanceTimersByTimeAsync(400);
         await flushPromises();
         expect(wrapper.get('[data-testid=totp-code]').text()).toBe('123456');
-        expect(
-            button(wrapper, 'totp.hide_code').attributes('aria-expanded')
-        ).toBe('true');
+        expect(preview(wrapper).attributes('aria-expanded')).toBe('true');
 
-        await button(wrapper, 'totp.hide_code').trigger('click');
+        dispatchClick(preview(wrapper), 'click', 1);
+        await vi.advanceTimersByTimeAsync(400);
         expect(wrapper.find('[data-testid=totp-code]').exists()).toBe(false);
         expect(vi.getTimerCount()).toBe(0);
+        wrapper.unmount();
+    });
+
+    test.each([false, true])(
+        'double-click copies the code with visibility unchanged from %s',
+        async (revealed) => {
+            vi.useFakeTimers();
+            mocks.has.mockResolvedValue(true);
+            mocks.get.mockResolvedValue(key);
+            const wrapper = mount(TotpSecretEditor, { props: { identity } });
+            await flushPromises();
+            const region = preview(wrapper);
+            if (revealed) {
+                await region.trigger('click');
+                await flushPromises();
+            }
+
+            dispatchClick(region, 'click', 1);
+            dispatchClick(region, 'click', 2);
+            dispatchClick(region, 'dblclick', 2);
+            await flushPromises();
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(mocks.copyToClipboard).toHaveBeenCalledExactlyOnceWith(
+                '123456'
+            );
+            expect(wrapper.find('[data-testid=totp-code]').exists()).toBe(
+                revealed
+            );
+            wrapper.unmount();
+        }
+    );
+
+    test('keeps a delayed copy from reaching the clipboard after leaving the tab', async () => {
+        const result = Promise.withResolvers();
+        mocks.has.mockResolvedValue(true);
+        mocks.get.mockResolvedValue(key);
+        mocks.generate.mockReturnValueOnce(result.promise);
+        const wrapper = mount(TotpSecretEditor, { props: { identity } });
+        await flushPromises();
+        dispatchClick(preview(wrapper), 'dblclick', 2);
+        await flushPromises();
+
+        await wrapper.setProps({ previewActive: false });
+        result.resolve('123456');
+        await flushPromises();
+
+        expect(mocks.copyToClipboard).not.toHaveBeenCalled();
         wrapper.unmount();
     });
 
@@ -115,7 +177,7 @@ describe('TOTP settings editor', () => {
         await flushPromises();
         expect(mocks.save).toHaveBeenCalledWith(identity, key);
         expect(wrapper.find('[data-testid=totp-code]').exists()).toBe(false);
-        expect(button(wrapper, 'totp.show_code')).toBeDefined();
+        expect(preview(wrapper)).toBeDefined();
         expect(wrapper.find('input[type=password]').element.value).toBe('');
         wrapper.unmount();
     });
@@ -126,7 +188,7 @@ describe('TOTP settings editor', () => {
         mocks.get.mockResolvedValue(key);
         const wrapper = mount(TotpSecretEditor, { props: { identity } });
         await flushPromises();
-        await button(wrapper, 'totp.show_code').trigger('click');
+        await preview(wrapper).trigger('click');
         await flushPromises();
         expect(mocks.generate).toHaveBeenCalledTimes(1);
         mocks.generate.mockResolvedValue('654321');
@@ -157,7 +219,7 @@ describe('TOTP settings editor', () => {
         mocks.get.mockResolvedValue(key);
         const wrapper = mount(TotpSecretEditor, { props: { identity } });
         await flushPromises();
-        await button(wrapper, 'totp.show_code').trigger('click');
+        await preview(wrapper).trigger('click');
         await flushPromises();
         expect(wrapper.get('[data-testid=totp-code]').text()).toBe('123456');
         await button(wrapper, 'totp.remove').trigger('click');
@@ -178,7 +240,7 @@ describe('TOTP settings editor', () => {
         );
         const wrapper = mount(TotpSecretEditor, { props: { identity } });
         await flushPromises();
-        await button(wrapper, 'totp.show_code').trigger('click');
+        await preview(wrapper).trigger('click');
         await flushPromises();
         mocks.get.mockResolvedValue(null);
         await wrapper.setProps({ identity: { ...identity, username: 'bob' } });
@@ -186,9 +248,7 @@ describe('TOTP settings editor', () => {
         complete('123456');
         await flushPromises();
         expect(wrapper.find('[data-testid=totp-code]').exists()).toBe(false);
-        expect(
-            button(wrapper, 'totp.show_code').attributes('aria-expanded')
-        ).toBe('false');
+        expect(preview(wrapper).attributes('aria-expanded')).toBe('false');
         wrapper.unmount();
     });
 
@@ -198,16 +258,14 @@ describe('TOTP settings editor', () => {
         mocks.get.mockResolvedValue(key);
         const wrapper = mount(TotpSecretEditor, { props: { identity } });
         await flushPromises();
-        await button(wrapper, 'totp.show_code').trigger('click');
+        await preview(wrapper).trigger('click');
         await flushPromises();
         expect(wrapper.get('[data-testid=totp-code]').text()).toBe('123456');
 
         await wrapper.setProps({ previewActive: false });
         await wrapper.setProps({ previewActive: true });
         expect(wrapper.find('[data-testid=totp-code]').exists()).toBe(false);
-        expect(
-            button(wrapper, 'totp.show_code').attributes('aria-expanded')
-        ).toBe('false');
+        expect(preview(wrapper).attributes('aria-expanded')).toBe('false');
         expect(vi.getTimerCount()).toBe(0);
         wrapper.unmount();
     });
