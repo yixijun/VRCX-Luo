@@ -60,9 +60,11 @@
             <div class="flex flex-wrap items-center gap-x-6 gap-y-3 @xl:gap-x-8">
                 <div
                     class="size-40 shrink-0 rounded-full bg-muted @xl:size-44"
+                    :class="{ 'cursor-pointer': pie.slices.length }"
                     :style="{ backgroundImage: pie.gradient }"
                     role="img"
-                    :aria-label="t('view.charts.relationship_playtime.friend_durations')" />
+                    :aria-label="t('view.charts.relationship_playtime.friend_durations')"
+                    @click="selectPieSlice" />
                 <div class="min-w-0 max-w-sm flex-[1_1_15rem]">
                     <dl class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5 text-sm">
                         <dt class="font-semibold">{{ t('view.charts.relationship_playtime.total') }}</dt>
@@ -174,5 +176,20 @@
 
     function toggleFriend(userId) {
         selectedFriendId.value = selectedFriendId.value === userId ? '' : userId;
+    }
+
+    function selectPieSlice(event) {
+        const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+        if (!width || !height) return;
+        const x = (event.clientX - left) / width - 0.5;
+        const y = (event.clientY - top) / height - 0.5;
+        const radiusSquared = x * x + y * y;
+        if (radiusSquared === 0 || radiusSquared > 0.25) return;
+
+        // Match the painted gradient, which starts at twelve o'clock and runs clockwise.
+        const turn = Math.atan2(x, -y) / (2 * Math.PI);
+        const position = turn < 0 ? turn + 1 : turn;
+        const slice = pie.value.slices.find(({ endFraction }) => position < endFraction);
+        if (slice) toggleFriend(slice.userId);
     }
 </script>

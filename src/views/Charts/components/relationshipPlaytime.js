@@ -11,12 +11,13 @@ export function buildFriendPie(friends, selectedId) {
         const color = RELATIONSHIP_COLORS[index % RELATIONSHIP_COLORS.length];
         const start = elapsed / total;
         elapsed += friend.time;
+        const endFraction = elapsed / total;
         const fill =
             hasSelection && friend.userId !== selectedId
                 ? `color-mix(in oklch, ${color} 22%, var(--muted))`
                 : color;
-        stops.push(`${fill} ${start * 100}% ${(elapsed / total) * 100}%`);
-        return { ...friend, color, share: friend.time / total };
+        stops.push(`${fill} ${start * 100}% ${endFraction * 100}%`);
+        return { ...friend, color, share: friend.time / total, endFraction };
     });
     return {
         slices,

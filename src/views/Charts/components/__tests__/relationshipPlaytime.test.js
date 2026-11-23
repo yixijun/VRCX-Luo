@@ -31,6 +31,70 @@ test('fills the pie with one slice for each friend in proportion to their room t
     expect(buildFriendPie([])).toEqual({ slices: [], gradient: undefined });
 });
 
+test('clicking painted pie slices selects and deselects the corresponding friends', async () => {
+    const date = '2024-10-21';
+    const start = Date.parse(`${date}T10:00Z`);
+    const wrapper = mount(RelationshipPlaytimeSummary, {
+        global: { plugins: [i18n] },
+        props: {
+            timelineRange: { from: date, to: date },
+            friends: new Map([
+                ['alice', {}],
+                ['bob', {}]
+            ]),
+            data: {
+                own: [],
+                periodsByUser: new Map([
+                    [
+                        'alice',
+                        [
+                            {
+                                start,
+                                end: start + 180000,
+                                event: { displayName: 'Alice' }
+                            }
+                        ]
+                    ],
+                    [
+                        'bob',
+                        [
+                            {
+                                start,
+                                end: start + 60000,
+                                event: { displayName: 'Bob' }
+                            }
+                        ]
+                    ]
+                ])
+            }
+        }
+    });
+    try {
+        const pie = wrapper.get('[role="img"]');
+        pie.element.getBoundingClientRect = () => ({
+            left: 30,
+            top: 110,
+            width: 200,
+            height: 200
+        });
+        const click = (clientX, clientY) =>
+            pie.trigger('click', { clientX, clientY });
+        const selected = () => wrapper.find('ul button[aria-pressed="true"]');
+
+        await click(185, 175);
+        expect(selected().text()).toBe('Alice');
+        await click(75, 155);
+        expect(selected().text()).toBe('Bob');
+        expect(wrapper.get('[aria-live="polite"]').text()).toContain('25%');
+        await click(35, 115);
+        expect(selected().text()).toBe('Bob');
+        await click(75, 155);
+        expect(selected().exists()).toBe(false);
+    } finally {
+        wrapper.unmount();
+    }
+});
+
 test('selects friends from the legend and keeps custom dates independent', async () => {
     const day = (date) => ({ from: date, to: date });
     const play = (date, displayName) => ({
