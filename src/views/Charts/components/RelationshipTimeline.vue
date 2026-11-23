@@ -1,6 +1,6 @@
 <template>
-    <div id="chart" ref="containerRef" class="x-container flex h-full min-h-0 flex-col">
-        <div class="flex min-h-0 flex-1 flex-col pt-4">
+    <div id="chart" class="x-container flex h-full min-h-0 flex-col">
+        <div ref="containerRef" class="flex min-h-0 flex-1 flex-col pt-4">
             <BackToTop :target="containerRef" :right="30" :bottom="30" :teleport="false" />
 
             <!-- Header bar (consistent with InstanceActivity) -->
@@ -81,7 +81,7 @@
             </div>
 
             <!-- Chart area -->
-            <div v-else class="relative mt-2 flex min-h-72 flex-1 flex-col">
+            <div v-else class="relative mt-2 flex min-h-0 flex-1 flex-col">
                 <!-- ECharts canvas -->
                 <div
                     ref="chartDomRef"
@@ -107,12 +107,6 @@
                     </span>
                 </div>
             </div>
-
-            <RelationshipPlaytimeSummary
-                v-show="!isLoading"
-                :timeline-range="playtimeRange"
-                :data="playtimeData"
-                :friends="friends" />
         </div>
     </div>
 </template>
@@ -120,7 +114,7 @@
 <script setup>
     defineOptions({ name: 'ChartsRelationshipTimeline' });
 
-    import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+    import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
     import { Info, RefreshCcw, ZoomIn, ZoomOut } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
@@ -134,14 +128,11 @@
     import { Switch } from '@/components/ui/switch';
     import TooltipWrapper from '@/components/ui/tooltip/TooltipWrapper.vue';
 
-    import RelationshipPlaytimeSummary from './RelationshipPlaytimeSummary.vue';
     import { database } from '../../../services/database';
-    import { getTimelinePlaytimeRange } from './relationshipPlaytime';
     import {
         aggregateFriendDaysToBuckets,
         buildPerBucketTopNPercentageSeries,
-        computeZoomRange,
-        RELATIONSHIP_COLORS
+        computeZoomRange
     } from './relationshipTimelineUtils';
     import { debounce } from '../../../shared/utils';
     import { useAppearanceSettingsStore, useFriendStore } from '../../../stores';
@@ -158,11 +149,9 @@
     // ─── Refs ──────────────────────────────────────────────────────────────────
     const containerRef = ref(null);
     const chartDomRef = ref(null);
-    const isLoading = ref(true);
+    const isLoading = ref(false);
     /** Raw per-friend per-day rows from the database */
     const rawRows = ref([]);
-    const playtimeData = shallowRef(null);
-    const playtimeRange = shallowRef(getTimelinePlaytimeRange());
 
     // ─── Settings ──────────────────────────────────────────────────────────────
     /** Number of top friends to show (rest go into "Others") */
@@ -192,6 +181,19 @@
     const hasData = computed(() => rawRows.value.length > 0);
     const dataZoomRange = ref(null);
 
+    // ─── Color palette (consistent with MutualFriends) ─────────────────────────
+    const COLOR_PALETTE = [
+        '#5470c6',
+        '#91cc75',
+        '#fac858',
+        '#ee6666',
+        '#73c0de',
+        '#3ba272',
+        '#fc8452',
+        '#9a60b4',
+        '#ea7ccc',
+        '#17c0ac'
+    ];
     const DEFAULT_VISIBLE_BUCKETS = 10;
 
     // ─── Friend display-name lookup ────────────────────────────────────────────
@@ -251,7 +253,7 @@
             showOthers: showOthers.value,
             resolveDisplayName: getFriendDisplayName,
             othersName: t('view.charts.relationship_timeline.others'),
-            colorPalette: RELATIONSHIP_COLORS
+            colorPalette: COLOR_PALETTE
         });
     }
 
@@ -411,27 +413,28 @@
      * Lightweight legend-visibility update triggered on pan/zoom.
      * Avoids a full chart rebuild — only mutates legend.data.
      */
-    function updateLegendVisibility(option, start, end) {
+    function updateLegendVisibility(start, end) {
+        if (!echartsInstance) return;
+        const option = echartsInstance.getOption();
         if (!option?.series?.length) return;
         const bucketCount = option.xAxis?.[0]?.data?.length || 0;
         const legendData = computeLegendData(option.series, start, end, bucketCount);
         echartsInstance.setOption({ legend: [{ data: legendData }] });
     }
 
-    function updatePlaytimeRange(option) {
-        const range = getTimelinePlaytimeRange(option?.xAxis?.[0]?.data, option?.dataZoom?.[0]);
-        if (range.from !== playtimeRange.value.from || range.to !== playtimeRange.value.to) {
-            playtimeRange.value = range;
+    function handleDataZoom(event) {
+        let start = null;
+        let end = null;
+        if (Array.isArray(event?.batch) && event.batch.length > 0) {
+            start = event.batch[0]?.start;
+            end = event.batch[0]?.end;
+        } else {
+            start = event?.start;
+            end = event?.end;
         }
-    }
-
-    function handleDataZoom() {
-        const option = echartsInstance?.getOption();
-        const { start, end } = option?.dataZoom?.[0] ?? {};
-        updatePlaytimeRange(option);
         if (Number.isFinite(start) && Number.isFinite(end)) {
             dataZoomRange.value = { start, end };
-            updateLegendVisibility(option, start, end);
+            updateLegendVisibility(start, end);
         }
     }
 
@@ -511,7 +514,6 @@
         const chartData = buildChartData();
         if (!chartData) return;
         echartsInstance.setOption(buildEChartsOption(chartData), { notMerge: true });
-        updatePlaytimeRange(echartsInstance.getOption());
     }
 
     /**
@@ -538,7 +540,10 @@
         });
         resizeObserver.observe(chartDomElement);
 
-        rebuildChart();
+        const chartData = buildChartData();
+        if (chartData) {
+            echartsInstance.setOption(buildEChartsOption(chartData), { notMerge: true });
+        }
         echartsInstance.on('datazoom', handleDataZoom);
 
         chartDomElement.addEventListener('mousemove', onChartMouseMove);
@@ -549,17 +554,8 @@
     async function loadData() {
         isLoading.value = true;
         rawRows.value = [];
-        playtimeData.value = null;
-        updatePlaytimeRange();
         try {
-            const [timeline, own] = await Promise.allSettled([
-                database.getRelationshipTimelineReport(),
-                database.getRelationshipOwnPlayPeriods()
-            ]);
-            if (timeline.status === 'rejected') throw timeline.reason;
-            rawRows.value = timeline.value.rows;
-            if (own.status === 'rejected') throw own.reason;
-            playtimeData.value = { own: own.value, periodsByUser: timeline.value.periodsByUser };
+            rawRows.value = await database.getRelationshipTimelineData();
         } catch (err) {
             console.error('[RelationshipTimeline] Failed to load data', err);
         } finally {

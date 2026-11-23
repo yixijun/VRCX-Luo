@@ -1,16 +1,3 @@
-export const RELATIONSHIP_COLORS = [
-    '#5470c6',
-    '#91cc75',
-    '#fac858',
-    '#ee6666',
-    '#73c0de',
-    '#3ba272',
-    '#fc8452',
-    '#9a60b4',
-    '#ea7ccc',
-    '#17c0ac'
-];
-
 function clampPercent(value) {
     return Math.min(100, Math.max(0, value));
 }

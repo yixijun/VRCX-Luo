@@ -125,65 +125,6 @@ export async function withRecordedRoomTimes(rows) {
     });
 }
 
-async function getOwnCompletedRoomVisits(userId) {
-    const visits = (await getRecordedRoomVisits(userId)).map(
-        ([, date, , , location, , duration, , requestedAt]) => [date, duration, location, requestedAt]
-    );
-    await sqliteService.execute(
-        (row) => visits.push(row),
-        `SELECT created_at, time, location FROM gamelog_join_leave
-         WHERE user_id = @userId AND type = 'OnPlayerLeft' AND time > 0
-           AND location IS NOT NULL AND location NOT IN ('', 'traveling')`,
-        { '@userId': userId }
-    );
-    if (await hasGameLogTable('legacy_instance_activity_v1')) {
-        await sqliteService.execute(
-            (row) => visits.push(row),
-            'SELECT created_at, time, location FROM legacy_instance_activity_v1 WHERE user_id = @userId',
-            { '@userId': userId }
-        );
-    }
-    return visits;
-}
-
-async function getRelationshipPlayPeriodsByUser() {
-    const events = await getSharedPlayEvents([], [], { all: true });
-    const periodsByUser = new Map();
-    if (!events.length) return periodsByUser;
-    const visits = await getSharedPlayVisits(dbVars.userId);
-    for (const { id, events: playerEvents } of groupSharedPlayEvents(events).values()) {
-        const periods = mergeSharedPlayPeriods(getSharedPlayPeriods(playerEvents, visits, id)).filter(
-            ({ event }) => isSharedPlayRoom(event.location)
-        );
-        if (periods.length) periodsByUser.set(id, periods);
-    }
-    return periodsByUser;
-}
-
-function summarizeRelationshipDays(periodsByUser) {
-    const results = [];
-    for (const [userId, periods] of periodsByUser) {
-        const byDay = new Map();
-        for (const { event, start, end } of periods) {
-            const day = new Date(end).toISOString().slice(0, 10);
-            if (!byDay.has(day)) {
-                byDay.set(day, { time: 0, rooms: new Set(), end: 0, displayName: '' });
-            }
-            const entry = byDay.get(day);
-            entry.time += end - start;
-            entry.rooms.add(event.location);
-            if (end >= entry.end) {
-                entry.end = end;
-                entry.displayName = event.displayName;
-            }
-        }
-        for (const [day, { time, rooms, displayName }] of byDay) {
-            results.push({ userId, displayName, day, totalTime: time, joinCount: rooms.size });
-        }
-    }
-    return results.sort((a, b) => a.day.localeCompare(b.day));
-}
-
 const gameLog = {
     async getGamelogDatabase() {
         var gamelogDatabase = [];
@@ -1553,7 +1494,21 @@ const gameLog = {
      * @returns {Promise<[string, number][]>} Completed visits as end time and duration.
      */
     async getDateOfInstanceActivity() {
-        return (await getOwnCompletedRoomVisits(dbVars.userId)).map(([end, time]) => [end, time]);
+        const userId = dbVars.userId;
+        const intervals = (await getRecordedRoomVisits(userId)).map((row) => [row[1], row[6]]);
+        await sqliteService.execute(
+            (row) => intervals.push(row),
+            `SELECT created_at, time FROM gamelog_join_leave
+             WHERE user_id = @userId AND type = 'OnPlayerLeft' AND time > 0
+               AND location IS NOT NULL AND location NOT IN ('', 'traveling')`,
+            { '@userId': userId }
+        );
+        if (await hasGameLogTable('legacy_instance_activity_v1')) {
+            await sqliteService.execute((row) => intervals.push(row),
+                'SELECT created_at, time FROM legacy_instance_activity_v1 WHERE user_id = @userId',
+                { '@userId': userId });
+        }
+        return intervals;
     },
 
     /**
@@ -2095,38 +2050,30 @@ const gameLog = {
      * @returns {Promise<Array<{userId: string, displayName: string, day: string, totalTime: number, joinCount: number}>>}
      */
     async getRelationshipTimelineData() {
-        return summarizeRelationshipDays(await getRelationshipPlayPeriodsByUser());
-    },
-
-    /** Keep exact timestamps alongside the daily scores for range summaries. */
-    async getRelationshipTimelineReport() {
-        const periodsByUser = await getRelationshipPlayPeriodsByUser();
-        return { rows: summarizeRelationshipDays(periodsByUser), periodsByUser };
-    },
-
-    async getRelationshipOwnPlayPeriods() {
-        const userId = dbVars.userId;
-        if (!userId) return [];
-        const periods = [];
-        const journalRooms = new Set();
-        const key = (location, start) => JSON.stringify([location, start]);
-        for (const [date, duration, location, requestedAt] of await getOwnCompletedRoomVisits(userId)) {
-            if (requestedAt != null) journalRooms.add(key(location, requestedAt));
-            if (!isSharedPlayRoom(location) || !(duration > 0)) continue;
-            const end = Date.parse(date);
-            if (Number.isFinite(end)) periods.push({ start: end - duration, end });
-        }
-        await sqliteService.execute(
-            ([date, duration, location]) => {
-                const start = Date.parse(date);
-                // The location row starts at the room request. Prefer the verified join.
-                if (isSharedPlayRoom(location) && Number.isFinite(start) && !journalRooms.has(key(location, start))) {
-                    periods.push({ start, end: start + duration });
+        const events = await getSharedPlayEvents([], [], { all: true });
+        if (!events.length) return [];
+        const visits = await getSharedPlayVisits(dbVars.userId);
+        const results = [];
+        for (const { id, events: playerEvents } of groupSharedPlayEvents(events).values()) {
+            const byDay = new Map();
+            const periods = getSharedPlayPeriods(playerEvents, visits, id);
+            for (const { event, start, end } of mergeSharedPlayPeriods(periods)) {
+                if (!isSharedPlayRoom(event.location)) continue;
+                const day = new Date(end).toISOString().slice(0, 10);
+                if (!byDay.has(day)) byDay.set(day, { time: 0, rooms: new Set(), end: 0, displayName: '' });
+                const entry = byDay.get(day);
+                entry.time += end - start;
+                entry.rooms.add(event.location);
+                if (end >= entry.end) {
+                    entry.end = end;
+                    entry.displayName = event.displayName;
                 }
-            },
-            'SELECT created_at, time, location FROM gamelog_location WHERE time > 0'
-        );
-        return periods;
+            }
+            for (const [day, { time, rooms, displayName }] of byDay) {
+                results.push({ userId: id, displayName, day, totalTime: time, joinCount: rooms.size });
+            }
+        }
+        return results.sort((a, b) => a.day.localeCompare(b.day));
     },
 
     // ── Sessions view queries (read-only, no existing behavior changed) ──

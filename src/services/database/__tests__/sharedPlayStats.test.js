@@ -328,8 +328,7 @@ test('the relationship timeline includes verified old and replayed room time onc
         friend.displayName
     );
 
-    const report = await gameLog.getRelationshipTimelineReport();
-    expect(report.rows).toEqual([
+    expect(await gameLog.getRelationshipTimelineData()).toEqual([
         {
             userId: friend.id,
             displayName: friend.displayName,
@@ -337,34 +336,5 @@ test('the relationship timeline includes verified old and replayed room time onc
             totalTime: 420000,
             joinCount: 2
         }
-    ]);
-    expect(await gameLog.getRelationshipTimelineData()).toEqual(report.rows);
-    expect(report.periodsByUser.get(friend.id)).toMatchObject([
-        { start: ms('11:00'), end: ms('11:03') },
-        { start: ms('10:01'), end: ms('10:05') }
-    ]);
-});
-
-test('the playtime report uses verified joins, legacy stays and the location fallback', async () => {
-    const self = { id: 'usr_self', displayName: 'Self' };
-    await archive('a', 1, '10:00', 'location', firstRoom);
-    await archive('a', 2, '10:02', 'player-joined', firstRoom, self);
-    await archive('a', 3, '10:10', 'location-destination', firstRoom);
-    state.db.exec(`
-        UPDATE gamelog_location SET time = 600000;
-        INSERT INTO gamelog_location (created_at, location, time) VALUES
-            ('2026-10-22T11:00:00.000Z', 'wrld_second:2', 300000),
-            ('2026-10-22T11:06:00.000Z', 'traveling', 900000);
-        CREATE TABLE legacy_instance_activity_v1 (created_at TEXT, user_id TEXT, location TEXT, time INTEGER);
-        INSERT INTO legacy_instance_activity_v1 VALUES
-            ('2026-10-22T12:10:00.000Z', 'usr_self', 'wrld_third:3', 600000),
-            ('2026-10-22T13:10:00.000Z', 'usr_other', 'wrld_third:3', 600000);
-    `);
-    const ms = (clock) => Date.parse(`2026-10-22T${clock}:00.000Z`);
-
-    expect(await gameLog.getRelationshipOwnPlayPeriods()).toEqual([
-        { start: ms('10:02'), end: ms('10:10') },
-        { start: ms('12:00'), end: ms('12:10') },
-        { start: ms('11:00'), end: ms('11:05') }
     ]);
 });
