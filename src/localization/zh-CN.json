@@ -688,10 +688,14 @@
         "charts": {
             "relationship_playtime": {
                 "title": "选中时段的游玩统计",
+                "follow_timeline": "跟随时间轴",
+                "custom_range": "自选日期",
+                "start_date": "开始日期",
+                "end_date": "结束日期",
+                "invalid_range": "开始日期不能晚于结束日期，结束日期不能晚于今天。",
                 "total": "已记录游玩时长",
                 "shared": "好友同房时长",
                 "other": "其余已记录时长",
-                "shared_share": "好友同房占比 {percent}",
                 "friends": "同房好友 · {count} 人",
                 "friend_durations": "与各好友的同房时长",
                 "no_friends": "这段时间没有与当前好友同房的记录。",

@@ -1,9 +1,89 @@
+import { mount } from '@vue/test-utils';
 import { expect, test } from 'vitest';
 
+import { i18n } from '../../../../plugins/i18n';
+import RelationshipPlaytimeSummary from '../RelationshipPlaytimeSummary.vue';
 import {
+    buildFriendPie,
     getTimelinePlaytimeRange,
     summarizeTimelinePlaytime
 } from '../relationshipPlaytime';
+
+test('fills the pie with one slice for each friend in proportion to their room time', () => {
+    const { slices, gradient } = buildFriendPie([
+        { userId: 'alice', displayName: 'Alice', time: 180000 },
+        { userId: 'bob', displayName: 'Bob', time: 60000 }
+    ]);
+    expect(slices.map(({ userId, share }) => [userId, share])).toEqual([
+        ['alice', 0.75],
+        ['bob', 0.25]
+    ]);
+    expect(gradient).toBe(
+        `conic-gradient(${slices[0].color} 0% 75%, ${slices[1].color} 75% 100%)`
+    );
+    expect(buildFriendPie([])).toEqual({ slices: [], gradient: undefined });
+});
+
+test('keeps custom dates independent and follows the latest timeline range when switched back', async () => {
+    const day = (date) => ({ from: date, to: date });
+    const play = (date, displayName) => ({
+        start: Date.parse(`${date}T10:00Z`),
+        end: Date.parse(`${date}T11:00Z`),
+        event: { displayName }
+    });
+    const firstDay = '2024-10-21';
+    const secondDay = '2024-10-22';
+    const wrapper = mount(RelationshipPlaytimeSummary, {
+        global: { plugins: [i18n] },
+        props: {
+            timelineRange: day(firstDay),
+            friends: new Map([
+                ['alice', {}],
+                ['bob', {}]
+            ]),
+            data: {
+                own: [],
+                periodsByUser: new Map([
+                    ['alice', [play(firstDay, 'Alice')]],
+                    ['bob', [play(secondDay, 'Bob')]]
+                ])
+            }
+        }
+    });
+    try {
+        const selectMode = (label) =>
+            wrapper
+                .findAll('button')
+                .find((button) => button.text() === label)
+                .trigger('click');
+        const names = () => wrapper.get('ul').text();
+        expect(names()).toContain('Alice');
+        await wrapper.setProps({ timelineRange: day(secondDay) });
+        expect(names()).toContain('Bob');
+
+        await selectMode('Custom dates');
+        const [start, end] = wrapper.findAll('input[type="date"]');
+        expect(start.element.value).toBe(secondDay);
+        await end.setValue(firstDay);
+        expect(wrapper.get('button[type="submit"]').element.disabled).toBe(
+            true
+        );
+        await start.setValue(firstDay);
+        await wrapper.get('form').trigger('submit');
+        expect(names()).toContain('Alice');
+        await wrapper.setProps({
+            timelineRange: { from: secondDay, to: '2024-10-23' }
+        });
+        expect(names()).toContain('Alice');
+
+        await selectMode('Follow timeline');
+        expect(names()).toContain('Bob');
+        await selectMode('Custom dates');
+        expect(names()).toContain('Alice');
+    } finally {
+        wrapper.unmount();
+    }
+});
 
 test('uses the visible ECharts buckets and trims the current bucket to today', () => {
     const labels = [

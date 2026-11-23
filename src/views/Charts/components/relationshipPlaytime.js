@@ -1,4 +1,25 @@
+import { RELATIONSHIP_COLORS } from './relationshipTimelineUtils';
+
 const DAY_MS = 86400000;
+
+export function buildFriendPie(friends) {
+    const total = friends.reduce((sum, friend) => sum + friend.time, 0);
+    const stops = [];
+    let elapsed = 0;
+    const slices = friends.map((friend, index) => {
+        const color = RELATIONSHIP_COLORS[index % RELATIONSHIP_COLORS.length];
+        const start = elapsed / total;
+        elapsed += friend.time;
+        stops.push(`${color} ${start * 100}% ${(elapsed / total) * 100}%`);
+        return { ...friend, color, share: friend.time / total };
+    });
+    return {
+        slices,
+        gradient: stops.length
+            ? `conic-gradient(${stops.join(', ')})`
+            : undefined
+    };
+}
 
 export function getTimelinePlaytimeRange(labels, zoom, now = Date.now()) {
     const today = new Date(now).toISOString().slice(0, 10);

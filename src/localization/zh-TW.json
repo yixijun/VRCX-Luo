@@ -595,10 +595,14 @@
         "charts": {
             "relationship_playtime": {
                 "title": "所選時段的遊玩統計",
+                "follow_timeline": "跟隨時間軸",
+                "custom_range": "自選日期",
+                "start_date": "開始日期",
+                "end_date": "結束日期",
+                "invalid_range": "開始日期不能晚於結束日期，結束日期不能晚於今天。",
                 "total": "已記錄遊玩時間",
                 "shared": "好友同房時間",
                 "other": "其餘已記錄時間",
-                "shared_share": "好友同房占比 {percent}",
                 "friends": "同房好友 · {count} 人",
                 "friend_durations": "與各好友的同房時間",
                 "no_friends": "這段時間沒有與目前好友同房的記錄。",

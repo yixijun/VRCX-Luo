@@ -69,9 +69,10 @@
             </div>
 
             <RelationshipPlaytimeSummary
-                v-if="!isLoading"
-                :range="playtimeRange"
-                :summary="playtimeSummary" />
+                v-show="!isLoading"
+                :timeline-range="playtimeRange"
+                :data="playtimeData"
+                :friends="friends" />
 
             <!-- Loading -->
             <div v-if="isLoading" class="mt-[100px] flex items-center justify-center">
@@ -135,11 +136,12 @@
 
     import RelationshipPlaytimeSummary from './RelationshipPlaytimeSummary.vue';
     import { database } from '../../../services/database';
-    import { getTimelinePlaytimeRange, summarizeTimelinePlaytime } from './relationshipPlaytime';
+    import { getTimelinePlaytimeRange } from './relationshipPlaytime';
     import {
         aggregateFriendDaysToBuckets,
         buildPerBucketTopNPercentageSeries,
-        computeZoomRange
+        computeZoomRange,
+        RELATIONSHIP_COLORS
     } from './relationshipTimelineUtils';
     import { debounce } from '../../../shared/utils';
     import { useAppearanceSettingsStore, useFriendStore } from '../../../stores';
@@ -161,12 +163,6 @@
     const rawRows = ref([]);
     const playtimeData = shallowRef(null);
     const playtimeRange = shallowRef(getTimelinePlaytimeRange());
-    const playtimeSummary = computed(() => {
-        const data = playtimeData.value;
-        return data && summarizeTimelinePlaytime(
-            data.own, data.periodsByUser, friends.value, playtimeRange.value
-        );
-    });
 
     // ─── Settings ──────────────────────────────────────────────────────────────
     /** Number of top friends to show (rest go into "Others") */
@@ -196,19 +192,6 @@
     const hasData = computed(() => rawRows.value.length > 0);
     const dataZoomRange = ref(null);
 
-    // ─── Color palette (consistent with MutualFriends) ─────────────────────────
-    const COLOR_PALETTE = [
-        '#5470c6',
-        '#91cc75',
-        '#fac858',
-        '#ee6666',
-        '#73c0de',
-        '#3ba272',
-        '#fc8452',
-        '#9a60b4',
-        '#ea7ccc',
-        '#17c0ac'
-    ];
     const DEFAULT_VISIBLE_BUCKETS = 10;
 
     // ─── Friend display-name lookup ────────────────────────────────────────────
@@ -268,7 +251,7 @@
             showOthers: showOthers.value,
             resolveDisplayName: getFriendDisplayName,
             othersName: t('view.charts.relationship_timeline.others'),
-            colorPalette: COLOR_PALETTE
+            colorPalette: RELATIONSHIP_COLORS
         });
     }
 

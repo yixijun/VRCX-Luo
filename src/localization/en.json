@@ -681,10 +681,14 @@
         "charts": {
             "relationship_playtime": {
                 "title": "Playtime in selected range",
+                "follow_timeline": "Follow timeline",
+                "custom_range": "Custom dates",
+                "start_date": "Start date",
+                "end_date": "End date",
+                "invalid_range": "Choose dates in order, through today.",
                 "total": "Recorded playtime",
                 "shared": "In a room with friends",
                 "other": "Other recorded time",
-                "shared_share": "Share of playtime with friends: {percent}",
                 "friends": "Friends in the same room · {count}",
                 "friend_durations": "Time in the same room with each friend",
                 "no_friends": "No shared room time recorded with current friends.",
