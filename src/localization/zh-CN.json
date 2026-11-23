@@ -686,6 +686,17 @@
             "mutual_loading_hint": "跳转到好友关系网页面"
         },
         "charts": {
+            "relationship_playtime": {
+                "title": "选中时段的游玩统计",
+                "total": "已记录游玩时长",
+                "shared": "好友同房时长",
+                "other": "其余已记录时长",
+                "shared_share": "好友同房占比 {percent}",
+                "friends": "同房好友 · {count} 人",
+                "friend_durations": "与各好友的同房时长",
+                "no_friends": "这段时间没有与当前好友同房的记录。",
+                "load_failed": "游玩统计加载失败，请刷新重试。"
+            },
             "instance_activity": {
                 "header": "活动记录",
                 "load_failed": "活动记录加载失败。",

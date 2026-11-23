@@ -1,6 +1,6 @@
 <template>
-    <div id="chart" class="x-container flex h-full min-h-0 flex-col">
-        <div ref="containerRef" class="flex min-h-0 flex-1 flex-col pt-4">
+    <div id="chart" ref="containerRef" class="x-container flex h-full min-h-0 flex-col">
+        <div class="flex min-h-0 flex-1 flex-col pt-4">
             <BackToTop :target="containerRef" :right="30" :bottom="30" :teleport="false" />
 
             <!-- Header bar (consistent with InstanceActivity) -->
@@ -68,6 +68,11 @@
                 </div>
             </div>
 
+            <RelationshipPlaytimeSummary
+                v-if="!isLoading"
+                :range="playtimeRange"
+                :summary="playtimeSummary" />
+
             <!-- Loading -->
             <div v-if="isLoading" class="mt-[100px] flex items-center justify-center">
                 <RefreshCcw class="size-6 animate-spin text-muted-foreground" />
@@ -81,7 +86,7 @@
             </div>
 
             <!-- Chart area -->
-            <div v-else class="relative mt-2 flex min-h-0 flex-1 flex-col">
+            <div v-else class="relative mt-2 flex min-h-72 flex-1 flex-col">
                 <!-- ECharts canvas -->
                 <div
                     ref="chartDomRef"
@@ -114,7 +119,7 @@
 <script setup>
     defineOptions({ name: 'ChartsRelationshipTimeline' });
 
-    import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+    import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
     import { Info, RefreshCcw, ZoomIn, ZoomOut } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
@@ -128,7 +133,9 @@
     import { Switch } from '@/components/ui/switch';
     import TooltipWrapper from '@/components/ui/tooltip/TooltipWrapper.vue';
 
+    import RelationshipPlaytimeSummary from './RelationshipPlaytimeSummary.vue';
     import { database } from '../../../services/database';
+    import { getTimelinePlaytimeRange, summarizeTimelinePlaytime } from './relationshipPlaytime';
     import {
         aggregateFriendDaysToBuckets,
         buildPerBucketTopNPercentageSeries,
@@ -149,9 +156,17 @@
     // ─── Refs ──────────────────────────────────────────────────────────────────
     const containerRef = ref(null);
     const chartDomRef = ref(null);
-    const isLoading = ref(false);
+    const isLoading = ref(true);
     /** Raw per-friend per-day rows from the database */
     const rawRows = ref([]);
+    const playtimeData = shallowRef(null);
+    const playtimeRange = shallowRef(getTimelinePlaytimeRange());
+    const playtimeSummary = computed(() => {
+        const data = playtimeData.value;
+        return data && summarizeTimelinePlaytime(
+            data.own, data.periodsByUser, friends.value, playtimeRange.value
+        );
+    });
 
     // ─── Settings ──────────────────────────────────────────────────────────────
     /** Number of top friends to show (rest go into "Others") */
@@ -413,28 +428,27 @@
      * Lightweight legend-visibility update triggered on pan/zoom.
      * Avoids a full chart rebuild — only mutates legend.data.
      */
-    function updateLegendVisibility(start, end) {
-        if (!echartsInstance) return;
-        const option = echartsInstance.getOption();
+    function updateLegendVisibility(option, start, end) {
         if (!option?.series?.length) return;
         const bucketCount = option.xAxis?.[0]?.data?.length || 0;
         const legendData = computeLegendData(option.series, start, end, bucketCount);
         echartsInstance.setOption({ legend: [{ data: legendData }] });
     }
 
-    function handleDataZoom(event) {
-        let start = null;
-        let end = null;
-        if (Array.isArray(event?.batch) && event.batch.length > 0) {
-            start = event.batch[0]?.start;
-            end = event.batch[0]?.end;
-        } else {
-            start = event?.start;
-            end = event?.end;
+    function updatePlaytimeRange(option) {
+        const range = getTimelinePlaytimeRange(option?.xAxis?.[0]?.data, option?.dataZoom?.[0]);
+        if (range.from !== playtimeRange.value.from || range.to !== playtimeRange.value.to) {
+            playtimeRange.value = range;
         }
+    }
+
+    function handleDataZoom() {
+        const option = echartsInstance?.getOption();
+        const { start, end } = option?.dataZoom?.[0] ?? {};
+        updatePlaytimeRange(option);
         if (Number.isFinite(start) && Number.isFinite(end)) {
             dataZoomRange.value = { start, end };
-            updateLegendVisibility(start, end);
+            updateLegendVisibility(option, start, end);
         }
     }
 
@@ -514,6 +528,7 @@
         const chartData = buildChartData();
         if (!chartData) return;
         echartsInstance.setOption(buildEChartsOption(chartData), { notMerge: true });
+        updatePlaytimeRange(echartsInstance.getOption());
     }
 
     /**
@@ -540,10 +555,7 @@
         });
         resizeObserver.observe(chartDomElement);
 
-        const chartData = buildChartData();
-        if (chartData) {
-            echartsInstance.setOption(buildEChartsOption(chartData), { notMerge: true });
-        }
+        rebuildChart();
         echartsInstance.on('datazoom', handleDataZoom);
 
         chartDomElement.addEventListener('mousemove', onChartMouseMove);
@@ -554,8 +566,17 @@
     async function loadData() {
         isLoading.value = true;
         rawRows.value = [];
+        playtimeData.value = null;
+        updatePlaytimeRange();
         try {
-            rawRows.value = await database.getRelationshipTimelineData();
+            const [timeline, own] = await Promise.allSettled([
+                database.getRelationshipTimelineReport(),
+                database.getRelationshipOwnPlayPeriods()
+            ]);
+            if (timeline.status === 'rejected') throw timeline.reason;
+            rawRows.value = timeline.value.rows;
+            if (own.status === 'rejected') throw own.reason;
+            playtimeData.value = { own: own.value, periodsByUser: timeline.value.periodsByUser };
         } catch (err) {
             console.error('[RelationshipTimeline] Failed to load data', err);
         } finally {

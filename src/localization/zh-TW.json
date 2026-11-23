@@ -593,6 +593,17 @@
             "mutual_loading_hint": "在共同好友圖表頁面查看進度"
         },
         "charts": {
+            "relationship_playtime": {
+                "title": "所選時段的遊玩統計",
+                "total": "已記錄遊玩時間",
+                "shared": "好友同房時間",
+                "other": "其餘已記錄時間",
+                "shared_share": "好友同房占比 {percent}",
+                "friends": "同房好友 · {count} 人",
+                "friend_durations": "與各好友的同房時間",
+                "no_friends": "這段時間沒有與目前好友同房的記錄。",
+                "load_failed": "遊玩統計載入失敗，請重新整理後再試。"
+            },
             "instance_activity": {
                 "header": "房間活動",
                 "load_failed": "房間活動載入失敗。",
