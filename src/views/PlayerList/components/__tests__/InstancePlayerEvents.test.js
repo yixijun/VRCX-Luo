@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import { reactive } from 'vue';
 
 vi.mock('@tanstack/vue-virtual', () => ({
     useVirtualizer: (optionsRef) => ({
@@ -23,7 +24,8 @@ vi.mock('@tanstack/vue-virtual', () => ({
 const mocks = vi.hoisted(() => ({
     getGameLogByLocation: vi.fn(),
     lookupUser: vi.fn(),
-    friends: new Map()
+    friends: new Map(),
+    gameLog: null
 }));
 
 vi.mock('vue-i18n', () => ({
@@ -49,7 +51,8 @@ vi.mock('../../../../shared/utils', () => ({
 vi.mock('../../../../stores', () => ({
     useFriendStore: () => ({
         friends: mocks.friends
-    })
+    }),
+    useGameLogStore: () => mocks.gameLog
 }));
 
 vi.mock('../../../../components/UserIdentityInline.vue', () => ({
@@ -111,10 +114,86 @@ describe('InstancePlayerEvents.vue', () => {
     beforeEach(() => {
         mocks.getGameLogByLocation.mockReset();
         mocks.lookupUser.mockReset();
+        mocks.gameLog = reactive({ latestGameLogEntry: null });
         window.localStorage.clear();
         mocks.friends = new Map([
             ['usr_friend', { ref: { id: 'usr_friend', displayName: 'Friend' } }]
         ]);
+    });
+
+    test('refreshes on current-room join and leave events while the panel is open', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const location = 'wrld_123:instance_1';
+        const existing = {
+            rowId: 1,
+            location,
+            type: 'OnPlayerJoined',
+            displayName: 'Existing'
+        };
+        const joined = {
+            rowId: 2,
+            location,
+            type: 'OnPlayerJoined',
+            displayName: 'Joined'
+        };
+        const left = {
+            rowId: 3,
+            location,
+            type: 'OnPlayerLeft',
+            displayName: 'Left'
+        };
+        const publish = (entry) => {
+            mocks.gameLog.latestGameLogEntry = entry;
+        };
+        let resolveRefresh;
+        mocks.getGameLogByLocation
+            .mockResolvedValueOnce([existing])
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        resolveRefresh = resolve;
+                    })
+            )
+            .mockResolvedValueOnce([left, joined, existing]);
+
+        let wrapper = mount(InstancePlayerEvents, { props: { location } });
+        try {
+            await flushPromises();
+            const players = () =>
+                wrapper
+                    .findAll('[data-testid="event-user"]')
+                    .map((row) => row.text());
+            expect(players()).toEqual(['Existing']);
+
+            publish({ ...joined, location: 'wrld_other:2' });
+            publish({ ...joined, type: 'VideoPlay' });
+            await vi.runOnlyPendingTimersAsync();
+            expect(mocks.getGameLogByLocation).toHaveBeenCalledTimes(1);
+
+            publish(joined);
+            publish({ ...joined, type: 'VideoPlay' });
+            await vi.runOnlyPendingTimersAsync();
+            expect(mocks.getGameLogByLocation).toHaveBeenCalledTimes(2);
+            expect(players()).toEqual(['Existing']);
+
+            publish(left);
+            await vi.runOnlyPendingTimersAsync();
+            expect(mocks.getGameLogByLocation).toHaveBeenCalledTimes(2);
+            resolveRefresh([joined, existing]);
+            await flushPromises();
+            await vi.runOnlyPendingTimersAsync();
+            expect(players()).toEqual(['Left', 'Joined', 'Existing']);
+            expect(mocks.getGameLogByLocation).toHaveBeenCalledTimes(3);
+
+            publish({ ...joined, rowId: 4 });
+            wrapper.unmount();
+            wrapper = null;
+            await vi.runOnlyPendingTimersAsync();
+            expect(mocks.getGameLogByLocation).toHaveBeenCalledTimes(3);
+        } finally {
+            wrapper?.unmount();
+            vi.useRealTimers();
+        }
     });
 
     test('loads room activity and filters friends or strangers without changing the query', async () => {

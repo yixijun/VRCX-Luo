@@ -91,7 +91,7 @@
                 :aria-label="t('view.player_list.presence.refresh')"
                 :title="t('view.player_list.presence.refresh')"
                 data-testid="refresh-player-events"
-                @click="loadEvents">
+                @click="loadEvents()">
                 <RefreshCw class="size-2.5" :class="loading && 'opacity-50'" />
             </Button>
         </div>
@@ -164,7 +164,7 @@
 
 <script setup>
     import { useLocalStorage } from '@vueuse/core';
-    import { computed, nextTick, ref, watch } from 'vue';
+    import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
     import { ArrowRightLeft, LogIn, LogOut, RefreshCw, UsersRound } from 'lucide-vue-next';
     import { useI18n } from 'vue-i18n';
     import { useVirtualizer } from '@tanstack/vue-virtual';
@@ -172,7 +172,7 @@
     import { database } from '../../../services/database';
     import { lookupUser } from '../../../coordinators/userCoordinator';
     import { formatDateFilter } from '../../../shared/utils';
-    import { useFriendStore } from '../../../stores';
+    import { useFriendStore, useGameLogStore } from '../../../stores';
     import UserIdentityInline from '../../../components/UserIdentityInline.vue';
     import { Badge } from '../../../components/ui/badge';
     import { Button } from '../../../components/ui/button';
@@ -191,6 +191,9 @@
 
     const { t } = useI18n();
     const friendStore = useFriendStore();
+    const gameLogStore = useGameLogStore();
+    const presenceEventTypes = ['OnPlayerJoined', 'OnPlayerLeft'];
+    const roomLocation = computed(() => props.location?.trim() || '');
     const PRESENCE_FILTER_STORAGE_KEY = 'VRCX_instancePlayerEventsFilters';
     const identityFilterValues = ['all', 'friends', 'strangers'];
     const directionFilterValues = ['all', 'joined', 'left'];
@@ -231,6 +234,9 @@
     const loadError = ref(false);
     const scrollViewportRef = ref(null);
     let requestId = 0;
+    let fetching = false;
+    let refreshPending = false;
+    let refreshTimer;
 
     function parseTimestamp(value) {
         if (typeof value === 'number') {
@@ -329,42 +335,77 @@
         }
     }
 
-    async function loadEvents() {
+    function queueLiveRefresh() {
+        refreshPending = true;
+        if (!fetching && refreshTimer === undefined) {
+            refreshTimer = setTimeout(() => loadEvents({ background: true }), 100);
+        }
+    }
+
+    async function loadEvents({ background = false } = {}) {
+        clearTimeout(refreshTimer);
+        refreshTimer = undefined;
+        refreshPending = false;
         const currentRequestId = ++requestId;
-        const location = props.location?.trim?.() || '';
+        const location = roomLocation.value;
 
         if (!location) {
+            fetching = false;
             events.value = [];
             loadError.value = false;
             loading.value = false;
             return;
         }
 
-        loading.value = true;
-        loadError.value = false;
+        fetching = true;
+        if (!background) {
+            loading.value = true;
+            loadError.value = false;
+        }
         try {
-            const rows = await database.getGameLogByLocation(location, ['OnPlayerJoined', 'OnPlayerLeft']);
+            const rows = await database.getGameLogByLocation(location, presenceEventTypes);
             if (currentRequestId !== requestId) {
                 return;
             }
             events.value = Array.isArray(rows)
-                ? rows.filter((event) => event?.type === 'OnPlayerJoined' || event?.type === 'OnPlayerLeft')
+                ? rows.filter((event) => presenceEventTypes.includes(event?.type))
                 : [];
+            loadError.value = false;
         } catch (error) {
             if (currentRequestId !== requestId) {
                 return;
             }
-            events.value = [];
-            loadError.value = true;
+            if (!background) {
+                events.value = [];
+                loadError.value = true;
+            }
             console.error('[InstancePlayerEvents] Failed to load room activity', error);
         } finally {
             if (currentRequestId === requestId) {
+                fetching = false;
                 loading.value = false;
+                if (refreshPending) queueLiveRefresh();
             }
         }
     }
 
-    watch(() => props.location, loadEvents, { immediate: true });
+    watch(roomLocation, () => loadEvents(), { immediate: true });
+
+    watch(
+        () => gameLogStore.latestGameLogEntry,
+        (entry) => {
+            if (roomLocation.value && entry?.location === roomLocation.value && presenceEventTypes.includes(entry.type)) {
+                queueLiveRefresh();
+            }
+        },
+        // Inspect every persisted event before the store receives the next one.
+        { flush: 'sync' }
+    );
+
+    onBeforeUnmount(() => {
+        requestId++;
+        clearTimeout(refreshTimer);
+    });
 
     watch(filteredEvents, () => {
         nextTick(() => {
