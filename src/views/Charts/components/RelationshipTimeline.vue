@@ -68,12 +68,6 @@
                 </div>
             </div>
 
-            <RelationshipPlaytimeSummary
-                v-show="!isLoading"
-                :timeline-range="playtimeRange"
-                :data="playtimeData"
-                :friends="friends" />
-
             <!-- Loading -->
             <div v-if="isLoading" class="mt-[100px] flex items-center justify-center">
                 <RefreshCcw class="size-6 animate-spin text-muted-foreground" />
@@ -113,6 +107,12 @@
                     </span>
                 </div>
             </div>
+
+            <RelationshipPlaytimeSummary
+                v-show="!isLoading"
+                :timeline-range="playtimeRange"
+                :data="playtimeData"
+                :friends="friends" />
         </div>
     </div>
 </template>

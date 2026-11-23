@@ -2,15 +2,20 @@ import { RELATIONSHIP_COLORS } from './relationshipTimelineUtils';
 
 const DAY_MS = 86400000;
 
-export function buildFriendPie(friends) {
+export function buildFriendPie(friends, selectedId) {
     const total = friends.reduce((sum, friend) => sum + friend.time, 0);
+    const hasSelection = friends.some(({ userId }) => userId === selectedId);
     const stops = [];
     let elapsed = 0;
     const slices = friends.map((friend, index) => {
         const color = RELATIONSHIP_COLORS[index % RELATIONSHIP_COLORS.length];
         const start = elapsed / total;
         elapsed += friend.time;
-        stops.push(`${color} ${start * 100}% ${(elapsed / total) * 100}%`);
+        const fill =
+            hasSelection && friend.userId !== selectedId
+                ? `color-mix(in oklch, ${color} 22%, var(--muted))`
+                : color;
+        stops.push(`${fill} ${start * 100}% ${(elapsed / total) * 100}%`);
         return { ...friend, color, share: friend.time / total };
     });
     return {

@@ -1,5 +1,5 @@
 <template>
-    <section class="@container mt-1 shrink-0 rounded-xl border bg-card px-3 py-2.5 text-card-foreground">
+    <section class="@container mt-2 shrink-0 border-t px-2 pt-2 pb-1">
         <header class="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
             <h2 class="text-sm font-semibold">{{ t('view.charts.relationship_playtime.title') }}</h2>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -56,49 +56,61 @@
         <p v-if="!summary" class="py-3 text-sm text-muted-foreground" role="status">
             {{ t('view.charts.relationship_playtime.load_failed') }}
         </p>
-        <div v-else class="grid gap-3 @xl:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]">
-            <div class="flex min-w-0 items-center gap-3">
+        <div v-else class="space-y-2">
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-3 @xl:gap-x-8">
                 <div
-                    class="size-21 shrink-0 rounded-full bg-muted"
+                    class="size-40 shrink-0 rounded-full bg-muted @xl:size-44"
                     :style="{ backgroundImage: pie.gradient }"
                     role="img"
                     :aria-label="t('view.charts.relationship_playtime.friend_durations')" />
-                <dl class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 text-xs">
-                    <dt class="font-semibold">{{ t('view.charts.relationship_playtime.total') }}</dt>
-                    <dd class="text-right font-semibold tabular-nums">{{ timeToText(summary.total, true) }}</dd>
-                    <dt class="text-muted-foreground">{{ t('view.charts.relationship_playtime.shared') }}</dt>
-                    <dd class="text-right tabular-nums">{{ timeToText(summary.shared, true) }}</dd>
-                    <dt class="text-muted-foreground">{{ t('view.charts.relationship_playtime.other') }}</dt>
-                    <dd class="text-right tabular-nums">{{ timeToText(summary.total - summary.shared, true) }}</dd>
-                </dl>
+                <div class="min-w-0 max-w-sm flex-[1_1_15rem]">
+                    <dl class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5 text-sm">
+                        <dt class="font-semibold">{{ t('view.charts.relationship_playtime.total') }}</dt>
+                        <dd class="text-right font-semibold tabular-nums">{{ timeToText(summary.total, true) }}</dd>
+                        <dt class="text-muted-foreground">{{ t('view.charts.relationship_playtime.shared') }}</dt>
+                        <dd class="text-right tabular-nums">{{ timeToText(summary.shared, true) }}</dd>
+                        <dt class="text-muted-foreground">{{ t('view.charts.relationship_playtime.other') }}</dt>
+                        <dd class="text-right tabular-nums">{{ timeToText(summary.total - summary.shared, true) }}</dd>
+                    </dl>
+                    <div class="mt-2 min-h-7" aria-live="polite">
+                        <div
+                            v-if="selectedFriend"
+                            class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t pt-2 text-xs">
+                            <span class="min-w-0 truncate font-semibold" :title="selectedFriend.displayName">
+                                {{ selectedFriend.displayName }}
+                            </span>
+                            <span class="tabular-nums text-muted-foreground">
+                                {{ timeToText(selectedFriend.time, true) }} ·
+                                {{ percentFormat.format(selectedFriend.share) }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <div class="min-w-0 border-t pt-2 @xl:border-t-0 @xl:border-s @xl:ps-3 @xl:pt-0">
+            <div class="min-w-0">
                 <p class="text-xs font-semibold">
                     {{ t('view.charts.relationship_playtime.friends', { count: summary.friends.length }) }}
                 </p>
                 <ul
                     v-if="summary.friends.length"
-                    class="mt-1 max-h-18 divide-y overflow-y-auto overscroll-contain pr-1"
-                    :tabindex="summary.friends.length > 3 ? 0 : undefined"
+                    class="mt-0.5 flex max-h-16 flex-wrap gap-0.5 overflow-y-auto overscroll-contain p-0.5"
                     :aria-label="t('view.charts.relationship_playtime.friend_durations')">
-                    <li
-                        v-for="friend in pie.slices"
-                        :key="friend.userId"
-                        class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-0.5 text-xs">
-                        <span class="flex min-w-0 items-center gap-1.5">
+                    <li v-for="friend in pie.slices" :key="friend.userId" class="max-w-full">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="h-7 max-w-full justify-start gap-1.5 rounded-full px-2 text-xs aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                            :aria-pressed="selectedFriend?.userId === friend.userId"
+                            :title="friend.displayName"
+                            @click="toggleFriend(friend.userId)">
                             <span
-                                class="size-2 shrink-0 rounded-full"
+                                class="size-2.5 shrink-0 rounded-full"
                                 :style="{ backgroundColor: friend.color }"
                                 aria-hidden="true" />
-                            <span class="truncate" :title="friend.displayName">{{ friend.displayName }}</span>
-                        </span>
-                        <span class="shrink-0 tabular-nums text-muted-foreground">
-                            {{ timeToText(friend.time, true) }}
-                        </span>
-                        <span class="w-[8ch] text-right tabular-nums text-muted-foreground">
-                            {{ percentFormat.format(friend.share) }}
-                        </span>
+                            <span class="truncate">{{ friend.displayName }}</span>
+                        </Button>
                     </li>
                 </ul>
                 <p v-else class="mt-1 text-xs text-muted-foreground">
@@ -128,6 +140,7 @@
     const { locale, t } = useI18n();
     const rangeMode = ref('timeline');
     const customRange = shallowRef(null);
+    const selectedFriendId = ref('');
     const draftRange = ref({ from: '', to: '' });
     const today = ref(getTimelinePlaytimeRange().to);
     const range = computed(() => (rangeMode.value === 'custom' ? customRange.value : props.timelineRange));
@@ -153,8 +166,13 @@
         const data = props.data;
         return data && summarizeTimelinePlaytime(data.own, data.periodsByUser, props.friends, range.value);
     });
-    const pie = computed(() => buildFriendPie(summary.value?.friends ?? []));
+    const pie = computed(() => buildFriendPie(summary.value?.friends ?? [], selectedFriendId.value));
+    const selectedFriend = computed(() => pie.value.slices.find(({ userId }) => userId === selectedFriendId.value));
     const percentFormat = computed(
         () => new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 })
     );
+
+    function toggleFriend(userId) {
+        selectedFriendId.value = selectedFriendId.value === userId ? '' : userId;
+    }
 </script>

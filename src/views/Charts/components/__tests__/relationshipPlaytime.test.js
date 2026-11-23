@@ -10,10 +10,11 @@ import {
 } from '../relationshipPlaytime';
 
 test('fills the pie with one slice for each friend in proportion to their room time', () => {
-    const { slices, gradient } = buildFriendPie([
+    const friends = [
         { userId: 'alice', displayName: 'Alice', time: 180000 },
         { userId: 'bob', displayName: 'Bob', time: 60000 }
-    ]);
+    ];
+    const { slices, gradient } = buildFriendPie(friends);
     expect(slices.map(({ userId, share }) => [userId, share])).toEqual([
         ['alice', 0.75],
         ['bob', 0.25]
@@ -21,10 +22,16 @@ test('fills the pie with one slice for each friend in proportion to their room t
     expect(gradient).toBe(
         `conic-gradient(${slices[0].color} 0% 75%, ${slices[1].color} 75% 100%)`
     );
+    const selected = buildFriendPie(friends, 'bob');
+    expect(selected.slices).toEqual(slices);
+    expect(selected.gradient).toBe(
+        `conic-gradient(color-mix(in oklch, ${slices[0].color} 22%, var(--muted)) 0% 75%, ${slices[1].color} 75% 100%)`
+    );
+    expect(buildFriendPie(friends, 'missing').gradient).toBe(gradient);
     expect(buildFriendPie([])).toEqual({ slices: [], gradient: undefined });
 });
 
-test('keeps custom dates independent and follows the latest timeline range when switched back', async () => {
+test('selects friends from the legend and keeps custom dates independent', async () => {
     const day = (date) => ({ from: date, to: date });
     const play = (date, displayName) => ({
         start: Date.parse(`${date}T10:00Z`),
@@ -58,6 +65,15 @@ test('keeps custom dates independent and follows the latest timeline range when 
                 .trigger('click');
         const names = () => wrapper.get('ul').text();
         expect(names()).toContain('Alice');
+        const alice = wrapper.get('ul button');
+        await alice.trigger('click');
+        expect(alice.attributes('aria-pressed')).toBe('true');
+        expect(wrapper.get('[aria-live="polite"]').text()).toContain('Alice');
+        expect(wrapper.get('[aria-live="polite"]').text()).toContain('100%');
+        await alice.trigger('click');
+        expect(alice.attributes('aria-pressed')).toBe('false');
+        expect(wrapper.get('[aria-live="polite"]').text()).toBe('');
+
         await wrapper.setProps({ timelineRange: day(secondDay) });
         expect(names()).toContain('Bob');
 
