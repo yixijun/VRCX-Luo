@@ -104,6 +104,8 @@ describe('TOTP settings editor', () => {
         const wrapper = mount(TotpSecretEditor, { props: { identity } });
         await flushPromises();
         expect(wrapper.find('[data-testid=totp-code]').exists()).toBe(false);
+        const hintId = preview(wrapper).attributes('aria-describedby');
+        expect(wrapper.get(`[id="${hintId}"]`).text()).toBe('totp.code_gestures');
         expect(mocks.get).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
 

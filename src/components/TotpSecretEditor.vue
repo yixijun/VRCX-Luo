@@ -2,17 +2,19 @@
     <div class="space-y-3">
         <p class="text-xs text-muted-foreground">{{ t('totp.local_storage') }}</p>
         <div v-if="saved" class="space-y-2">
-            <p class="text-xs text-muted-foreground">{{ t('totp.saved') }}</p>
+            <p class="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-xs text-muted-foreground">
+                <span>{{ t('totp.saved') }}</span>
+                <span :id="codeHintId" class="font-medium">{{ t('totp.code_gestures') }}</span>
+            </p>
             <button
                 type="button"
                 data-testid="totp-code-preview"
                 class="block w-full cursor-pointer touch-manipulation select-none rounded-md border p-3 text-left hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default"
                 :disabled="!canUseCode"
-                :title="t('totp.code_gestures')"
                 :aria-label="t(showCode ? 'totp.hide_code' : 'totp.show_code')"
                 :aria-expanded="showCode"
                 :aria-controls="codePreviewId"
-                :aria-describedby="showCode && code ? codePreviewId : undefined"
+                :aria-describedby="showCode && code ? `${codeHintId} ${codePreviewId}` : codeHintId"
                 @click="handleCodeClick"
                 @dblclick.prevent="handleCodeDoubleClick"
                 @keydown.ctrl.c.exact.prevent="copyCurrentCode"
@@ -94,6 +96,7 @@
     const canUseCode = computed(() => props.previewActive && Boolean(props.identity) && saved.value && !busy.value);
     const toggleId = useId();
     const codePreviewId = useId();
+    const codeHintId = useId();
     let revision = 0;
     let previewRevision = 0;
     let timer;
