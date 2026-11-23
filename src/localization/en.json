@@ -4363,6 +4363,8 @@
         "invalid": "Enter a valid Base32 key or a TOTP URI using SHA1, 6 digits and a 30-second period.",
         "storage_unavailable": "Unable to use the protected key. Enter a verification code manually or configure the key again.",
         "current_code": "Current one-time code",
+        "show_code": "Show code",
+        "hide_code": "Hide code",
         "expires_in": "Refreshes in {seconds}s",
         "choose_method": "Choose verification method",
         "available_methods": "Choose email or TOTP. Only methods offered by the server are available.",

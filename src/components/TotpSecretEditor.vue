@@ -1,12 +1,29 @@
 <template>
-    <div class="space-y-3" @keydown.enter.prevent="submit">
+    <div class="space-y-3">
         <p class="text-xs text-muted-foreground">{{ t('totp.local_storage') }}</p>
         <div v-if="saved" class="space-y-2">
             <p class="text-xs text-muted-foreground">{{ t('totp.saved') }}</p>
-            <div v-if="code" class="rounded-md border p-3" aria-live="off">
-                <p class="text-xs text-muted-foreground">{{ t('totp.current_code') }}</p>
-                <p data-testid="totp-code" class="font-mono text-2xl tracking-widest select-text">{{ code }}</p>
-                <p class="text-xs text-muted-foreground">{{ t('totp.expires_in', { seconds: remaining }) }}</p>
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
+                <div :id="codePreviewId" aria-live="off">
+                    <p class="text-xs text-muted-foreground">{{ t('totp.current_code') }}</p>
+                    <p v-if="showCode && code" data-testid="totp-code" class="font-mono text-2xl tracking-widest select-text">
+                        {{ code }}
+                    </p>
+                    <p v-else class="font-mono text-2xl tracking-widest text-muted-foreground" aria-hidden="true">••••••</p>
+                    <p v-if="showCode && code" class="text-xs text-muted-foreground">
+                        {{ t('totp.expires_in', { seconds: remaining }) }}
+                    </p>
+                </div>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    :disabled="busy || !previewActive"
+                    :aria-expanded="showCode"
+                    :aria-controls="codePreviewId"
+                    @click="toggleCode">
+                    {{ t(showCode ? 'totp.hide_code' : 'totp.show_code') }}
+                </Button>
             </div>
         </div>
         <InputGroupField
@@ -16,7 +33,8 @@
             spellcheck="false"
             :aria-label="t('totp.secret')"
             :placeholder="t('totp.placeholder')"
-            :disabled="busy" />
+            :disabled="busy"
+            @keydown.enter.prevent="submit" />
         <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
         <div class="flex flex-wrap items-center justify-between gap-4">
             <div class="flex items-center gap-2">
@@ -41,7 +59,7 @@
 </template>
 
 <script setup>
-    import { onBeforeUnmount, ref, useId, watch } from 'vue';
+    import { onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { Button } from '@/components/ui/button';
     import { Switch } from '@/components/ui/switch';
@@ -56,11 +74,15 @@
         setTotpLoginFillAllowed
     } from '../services/totpSecrets';
 
-    const props = defineProps({ identity: { type: Object, default: null } });
+    const props = defineProps({
+        identity: { type: Object, default: null },
+        previewActive: { type: Boolean, default: true }
+    });
     const emit = defineEmits(['done']);
     const { t } = useI18n();
     const secret = ref('');
     const saved = ref(false);
+    const showCode = ref(false);
     const code = ref('');
     const remaining = ref(30);
     const busy = ref(false);
@@ -68,62 +90,79 @@
     const allowLoginFill = ref(false);
     const permissionReady = ref(false);
     const toggleId = useId();
+    const codePreviewId = useId();
     let revision = 0;
+    let previewRevision = 0;
     let timer;
     let currentSecret = null;
     let lastPeriod = -1;
 
-    function clearCode() {
+    function hideCode() {
+        previewRevision++;
         clearInterval(timer);
+        showCode.value = false;
         currentSecret = null;
         code.value = '';
         lastPeriod = -1;
     }
 
     async function tick() {
-        const current = revision;
+        const current = previewRevision;
         const now = Date.now();
         remaining.value = 30 - (Math.floor(now / 1000) % 30);
         const period = Math.floor(now / 30000);
         if (!currentSecret || period === lastPeriod) return;
         lastPeriod = period;
+        code.value = '';
         try {
             const value = await generateTotp(currentSecret, { now });
             if (
-                current === revision &&
-                currentSecret &&
+                current === previewRevision &&
                 lastPeriod === period &&
                 Math.floor(Date.now() / 30000) === period
             )
                 code.value = value;
         } catch {
-            if (current === revision) {
-                clearCode();
+            if (current === previewRevision) {
+                hideCode();
                 error.value = t('totp.storage_unavailable');
             }
         }
     }
 
-    async function loadCode(current) {
-        clearCode();
-        const exists = props.identity && (await hasTotpSecret(props.identity));
-        if (current !== revision) return;
-        saved.value = Boolean(exists);
-        const stored = props.identity && (await getTotpSecret(props.identity));
-        if (current !== revision) return;
-        clearCode();
-        saved.value = Boolean(stored);
-        currentSecret = stored;
-        if (!stored) return;
-        await tick();
-        if (current === revision && currentSecret) timer = setInterval(tick, 1000);
+    async function toggleCode() {
+        if (showCode.value) {
+            hideCode();
+            return;
+        }
+        if (!props.previewActive || !props.identity || !saved.value || busy.value) return;
+        const current = ++previewRevision;
+        showCode.value = true;
+        error.value = '';
+        try {
+            const stored = await getTotpSecret(props.identity);
+            if (current !== previewRevision) return;
+            if (!stored) {
+                saved.value = false;
+                hideCode();
+                return;
+            }
+            currentSecret = stored;
+            timer = setInterval(tick, 1000);
+            await tick();
+        } catch {
+            if (current === previewRevision) {
+                hideCode();
+                error.value = t('totp.storage_unavailable');
+            }
+        }
     }
 
     watch(
         () => props.identity,
         async () => {
             const current = ++revision;
-            clearCode();
+            hideCode();
             secret.value = '';
             saved.value = false;
             allowLoginFill.value = false;
@@ -134,7 +173,8 @@
                 if (current !== revision) return;
                 allowLoginFill.value = Boolean(allowed);
                 permissionReady.value = Boolean(props.identity);
-                await loadCode(current);
+                const exists = props.identity && (await hasTotpSecret(props.identity));
+                if (current === revision) saved.value = Boolean(exists);
             } catch {
                 if (current === revision) error.value = t('totp.storage_unavailable');
             }
@@ -142,9 +182,14 @@
         { immediate: true }
     );
 
+    watch(() => props.previewActive, (active) => {
+        if (!active) hideCode();
+    });
+    onDeactivated(hideCode);
+
     onBeforeUnmount(() => {
         revision++;
-        clearCode();
+        hideCode();
         secret.value = '';
     });
 
@@ -178,13 +223,14 @@
         }
         busy.value = true;
         error.value = '';
+        hideCode();
         const current = revision;
         try {
             await saveTotpSecret(props.identity, parsed);
             if (current !== revision) return;
             secret.value = '';
-            await loadCode(current);
-            if (current === revision) emit('done');
+            saved.value = true;
+            emit('done');
         } catch {
             if (current === revision) error.value = t('totp.storage_unavailable');
         } finally {
@@ -196,7 +242,7 @@
         if (busy.value || !props.identity) return;
         busy.value = true;
         const current = ++revision;
-        clearCode();
+        hideCode();
         try {
             await removeTotpSecret(props.identity);
             if (current !== revision) return;

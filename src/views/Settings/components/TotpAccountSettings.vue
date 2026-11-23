@@ -1,7 +1,7 @@
 <template>
     <SettingsGroup :title="t('totp.manage')">
         <p class="text-sm">{{ currentUser.displayName }}</p>
-        <TotpSecretEditor v-if="identity" :key="currentUser.id" :identity="identity" />
+        <TotpSecretEditor v-if="identity" :key="currentUser.id" :identity="identity" :preview-active="previewActive" />
         <p v-else class="text-xs text-muted-foreground">{{ t('totp.missing_identity') }}</p>
     </SettingsGroup>
 </template>
@@ -14,6 +14,8 @@
     import { AppDebug } from '@/services/appConfig';
     import TotpSecretEditor from '@/components/TotpSecretEditor.vue';
     import SettingsGroup from './SettingsGroup.vue';
+
+    defineProps({ previewActive: { type: Boolean, default: true } });
 
     const { t } = useI18n();
     const authStore = useAuthStore();

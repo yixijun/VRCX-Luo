@@ -36,7 +36,7 @@
         </div>
         <TabsUnderline v-model="activeTab" default-value="system" :items="settingsTabs" :unmount-on-hide="false" fill>
             <template #system>
-                <SystemTab />
+                <SystemTab :totp-preview-active="activeTab === 'system'" />
             </template>
             <template #interface>
                 <InterfaceTab />

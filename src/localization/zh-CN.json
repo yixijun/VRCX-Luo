@@ -4427,6 +4427,8 @@
         "invalid": "请输入有效的 Base32 密钥，或使用 SHA1、6 位数字、30 秒周期的 TOTP 链接。",
         "storage_unavailable": "无法使用已加密的密钥。请手动输入验证码，或重新配置密钥。",
         "current_code": "当前一次性验证码",
+        "show_code": "显示验证码",
+        "hide_code": "隐藏验证码",
         "expires_in": "{seconds} 秒后刷新",
         "choose_method": "选择验证方式",
         "available_methods": "请选择邮箱或 TOTP。仅支持服务器允许的验证方式。",
