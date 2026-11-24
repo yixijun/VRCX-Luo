@@ -52,6 +52,31 @@ public class SocialAnalysisSnapshotTests
     }
 
     [Theory]
+    [InlineData("""{"mode":"cloud","tables":{"my_groups":[["group_010203040506",1247,2]]}}""")]
+    [InlineData("""{"mode":"cloud","tables":{"group_calendar_events":[["event_010203040506","group_010203040506","2026-11-30",3,1185,null,1,7,0]]}}""")]
+    [InlineData("""{"mode":"cloud","tables":{"group_calendar_events":[["event_010203040506","group_010203040506","2026-11-30",3,null,75,1,7,0]]}}""")]
+    [InlineData("""{"mode":"cloud","tables":{"group_calendar_events":[["event_010203040506","group_010203040506","2026-11-30",3,null,null,1,7,1]]}}""")]
+    public void RejectsLocalOnlyCalendarAndGroupDetailsInCloudSnapshots(string payload)
+    {
+        Assert.Throws<ArgumentException>(() => new SocialAnalysisSnapshot(payload));
+    }
+
+    [Fact]
+    public void JoinsGroupsAndCalendarEventsUsingAnonymousKeys()
+    {
+        using var snapshot = new SocialAnalysisSnapshot("""
+            {"mode":"local","tables":{
+                "my_groups":[["group_010203040506",1247,2]],
+                "group_calendar_events":[["event_010203040506","group_010203040506","2026-11-30",3,1185,75,1,7,1]]}}
+            """);
+        using var result = JsonDocument.Parse(snapshot.Query("""
+            SELECT event_key, start_minute FROM group_calendar_events JOIN my_groups USING(group_key) WHERE followed = 1
+            """));
+        Assert.Equal("event_010203040506", result.RootElement.GetProperty("rows")[0][0].GetString());
+        Assert.Equal(1185, result.RootElement.GetProperty("rows")[0][1].GetInt32());
+    }
+
+    [Theory]
     [InlineData("cloud", 0)]
     [InlineData("cloud", 3)]
     [InlineData("local", 4)]

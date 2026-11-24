@@ -1,5 +1,5 @@
 import { analysisDay, recentAnalysisRange } from './socialAnalysisDates';
-import { analysisSchemas } from './socialAnalysisSnapshot';
+import { analysisSchemas, calendarCategories } from './socialAnalysisSnapshot';
 
 const datasets = {
     world_visits: {
@@ -23,9 +23,22 @@ const datasets = {
     },
     friend_presence: {
         flag: 'presence',
+        undated: true,
         tables: ['friend_presence', 'friend_presence_totals'],
         description:
             'Current friend status from the app cache at the time of the query. state: 0 offline, 1 online, 2 web-active, 3 unknown. Cloud individual rows only include online and web-active; totals include every state. Do not infer individual offline status from an absent row.'
+    },
+    my_groups: {
+        flag: 'groups',
+        undated: true,
+        tables: ['my_groups'],
+        description:
+            'Groups joined by the current account, from the synchronized membership cache. member_count is local-only. size_band: 0 under 100, 1 from 100 through 999, 2 from 1000 through 9999, 3 at least 10000, NULL unknown. Roles and identities are unavailable.'
+    },
+    group_calendar: {
+        flag: 'calendar',
+        tables: ['group_calendar_events'],
+        description: `Events starting in the selected local-date range from the account calendar or followed events. Defaults to the next 14 days, supports up to 31 days per query and 90 days ahead. Join my_groups by group_key to find events from joined groups. followed=1 means followed; NULL means unknown. start_period: 0 before 06:00, 1 from 06:00, 2 from 12:00, 3 from 18:00. start_minute and duration_minutes are local-only. access_level: 0 public, 1 restricted. Cloud events only include public entries. Titles are represented by event_key. Categories in numeric order starting at 0: ${calendarCategories.join(', ')}.`
     },
     world_favorites: {
         flag: 'favorites',
@@ -87,18 +100,33 @@ export function selectAnalysisData(
     }
 
     // Current presence always reflects the device cache. Historical date limits apply only to historical datasets.
-    if (names.length === 1 && enabled.presence) {
+    if (names.every((name) => datasets[name].undated)) {
         if (from !== undefined || through !== undefined) return null;
-        return { enabled, range: bounds, key: names[0] };
+        return { enabled, range: bounds, key: names.join('|') };
     }
-    const start = from === undefined ? new Date(bounds.from) : parseDay(from);
-    const lastDay = through === undefined ? new Date(now) : parseDay(through);
+    const start =
+        from === undefined
+            ? new Date(enabled.calendar ? now : Date.parse(bounds.from))
+            : parseDay(from);
+    const defaultEnd = new Date(
+        enabled.calendar && start ? start.getTime() : now
+    );
+    if (enabled.calendar) defaultEnd.setDate(defaultEnd.getDate() + 13);
+    const lastDay = through === undefined ? defaultEnd : parseDay(through);
     if (!start || !lastDay) return null;
+    start.setHours(0, 0, 0, 0);
     lastDay.setHours(0, 0, 0, 0);
     if (start > lastDay || start.getTime() < Date.parse(bounds.from))
         return null;
     lastDay.setDate(lastDay.getDate() + 1);
-    if (lastDay.getTime() > Date.parse(bounds.to)) return null;
+    const maxEnd = new Date(bounds.to);
+    if (enabled.calendar) {
+        maxEnd.setDate(maxEnd.getDate() + 90);
+        const spanLimit = new Date(start.getTime());
+        spanLimit.setDate(spanLimit.getDate() + 31);
+        if (lastDay > spanLimit) return null;
+    }
+    if (lastDay > maxEnd) return null;
     const range = { from: start.toISOString(), to: lastDay.toISOString() };
     return { enabled, range, key: JSON.stringify([names, range]) };
 }

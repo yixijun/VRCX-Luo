@@ -18,6 +18,9 @@ const mock = vi.hoisted(() => ({
     send: vi.fn(),
     cancel: vi.fn(),
     showWorld: vi.fn(),
+    showGroup: vi.fn(),
+    calendar: vi.fn(),
+    following: vi.fn(),
     push: vi.fn(),
     confirm: vi.fn()
 }));
@@ -73,6 +76,25 @@ vi.mock('@/stores/world', () => ({
 vi.mock('@/stores/friend', () => ({
     useFriendStore: () => ({ friends: friendStates })
 }));
+vi.mock('@/stores/group', () => ({
+    useGroupStore: () => ({
+        currentUserGroupsInit: true,
+        currentUserGroups: new Map([
+            ['grp_fixture', { name: 'Club House', memberCount: 1247 }]
+        ]),
+        cachedGroups: new Map(),
+        groupDialog: { visible: false, calendar: [] }
+    })
+}));
+vi.mock('@/coordinators/groupCoordinator', () => ({
+    showGroupDialog: mock.showGroup
+}));
+vi.mock('@/api/group', () => ({
+    default: {
+        getGroupCalendars: mock.calendar,
+        getFollowingGroupCalendars: mock.following
+    }
+}));
 vi.mock('@/coordinators/worldCoordinator', () => ({
     showWorldDialog: mock.showWorld
 }));
@@ -99,6 +121,8 @@ beforeEach(() => {
     vi.setSystemTime(new Date('2026-11-24T12:00:00Z'));
     watchState.isLoggedIn = true;
     watchState.isFriendsLoaded = true;
+    mock.calendar.mockResolvedValue({ results: [], hasNext: false });
+    mock.following.mockResolvedValue({ results: [], hasNext: false });
     friendStates = new Map([
         [
             'usr_online',
@@ -625,5 +649,94 @@ it('joins live presence with the requested historical day without loading unrela
         ['2026-11-23', tables.friend_presence[0][0], 1, 0]
     ]);
     expect(mock.query).toHaveBeenCalledWith('snapshot-a', sql);
+    wrapper.unmount();
+});
+
+it('answers from joined groups and followed calendar events while keeping names and details local', async () => {
+    const event = {
+        id: 'cal_public_fixture',
+        ownerId: 'grp_fixture',
+        title: 'Game Night Deluxe',
+        description: 'private URL https://fixture.example/private',
+        roleIds: [],
+        accessType: 'public',
+        category: 'gaming',
+        startsAt: new Date(2026, 10, 30, 19, 45).toISOString(),
+        endsAt: new Date(2026, 10, 30, 21).toISOString()
+    };
+    const privateEvent = {
+        ...event,
+        id: 'cal_private_fixture',
+        title: 'Restricted Meeting',
+        accessType: 'group'
+    };
+    mock.calendar.mockResolvedValue({
+        results: [event, privateEvent],
+        hasNext: false
+    });
+    mock.following.mockResolvedValue({
+        results: [event, privateEvent],
+        hasNext: false
+    });
+    const wrapper = render();
+    await flushPromises();
+    expect(mock.calendar).not.toHaveBeenCalled();
+    const sql =
+        'SELECT event_key, group_key FROM group_calendar_events JOIN my_groups USING(group_key) WHERE followed = 1';
+    mock.send
+        .mockResolvedValueOnce(
+            openAiTool({
+                datasets: ['my_groups', 'group_calendar'],
+                from: '2026-11-30',
+                through: '2026-11-30',
+                sql
+            })
+        )
+        .mockImplementationOnce(async () => {
+            const [eventKey, groupKey] =
+                activeSnapshot().tables.group_calendar_events[0];
+            return JSON.stringify({
+                data: JSON.stringify({
+                    choices: [
+                        {
+                            message: {
+                                content: `Nov 30 evening: ${eventKey} from ${groupKey}.`
+                            }
+                        }
+                    ]
+                })
+            });
+        });
+    mock.query.mockImplementation(async () =>
+        JSON.stringify({
+            columns: ['event_key', 'group_key'],
+            rows: activeSnapshot().tables.group_calendar_events.map((row) =>
+                row.slice(0, 2)
+            )
+        })
+    );
+    await wrapper
+        .get('textarea')
+        .setValue('Are there events I followed from Club House?');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    const payload = activeSnapshot();
+    const [[eventKey, groupKey, ...details]] =
+        payload.tables.group_calendar_events;
+    expect(payload.tables.group_calendar_events).toHaveLength(1);
+    expect(details).toEqual(['2026-11-30', 3, null, null, 1, 7, 0]);
+    expect(payload.tables.my_groups).toEqual([[groupKey, null, 2]]);
+    expect(mock.send.mock.calls[0][4]).toContain(groupKey);
+    expect(mock.send.mock.calls.map((call) => call[4]).join('\n')).not.toMatch(
+        /Club House|Game Night Deluxe|cal_public_fixture|grp_fixture|fixture\.example|Restricted Meeting/
+    );
+    expect(wrapper.get(`span[title="${eventKey}"]`).text()).toContain(
+        'Game Night Deluxe'
+    );
+    await wrapper.get(`button[title="${groupKey}"]`).trigger('click');
+    expect(mock.showGroup).toHaveBeenCalledWith('grp_fixture');
+    expect(mock.execute).not.toHaveBeenCalled();
+    expect(mock.calendar).toHaveBeenCalledTimes(1);
+    expect(mock.following).toHaveBeenCalledTimes(1);
     wrapper.unmount();
 });

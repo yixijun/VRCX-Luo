@@ -77,6 +77,37 @@ function buildFixture(mode) {
 }
 
 describe('social analysis snapshot', () => {
+    it('accepts bounded future calendar dates without allowing future historical dates', () => {
+        const catalog = analysisDataCatalog('cloud');
+        const now = new Date(2026, 10, 24, 12).getTime();
+        const selection = { from: '2026-11-30', through: '2026-12-10' };
+        expect(
+            selectAnalysisData(
+                catalog,
+                { ...selection, datasets: ['group_calendar', 'my_groups'] },
+                now
+            )?.enabled
+        ).toEqual({ calendar: true, groups: true });
+        expect(
+            selectAnalysisData(
+                catalog,
+                { ...selection, datasets: ['friend_history'] },
+                now
+            )
+        ).toBeNull();
+        expect(
+            selectAnalysisData(
+                catalog,
+                {
+                    ...selection,
+                    through: '2027-01-05',
+                    datasets: ['group_calendar']
+                },
+                now
+            )
+        ).toBeNull();
+    });
+
     it('keeps only selected days after evaluating cloud disclosure across the source window', () => {
         const selectedDay = new Date(2026, 10, 22);
         const nextDay = new Date(2026, 10, 23);

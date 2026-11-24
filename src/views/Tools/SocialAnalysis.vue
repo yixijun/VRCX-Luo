@@ -130,6 +130,15 @@
                             <span v-if="coverage.presence">{{
                                 t(key(coverage.presence === 'not_ready' ? 'presence_not_ready' : 'presence_source'))
                             }}</span>
+                            <span v-if="coverage.groups === 'not_ready'">{{ t(key('groups_not_ready')) }}</span>
+                            <span
+                                v-if="
+                                    coverage.calendar &&
+                                    (coverage.calendar.calendar !== 'complete' ||
+                                        coverage.calendar.following !== 'complete')
+                                ">
+                                {{ t(key('calendar_partial')) }}
+                            </span>
                             <span v-if="suppressedRows">{{ t(key('suppressed'), { count: suppressedRows }) }}</span>
                             <span v-if="coverage.truncatedSources.length">{{ t(key('source_limit')) }}</span>
                             <span v-if="coverage.skippedEvents">{{
@@ -180,6 +189,7 @@
     import { Textarea } from '@/components/ui/textarea';
     import { showUserDialog } from '@/coordinators/userCoordinator';
     import { showWorldDialog } from '@/coordinators/worldCoordinator';
+    import { showGroupDialog } from '@/coordinators/groupCoordinator';
     import { createSocialAnalysisHistory } from '@/services/socialAnalysisHistory';
     import {
         activeAnalysisAccount,
@@ -189,6 +199,7 @@
     } from '@/services/socialAnalysisSession';
     import { watchState } from '@/services/watchState';
     import { useFriendStore } from '@/stores/friend';
+    import { useGroupStore } from '@/stores/group';
     import { useAdvancedSettingsStore } from '@/stores/settings/advanced';
     import { useModalStore } from '@/stores/modal';
     import { useUserStore } from '@/stores/user';
@@ -205,6 +216,7 @@
     const userStore = useUserStore();
     const worldStore = useWorldStore();
     const friendStore = useFriendStore();
+    const groupStore = useGroupStore();
     const account = computed(activeAnalysisAccount);
     const config = computed(() => configuredAnalysisModel(settings));
     const operation = shallowRef(null);
@@ -421,14 +433,19 @@
                         ? (userStore.currentUser.friends ?? []).filter((id) => id !== currentAccount.userId)
                         : [],
                 getKnownWorlds: () => worldStore.cachedWorlds,
+                getGroups: () => ({ ready: groupStore.currentUserGroupsInit, groups: groupStore.currentUserGroups }),
+                getKnownEvents: () => (groupStore.groupDialog.visible ? (groupStore.groupDialog.calendar ?? []) : []),
                 getPresence: (ids) => ({
                     ready: watchState.isFriendsLoaded && userStore.currentUser.id === currentAccount.userId,
                     states: [...ids].map((id) => [id, friendStore.friends.get(id)?.state])
                 }),
-                entityName: (kind, id) =>
-                    kind === 'person'
-                        ? (userStore.cachedUsers.get(id)?.displayName ?? friendStore.friends.get(id)?.name)
-                        : worldStore.cachedWorlds.get(id)?.name,
+                entityName: (kind, id) => {
+                    if (kind === 'person')
+                        return userStore.cachedUsers.get(id)?.displayName ?? friendStore.friends.get(id)?.name;
+                    if (kind === 'group')
+                        return groupStore.currentUserGroups.get(id)?.name ?? groupStore.cachedGroups.get(id)?.name;
+                    if (kind === 'world') return worldStore.cachedWorlds.get(id)?.name;
+                },
                 signal: controller.signal
             });
             if (operation.value !== controller || !isAnalysisAccountCurrent(currentAccount)) {
@@ -521,6 +538,7 @@
     function openEntity(entity) {
         if (!session.value || !isAnalysisAccountCurrent(session.value.account)) return;
         if (entity.kind === 'person') showUserDialog(entity.id);
-        else showWorldDialog(entity.id);
+        else if (entity.kind === 'world') showWorldDialog(entity.id);
+        else if (entity.kind === 'group') showGroupDialog(entity.id);
     }
 </script>

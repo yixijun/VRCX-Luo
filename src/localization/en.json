@@ -988,6 +988,8 @@
                 "cloud_notice": "The cloud model receives the de-identified question and the selected query results. Live results can contain anonymous online statuses and counts.",
                 "presence_source": "Current presence from the app’s synced cache",
                 "presence_not_ready": "Friend presence is still syncing",
+                "groups_not_ready": "Group memberships are still syncing",
+                "calendar_partial": "Some calendar or follow results are unavailable",
                 "coverage": "{from} to {through} (local dates)",
                 "rows": "{count} rows",
                 "suppressed": "{count} low-frequency rows omitted",

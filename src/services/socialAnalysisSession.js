@@ -12,8 +12,10 @@ import {
 import {
     createAnalysisEntities,
     createSocialAnalysisSnapshot,
+    isPublicCalendarEvent,
     redactAnalysisQuestion
 } from './socialAnalysisSnapshot';
+import { readSocialAnalysisCalendar } from './socialAnalysisCalendar';
 import {
     analysisDataCatalog,
     analysisSourceRange,
@@ -90,6 +92,8 @@ export async function openSocialAnalysisSession({
     getFriendIds,
     getKnownWorlds,
     getPresence,
+    getGroups,
+    getKnownEvents,
     entityName,
     signal,
     archived = null
@@ -125,6 +129,16 @@ export async function openSocialAnalysisSession({
                 registry.referenceAliases.add(
                     registry.entity('world', id, world.name)
                 );
+        }
+        for (const [id, group] of getGroups().groups)
+            registry.referenceAliases.add(
+                registry.entity('group', id, group?.name)
+            );
+        for (const event of getKnownEvents()) {
+            if (!event?.id || !event.title) continue;
+            const alias = registry.entity('event', event.id, event.title);
+            if (config.mode === 'local' || isPublicCalendarEvent(event))
+                registry.referenceAliases.add(alias);
         }
         return redactAnalysisQuestion(
             config.key ? text.replaceAll(config.key, '[redacted]') : text,
@@ -176,6 +190,13 @@ export async function openSocialAnalysisSession({
                                 )
                             )
                         };
+                    }
+                    if (enabled.groups) source.groups = getGroups();
+                    if (enabled.calendar) {
+                        source.calendar = await readSocialAnalysisCalendar(
+                            range,
+                            () => assertAccount(requestSignal)
+                        );
                     }
                     const rows = createSocialAnalysisSnapshot(source, {
                         mode: config.mode,

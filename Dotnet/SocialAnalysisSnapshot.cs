@@ -15,7 +15,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
 {
     private const int RowLimit = 80;
     private const int ResultLimit = 9_000;
-    private static readonly Regex Alias = new("^(world|person|visit)_[a-f0-9]{12}$", RegexOptions.CultureInvariant);
+    private static readonly Regex Alias = new("^(world|person|visit|group|event)_[a-f0-9]{12}$", RegexOptions.CultureInvariant);
     private static readonly Dictionary<string, string[]> Tables = new(StringComparer.OrdinalIgnoreCase)
     {
         ["world_activity"] = ["day", "world_key", "visits", "minutes"],
@@ -24,9 +24,16 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         ["friend_activity"] = ["day", "person_key", "online_events", "offline_events"],
         ["friend_presence"] = ["person_key", "state"],
         ["friend_presence_totals"] = ["state", "friends"],
+        ["my_groups"] = ["group_key", "member_count", "size_band"],
+        ["group_calendar_events"] = ["event_key", "group_key", "day", "start_period", "start_minute", "duration_minutes", "followed", "category", "access_level"],
         ["world_favorites"] = ["world_key", "saved_day"],
         ["room_visits"] = ["visit_key", "world_key", "day", "started_at", "minutes"],
         ["room_encounters"] = ["visit_key", "person_key", "minutes"]
+    };
+    private static readonly HashSet<string> CloudTables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "world_activity", "shared_activity", "person_activity", "friend_activity",
+        "friend_presence", "friend_presence_totals", "my_groups", "group_calendar_events"
     };
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -61,9 +68,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
                 foreach (var table in tables.EnumerateObject())
                 {
                     if (!Tables.TryGetValue(table.Name, out var columns) || !allowedTables.Add(table.Name) ||
-                        (mode == "cloud" && !table.Name.EndsWith("_activity", StringComparison.OrdinalIgnoreCase) &&
-                            !table.Name.Equals("friend_presence", StringComparison.OrdinalIgnoreCase) &&
-                            !table.Name.Equals("friend_presence_totals", StringComparison.OrdinalIgnoreCase)) ||
+                        (mode == "cloud" && !CloudTables.Contains(table.Name)) ||
                         table.Value.GetArrayLength() > 50_000)
                         throw new ArgumentException("invalid_snapshot");
                     Load(table.Name, columns, table.Value, transaction, mode == "cloud");
@@ -107,8 +112,20 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
             for (var i = 0; i < columns.Length; i++)
             {
                 var value = ReadValue(row[i], columns[i]);
-                if (columns[i] == "state" && (value is not int state || state > 3 ||
-                    (cloud && name.Equals("friend_presence", StringComparison.OrdinalIgnoreCase) && state is not (1 or 2))))
+                var permitted = columns[i] switch
+                {
+                    "state" => value is int state && state <= 3 &&
+                        (!cloud || !name.Equals("friend_presence", StringComparison.OrdinalIgnoreCase) || state is 1 or 2),
+                    "member_count" or "duration_minutes" => !cloud || value is DBNull,
+                    "size_band" => value is DBNull || value is int size && size <= 3,
+                    "start_period" => value is int period && period <= 3,
+                    "start_minute" => value is DBNull || !cloud && value is int minute && minute <= 1439,
+                    "followed" => value is DBNull or 0 or 1,
+                    "category" => value is int category && category <= 12,
+                    "access_level" => value is 0 || !cloud && value is 1,
+                    _ => true
+                };
+                if (!permitted)
                     throw new ArgumentException("invalid_snapshot");
                 command.Parameters[i].Value = value;
             }

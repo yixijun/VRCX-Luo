@@ -13,13 +13,16 @@
                 <p v-if="turn.answer" class="whitespace-pre-wrap break-words text-sm leading-6">
                     <template v-for="(part, index) in answerParts" :key="index">
                         <button
-                            v-if="part.entity"
+                            v-if="part.entity && part.entity.kind !== 'event'"
                             type="button"
                             class="inline break-all font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
                             :title="part.text"
                             @click="emit('open-entity', part.entity)">
                             {{ part.entity.label || part.text }}
                         </button>
+                        <span v-else-if="part.entity" class="font-medium" :title="part.text">{{
+                            eventLabel(part.entity, part.text)
+                        }}</span>
                         <template v-else>{{ part.text }}</template>
                     </template>
                 </p>
@@ -92,13 +95,16 @@
                                                     :key="cellIndex"
                                                     class="max-w-64 break-all px-2 py-1.5">
                                                     <button
-                                                        v-if="entity(cell)"
+                                                        v-if="entity(cell) && entity(cell).kind !== 'event'"
                                                         type="button"
                                                         class="text-start text-primary hover:underline"
                                                         :title="cell"
                                                         @click="emit('open-entity', entity(cell))">
                                                         {{ entity(cell).label || cell }}
                                                     </button>
+                                                    <span v-else-if="entity(cell)" :title="cell">{{
+                                                        eventLabel(entity(cell), cell)
+                                                    }}</span>
                                                     <template v-else>{{ cell ?? '—' }}</template>
                                                 </td>
                                             </tr>
@@ -122,13 +128,19 @@
 
     const props = defineProps({ turn: { type: Object, required: true }, entity: { type: Function, required: true } });
     const emit = defineEmits(['open-entity']);
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
+    const eventTime = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }));
     const key = (name) => `view.tools.social_analysis.${name}`;
     const answerParts = computed(() =>
         props.turn.answer
-            .split(/(\b(?:person|world)_[a-f0-9]{12}\b)/g)
+            .split(/(\b(?:person|world|group|event)_[a-f0-9]{12}\b)/g)
             .map((text) => ({ text, entity: props.entity(text) }))
     );
+
+    function eventLabel(event, alias) {
+        const label = event.label || alias;
+        return Number.isFinite(event.startsAt) ? `${label} · ${eventTime.value.format(event.startsAt)}` : label;
+    }
 
     function formatQueryError(code) {
         return t(key(code === 'query_timeout' ? 'query_timeout' : 'query_rejected'));

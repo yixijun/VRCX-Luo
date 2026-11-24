@@ -806,6 +806,8 @@
                 "cloud_notice": "雲端模型會收到去識別化的提問與所需查詢結果。即時結果可包含匿名上線狀態和人數。",
                 "presence_source": "目前上線狀態來自本機同步快取",
                 "presence_not_ready": "好友上線狀態尚未同步完成",
+                "groups_not_ready": "群組成員關係尚未同步完成",
+                "calendar_partial": "部分日曆或關注記錄無法取得",
                 "coverage": "{from} 至 {through}（本機日期）",
                 "rows": "{count} 列",
                 "suppressed": "已省略 {count} 列低頻記錄",

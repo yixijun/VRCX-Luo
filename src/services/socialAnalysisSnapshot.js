@@ -10,6 +10,9 @@ export const analysisSchemas = Object.freeze({
         'day TEXT, person_key TEXT, online_events INTEGER, offline_events INTEGER',
     friend_presence: 'person_key TEXT, state INTEGER',
     friend_presence_totals: 'state INTEGER, friends INTEGER',
+    my_groups: 'group_key TEXT, member_count INTEGER, size_band INTEGER',
+    group_calendar_events:
+        'event_key TEXT, group_key TEXT, day TEXT, start_period INTEGER, start_minute INTEGER, duration_minutes INTEGER, followed INTEGER, category INTEGER, access_level INTEGER',
     world_favorites: 'world_key TEXT, saved_day TEXT',
     room_visits:
         'visit_key TEXT, world_key TEXT, day TEXT, started_at TEXT, minutes INTEGER',
@@ -17,6 +20,104 @@ export const analysisSchemas = Object.freeze({
 });
 
 const minutes = (ms) => Math.round(ms / 60_000);
+export const calendarCategories = [
+    'other',
+    'arts',
+    'avatars',
+    'dance',
+    'education',
+    'exploration',
+    'film_media',
+    'gaming',
+    'hangout',
+    'music',
+    'performance',
+    'roleplaying',
+    'wellness'
+];
+
+export function isPublicCalendarEvent(event) {
+    return (
+        event.accessType === 'public' &&
+        (event.roleIds == null ||
+            (Array.isArray(event.roleIds) && event.roleIds.length === 0))
+    );
+}
+
+function groupRows(source, entity, local) {
+    if (!source?.ready) return [];
+    return [...source.groups].map(([id, group]) => {
+        const count =
+            Number.isInteger(group?.memberCount) &&
+            group.memberCount >= 0 &&
+            group.memberCount <= 2_147_483_647
+                ? group.memberCount
+                : null;
+        const band =
+            count === null
+                ? null
+                : count < 100
+                  ? 0
+                  : count < 1000
+                    ? 1
+                    : count < 10_000
+                      ? 2
+                      : 3;
+        return [entity('group', id, group?.name), local ? count : null, band];
+    });
+}
+
+function calendarRows(source, registry, local, includesDay) {
+    if (!source) return [];
+    const { entity, entities } = registry;
+    const rows = [];
+    for (const [id, event] of source.events) {
+        if (
+            typeof id !== 'string' ||
+            typeof event.ownerId !== 'string' ||
+            !event.ownerId ||
+            event.isDraft ||
+            event.deletedAt
+        )
+            continue;
+        const starts = Date.parse(event.startsAt);
+        if (!Number.isFinite(starts)) continue;
+        const day = analysisDay(starts);
+        if (!includesDay(day)) continue;
+        const eventKey = entity('event', id, event.title);
+        entities.get(eventKey).startsAt = starts;
+        const publicEvent = isPublicCalendarEvent(event);
+        if (!local && !publicEvent) continue;
+        const time = new Date(starts);
+        const ends = Date.parse(event.endsAt);
+        const following =
+            source.followed.has(id) ||
+            event.userInterest?.isFollowing === true ||
+            event.isFollowing === true
+                ? 1
+                : source.coverage.following === 'complete'
+                  ? 0
+                  : null;
+        const category = Math.max(
+            0,
+            calendarCategories.indexOf(event.category)
+        );
+        rows.push([
+            eventKey,
+            entity('group', event.ownerId),
+            day,
+            Math.floor(time.getHours() / 6),
+            local ? time.getHours() * 60 + time.getMinutes() : null,
+            local && Number.isFinite(ends) && ends >= starts
+                ? minutes(ends - starts)
+                : null,
+            following,
+            category,
+            publicEvent ? 0 : 1
+        ]);
+    }
+    return rows;
+}
 
 function alias(kind) {
     const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -81,7 +182,8 @@ export function createAnalysisEntities(entityName) {
         if (!keys.has(key)) {
             const token = newAlias(kind);
             keys.set(key, token);
-            const currentLabel = entityName?.(kind, id);
+            const name = entityName?.(kind, id);
+            const currentLabel = typeof name === 'string' ? name : '';
             entities.set(token, {
                 kind,
                 id,
@@ -90,7 +192,7 @@ export function createAnalysisEntities(entityName) {
             });
         }
         const token = keys.get(key);
-        if (label) {
+        if (typeof label === 'string' && label) {
             const info = entities.get(token);
             if (!info.label) info.label = label;
             info.labels.add(label);
@@ -310,6 +412,15 @@ export function createSocialAnalysisSnapshot(
             ? counts.map((count, state) => [state, count])
             : [];
     }
+    if (enabled.groups)
+        tables.my_groups = groupRows(source.groups, entity, local);
+    if (enabled.calendar)
+        tables.group_calendar_events = calendarRows(
+            source.calendar,
+            registry,
+            local,
+            includesDay
+        );
     if (enabled.favorites && local) {
         tables.world_favorites = source.favorites.flatMap(([id, date]) => {
             const timestamp = Date.parse(date);
@@ -330,7 +441,8 @@ export function createSocialAnalysisSnapshot(
         ...((enabled.visits ||
             enabled.encounters ||
             enabled.friends ||
-            enabled.favorites) && {
+            enabled.favorites ||
+            enabled.calendar) && {
             fromDay,
             throughDay
         }),
@@ -342,6 +454,15 @@ export function createSocialAnalysisSnapshot(
             presence: source.presence?.ready
                 ? 'synced_local_cache'
                 : 'not_ready'
+        }),
+        ...(enabled.groups && {
+            groups: source.groups?.ready ? 'synced_local_cache' : 'not_ready'
+        }),
+        ...(enabled.calendar && {
+            calendar: {
+                ...source.calendar?.coverage,
+                visibility: local ? 'account_calendar' : 'public_only'
+            }
         })
     };
     for (const rows of Object.values(tables)) {
@@ -471,7 +592,7 @@ export function redactAnalysisQuestion(text, snapshot, additional = []) {
     const names = [...labels.keys()].sort((a, b) => b.length - a.length);
     const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const protectedText =
-        /(?:https?:\/\/|vrcx?:\/\/|www\.)[^\s<>]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|wrld_[\da-f-]{36}:[^\s]+|\b(?:sk-[\w-]{8,}|(?:usr|wrld|grp|avtr|file)_[\w-]+)\b/giu;
+        /(?:https?:\/\/|vrcx?:\/\/|www\.)[^\s<>]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|wrld_[\da-f-]{36}:[^\s]+|\b(?:sk-[\w-]{8,}|(?:usr|wrld|grp|avtr|file|cal)_[\w-]+|event_[\da-f-]{36})\b/giu;
     const matches = new Map();
     function record(pattern, replacements, disambiguate = false) {
         for (const match of text.matchAll(pattern)) {
