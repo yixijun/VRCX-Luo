@@ -52,6 +52,11 @@ describe('dotnet capability manifest', () => {
         expect(() =>
             call('ExportScreenshotAlbum', [['photo.png'], 'C:/export'])
         ).toThrow();
+        expect(() =>
+            call('ExportScreenshotAlbumZip', ['["photo.png"]', 'C:/export', 'job-id'])
+        ).not.toThrow();
+        expect(() => call('ExportScreenshotAlbumZip', ['["photo.png"]', 'C:/export'])).toThrow();
+        expect(() => call('GetScreenshotAlbumZipProgress', ['job-id'])).not.toThrow();
     });
 
     it('allows known methods and rejects arbitrary method names', () => {

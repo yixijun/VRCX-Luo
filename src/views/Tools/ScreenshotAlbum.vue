@@ -110,26 +110,58 @@
                 @click="selectResults">
                 {{ t(key('select_results'), { count: filtered.length }) }}
             </Button>
-            <Button variant="ghost" size="sm" :disabled="!selected.size || exporting" @click="selected.clear()">
+            <Button variant="ghost" size="sm" :disabled="!selected.size || exporting" @click="clearSelection">
                 {{ t('view.favorite.clear') }}
             </Button>
-            <Button class="ml-auto" size="sm" :disabled="!selected.size || exporting || loading" @click="exportPhotos">
-                <Spinner v-if="exporting" />
+            <Button
+                class="ml-auto"
+                variant="outline"
+                size="sm"
+                :disabled="!selected.size || exporting || loading"
+                @click="exportPhotos('folder')">
+                <Spinner v-if="exporting && !zipProgress" />
                 <Download v-else />
-                {{ t(key(exporting ? 'exporting' : 'export')) }}
+                {{ t(key('export_folder')) }}
+            </Button>
+            <Button size="sm" :disabled="!selected.size || exporting || loading" @click="exportPhotos('zip')">
+                <FileArchive />
+                {{ t(key('export_zip')) }}
             </Button>
         </div>
 
+        <div v-if="zipProgress" class="space-y-2 rounded-lg border p-3">
+            <p role="status" class="text-sm tabular-nums">
+                {{ t(key('zip_progress'), zipProgress) }}
+            </p>
+            <Progress
+                :model-value="Math.round((zipProgress.processed / zipProgress.total) * 100)"
+                :aria-label="t(key('export_zip'))" />
+        </div>
+
         <div v-if="exportResult" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 px-3">
-            <span role="status" class="text-sm">
-                {{
-                    t(key('export_result'), { exported: exportResult.exported, failed: exportResult.failedIds.length })
-                }}
-            </span>
+            <div class="min-w-0">
+                <p role="status" class="text-sm">
+                    {{
+                        t(key('export_result'), {
+                            exported: exportResult.exported,
+                            failed: exportResult.failedIds.length
+                        })
+                    }}
+                </p>
+                <p v-if="exportResult.archivePath" class="break-all text-xs text-muted-foreground">
+                    {{ exportResult.archivePath.split(/[\\/]/).at(-1) }}
+                </p>
+            </div>
             <Button v-if="exportResult.exported" variant="outline" size="sm" @click="openDestination">
                 <FolderOpen />
                 {{ t(key('destination')) }}
             </Button>
+            <details v-if="exportResult.failedIds.length" class="w-full text-xs text-muted-foreground">
+                <summary class="cursor-pointer">{{ t(key('export_failures')) }}</summary>
+                <ul class="mt-2 max-h-28 space-y-1 overflow-y-auto break-all">
+                    <li v-for="id in exportResult.failedIds" :key="id">{{ id }}</li>
+                </ul>
+            </details>
         </div>
 
         <p v-if="loadFailed" role="alert" class="text-sm text-destructive">{{ t(key('load_failed')) }}</p>
@@ -264,6 +296,7 @@
         ChevronLeft,
         ChevronRight,
         Download,
+        FileArchive,
         FolderOpen,
         FolderSearch,
         Image,
@@ -282,6 +315,7 @@
     import { Button } from '@/components/ui/button';
     import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { Input } from '@/components/ui/input';
+    import { Progress } from '@/components/ui/progress';
     import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Spinner } from '@/components/ui/spinner';
     import { openDirectoryDialog, openFileDialog } from '@/services/fileDialogAdapter';
@@ -320,8 +354,11 @@
     const loadFailed = ref(false);
     const selecting = ref(false);
     const selected = shallowReactive(new Set());
+    const retainedFailures = new Set();
     const exporting = ref(false);
     const exportResult = ref(null);
+    const zipProgress = ref(null);
+    let stopZipPolling;
     const preview = ref(null);
     const thumbnails = shallowReactive(new Map());
     const dateFormatter = computed(
@@ -439,6 +476,7 @@
     onMounted(loadPhotos);
     onActivated(loadPhotos);
     onScopeDispose(() => loadRevision++);
+    onScopeDispose(() => stopZipPolling?.());
 
     async function loadPhotos() {
         if (loading.value) return;
@@ -451,7 +489,7 @@
             void refreshFavorites();
             const available = new Set(photos.value.map((photo) => photo.id));
             for (const id of selected) {
-                if (!available.has(id)) selected.delete(id);
+                if (!available.has(id) && !retainedFailures.has(id)) selected.delete(id);
             }
         } catch {
             loadFailed.value = true;
@@ -550,18 +588,26 @@
 
     function toggleMode() {
         selecting.value = !selecting.value;
-        if (!selecting.value) selected.clear();
+        if (!selecting.value) clearSelection();
+    }
+
+    function clearSelection() {
+        selected.clear();
+        retainedFailures.clear();
     }
 
     function togglePhoto(id) {
-        if (!selected.delete(id)) selected.add(id);
+        if (selected.delete(id)) retainedFailures.delete(id);
+        else selected.add(id);
     }
 
     function togglePage() {
         const remove = pageSelected.value;
         for (const { id } of pagePhotos.value) {
-            if (remove) selected.delete(id);
-            else selected.add(id);
+            if (remove) {
+                selected.delete(id);
+                retainedFailures.delete(id);
+            } else selected.add(id);
         }
     }
 
@@ -580,29 +626,86 @@
 
     async function openDestination() {
         try {
-            await AppApi.OpenFolderAndSelectItem(exportResult.value.destination, true);
+            const { archivePath, destination } = exportResult.value;
+            if (archivePath) await AppApi.OpenFolderAndSelectItem(archivePath);
+            else await AppApi.OpenFolderAndSelectItem(destination, true);
         } catch {
             toast.error(t('message.file.folder_missing'));
         }
     }
 
-    async function exportPhotos() {
+    function watchZipProgress(jobId, total) {
+        zipProgress.value = { processed: 0, total };
+        let active = true;
+        let reading = false;
+        const timer = setInterval(async () => {
+            if (!active || reading) return;
+            reading = true;
+            try {
+                const processed = await AppApi.GetScreenshotAlbumZipProgress(jobId);
+                if (active && processed >= 0) zipProgress.value = { processed: Math.min(processed, total), total };
+            } catch {
+                // Archive completion is reported by the export request itself.
+            } finally {
+                reading = false;
+            }
+        }, 250);
+        stopZipPolling = () => {
+            active = false;
+            clearInterval(timer);
+        };
+    }
+
+    function createZipJobId() {
+        if (crypto.randomUUID) return crypto.randomUUID();
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
+    async function exportPhotos(mode) {
         if (exporting.value || !selected.size) return;
         const ids = [...selected];
         exporting.value = true;
+        let started = false;
         try {
             const destination = await openDirectoryDialog();
             if (!destination) return;
             exportResult.value = null;
-            const result = JSON.parse(await AppApi.ExportScreenshotAlbum(JSON.stringify(ids), destination));
+            const payload = JSON.stringify(ids);
+            started = true;
+            let response;
+            if (mode === 'zip') {
+                const jobId = createZipJobId();
+                watchZipProgress(jobId, ids.length);
+                response = await AppApi.ExportScreenshotAlbumZip(payload, destination, jobId);
+            } else {
+                response = await AppApi.ExportScreenshotAlbum(payload, destination);
+            }
+            const result = JSON.parse(response);
             const failed = new Set(result.failedIds);
+            retainedFailures.clear();
             for (const id of ids) {
-                if (!failed.has(id)) selected.delete(id);
+                if (failed.has(id)) {
+                    retainedFailures.add(id);
+                    selected.add(id);
+                } else {
+                    selected.delete(id);
+                }
             }
             exportResult.value = { ...result, destination };
         } catch {
+            if (started) {
+                for (const id of ids) {
+                    retainedFailures.add(id);
+                    selected.add(id);
+                }
+            }
             toast.error(t(key('export_failed')));
         } finally {
+            stopZipPolling?.();
+            stopZipPolling = undefined;
+            zipProgress.value = null;
             exporting.value = false;
         }
     }

@@ -384,6 +384,8 @@ declare global {
             photoIdsJson: string,
             destination: string
         ): Promise<string>;
+        ExportScreenshotAlbumZip(photoIdsJson: string, destination: string, jobId: string): Promise<string>;
+        GetScreenshotAlbumZipProgress(jobId: string): Promise<number>;
         FindScreenshotsBySearch(
             searchQuery: string,
             searchType?: number

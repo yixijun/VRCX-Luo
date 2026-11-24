@@ -1,6 +1,8 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 
 namespace VRCX;
@@ -9,6 +11,7 @@ internal static class ScreenshotAlbum
 {
     internal sealed record Photo(string Id, string FileName, DateTime ModifiedUtc, string SourceFile);
     internal sealed record ExportResult(int Exported, string[] FailedIds);
+    internal sealed record ZipExportResult(int Exported, string[] FailedIds, string? ArchivePath);
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -91,8 +94,7 @@ internal static class ScreenshotAlbum
 
     internal static ExportResult Export(string root, IEnumerable<string> ids, string destination)
     {
-        if (!Path.IsPathFullyQualified(destination) || !Directory.Exists(destination))
-            throw new DirectoryNotFoundException("Choose an existing export directory.");
+        ValidateDestination(destination);
 
         var failed = new List<string>();
         var exported = 0;
@@ -103,12 +105,76 @@ internal static class ScreenshotAlbum
                 CopyPhoto(ResolvePhoto(root, id), destination);
                 exported++;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (IsFileError(ex))
             {
                 failed.Add(id);
             }
         }
         return new ExportResult(exported, failed.ToArray());
+    }
+
+    internal static ZipExportResult ExportZip(string root, IEnumerable<string> ids, string destination,
+        DateTime exportedAt, Action<int> reportProgress)
+    {
+        ValidateDestination(destination);
+        var failed = new List<string>();
+        var exported = 0;
+        var processed = 0;
+        var temp = Path.Combine(destination, $".vrcx-{Guid.NewGuid():N}.tmp");
+        var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (output)
+            using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
+            {
+                foreach (var id in ids.Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+                {
+                    string name;
+                    FileStream input;
+                    try
+                    {
+                        var path = ResolvePhoto(root, id);
+                        name = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                        if (name.Contains('\\') || name.Contains(':'))
+                            throw new IOException("Screenshot name is not portable in a ZIP.");
+                        input = File.OpenRead(path);
+                    }
+                    catch (Exception ex) when (IsFileError(ex))
+                    {
+                        failed.Add(id);
+                        reportProgress(++processed);
+                        continue;
+                    }
+
+                    // Once an entry starts, any read or write error invalidates this temporary archive.
+                    using (input)
+                    using (var entry = archive.CreateEntry(name, CompressionLevel.NoCompression).Open())
+                    {
+                        input.CopyTo(entry);
+                    }
+                    exported++;
+                    reportProgress(++processed);
+                }
+            }
+
+            var archivePath = exported == 0
+                ? null
+                : PublishUnique(temp, destination, $"VRChat-Screenshots-{exportedAt:yyyyMMdd-HHmmss}.zip");
+            return new ZipExportResult(exported, failed.ToArray(), archivePath);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    private static bool IsFileError(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+
+    private static void ValidateDestination(string destination)
+    {
+        if (!Path.IsPathFullyQualified(destination) || !Directory.Exists(destination))
+            throw new DirectoryNotFoundException("Choose an existing export directory.");
     }
 
     private static void CopyPhoto(string source, string destination)
@@ -123,26 +189,30 @@ internal static class ScreenshotAlbum
                 input.CopyTo(output);
             }
 
-            var filename = Path.GetFileName(source);
-            var stem = Path.GetFileNameWithoutExtension(source);
-            var extension = Path.GetExtension(source);
-            for (var suffix = 1; ; suffix++)
-            {
-                var target = Path.Combine(destination, suffix == 1 ? filename : $"{stem} ({suffix}){extension}");
-                try
-                {
-                    File.Move(temp, target, overwrite: false);
-                    return;
-                }
-                catch (IOException) when (File.Exists(target) || Directory.Exists(target))
-                {
-                    // Another export or an existing file has already claimed this name.
-                }
-            }
+            PublishUnique(temp, destination, Path.GetFileName(source));
         }
         finally
         {
             File.Delete(temp);
+        }
+    }
+
+    private static string PublishUnique(string temp, string destination, string filename)
+    {
+        var stem = Path.GetFileNameWithoutExtension(filename);
+        var extension = Path.GetExtension(filename);
+        for (var suffix = 1; ; suffix++)
+        {
+            var target = Path.Combine(destination, suffix == 1 ? filename : $"{stem} ({suffix}){extension}");
+            try
+            {
+                File.Move(temp, target, overwrite: false);
+                return target;
+            }
+            catch (IOException) when (File.Exists(target) || Directory.Exists(target))
+            {
+                // Another export or an existing file has already claimed this name.
+            }
         }
     }
 }

@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
     preview: vi.fn(),
     display: vi.fn(),
     export: vi.fn(),
+    exportZip: vi.fn(),
+    zipProgress: vi.fn(),
+    openFolder: vi.fn(),
     chooseDestination: vi.fn(),
     choosePhoto: vi.fn(),
     search: vi.fn(),
@@ -138,6 +141,9 @@ describe('ScreenshotAlbum', () => {
             GetScreenshotAlbumFavorites: mocks.favorites,
             SetScreenshotAlbumFavorite: mocks.setFavorite,
             ExportScreenshotAlbum: mocks.export,
+            ExportScreenshotAlbumZip: mocks.exportZip,
+            GetScreenshotAlbumZipProgress: mocks.zipProgress,
+            OpenFolderAndSelectItem: mocks.openFolder,
             FindScreenshotsBySearch: mocks.search,
             GetScreenshotMetadata: mocks.meta,
             GetExtraScreenshotData: mocks.info,
@@ -195,7 +201,9 @@ describe('ScreenshotAlbum', () => {
         await button(wrapper, second.fileName).trigger('click');
         expect(mocks.display).not.toHaveBeenCalledWith(first.id, true);
 
-        await button(wrapper, 'screenshot_album.export').trigger('click');
+        await button(wrapper, 'screenshot_album.export_folder').trigger(
+            'click'
+        );
         await flushPromises();
 
         expect(mocks.export).toHaveBeenCalledWith(
@@ -233,7 +241,9 @@ describe('ScreenshotAlbum', () => {
         ).toBe(false);
         await button(wrapper, 'screenshot_album.select').trigger('click');
         await button(wrapper, 'screenshot_album.select_page').trigger('click');
-        await button(wrapper, 'screenshot_album.export').trigger('click');
+        await button(wrapper, 'screenshot_album.export_folder').trigger(
+            'click'
+        );
         await flushPromises();
         expect(mocks.export).toHaveBeenCalledWith(
             JSON.stringify([second.id]),
@@ -359,6 +369,78 @@ describe('ScreenshotAlbum', () => {
         expect(february.element.scrollIntoView).toHaveBeenCalledWith({
             block: 'start'
         });
+        wrapper.unmount();
+    });
+
+    it('packs across pages, reports progress, and retains a failed photo across refresh', async () => {
+        vi.useFakeTimers();
+        const photos = Array.from({ length: 37 }, (_, index) => ({
+            ...first,
+            id: `capture_${index}.png`,
+            fileName: `capture_${index}.png`
+        }));
+        mocks.list.mockResolvedValue(JSON.stringify(photos));
+        mocks.chooseDestination.mockResolvedValue('C:/export');
+        mocks.zipProgress.mockResolvedValue(12);
+        let completeZip;
+        mocks.exportZip.mockImplementation(
+            () => new Promise((resolve) => (completeZip = resolve))
+        );
+        const wrapper = mountAlbum();
+        await flushPromises();
+        await button(wrapper, 'screenshot_album.select').trigger('click');
+        await button(wrapper, 'screenshot_album.select_page').trigger('click');
+        await wrapper
+            .get('[aria-label="view.tools.screenshot_album.next"]')
+            .trigger('click');
+        await button(wrapper, photos[36].fileName).trigger('click');
+        await button(wrapper, 'screenshot_album.export_zip').trigger('click');
+        await flushPromises();
+
+        expect(mocks.exportZip).toHaveBeenCalledWith(
+            JSON.stringify(photos.map((photo) => photo.id)),
+            'C:/export',
+            expect.stringMatching(/^[0-9a-f-]+$/i)
+        );
+        await vi.advanceTimersByTimeAsync(250);
+        expect(wrapper.text()).toContain('screenshot_album.zip_progress 12 37');
+        const archivePath = 'C:/export/VRChat-Screenshots.zip';
+        completeZip(
+            JSON.stringify({
+                exported: 36,
+                failedIds: [photos[36].id],
+                archivePath
+            })
+        );
+        await flushPromises();
+        expect(wrapper.text()).toContain('screenshot_album.export_result 36 1');
+        expect(wrapper.text()).toContain(photos[36].id);
+        await button(wrapper, 'screenshot_album.destination').trigger('click');
+        expect(mocks.openFolder).toHaveBeenCalledWith(archivePath);
+
+        mocks.list.mockResolvedValue(JSON.stringify(photos.slice(0, 36)));
+        await button(wrapper, 'screenshot_album.refresh').trigger('click');
+        await flushPromises();
+        expect(wrapper.text()).toContain('screenshot_album.selected 1');
+        wrapper.unmount();
+    });
+
+    it('preserves the full selection if the ZIP request is interrupted', async () => {
+        mocks.chooseDestination.mockResolvedValue('C:/export');
+        mocks.exportZip.mockRejectedValue(new Error('Interrupted'));
+        const wrapper = mountAlbum();
+        await flushPromises();
+        await button(wrapper, 'screenshot_album.select').trigger('click');
+        await button(wrapper, 'screenshot_album.select_page').trigger('click');
+        await button(wrapper, 'screenshot_album.export_zip').trigger('click');
+        await flushPromises();
+        expect(button(wrapper, first.fileName).attributes('aria-pressed')).toBe(
+            'true'
+        );
+        expect(
+            button(wrapper, second.fileName).attributes('aria-pressed')
+        ).toBe('true');
+        expect(wrapper.text()).not.toContain('screenshot_album.zip_progress');
         wrapper.unmount();
     });
 });

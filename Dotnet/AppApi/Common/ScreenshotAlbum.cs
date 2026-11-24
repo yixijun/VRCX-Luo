@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,6 +16,7 @@ namespace VRCX;
 
 public partial class AppApi
 {
+    private static readonly ConcurrentDictionary<Guid, int> ScreenshotZipProgress = new();
     private static readonly JsonSerializerSettings ScreenshotAlbumJson = new()
     {
         ContractResolver = new CamelCasePropertyNamesContractResolver()
@@ -131,4 +133,31 @@ public partial class AppApi
             return JsonConvert.SerializeObject(result, ScreenshotAlbumJson);
         });
     }
+
+    public Task<string> ExportScreenshotAlbumZip(string photoIdsJson, string destination, string jobId)
+    {
+        var root = GetVRChatPhotosLocation();
+        if (!Guid.TryParseExact(jobId, "D", out var job) || !ScreenshotZipProgress.TryAdd(job, 0))
+            throw new ArgumentException("Invalid or active screenshot ZIP job.", nameof(jobId));
+
+        return Task.Run(() =>
+        {
+            try
+            {
+                var ids = JsonConvert.DeserializeObject<string[]>(photoIdsJson) ?? [];
+                var result = ScreenshotAlbum.ExportZip(root, ids, destination, DateTime.Now,
+                    processed => ScreenshotZipProgress[job] = processed);
+                return JsonConvert.SerializeObject(result, ScreenshotAlbumJson);
+            }
+            finally
+            {
+                ScreenshotZipProgress.TryRemove(job, out _);
+            }
+        });
+    }
+
+    public int GetScreenshotAlbumZipProgress(string jobId) =>
+        Guid.TryParseExact(jobId, "D", out var job) && ScreenshotZipProgress.TryGetValue(job, out var processed)
+            ? processed
+            : -1;
 }
