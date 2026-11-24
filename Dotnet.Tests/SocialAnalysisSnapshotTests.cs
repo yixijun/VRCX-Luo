@@ -1,0 +1,85 @@
+using System;
+using System.Linq;
+using System.Text.Json;
+using Xunit;
+
+namespace VRCX.Tests;
+
+public class SocialAnalysisSnapshotTests
+{
+    private const string Fixture = """
+        {"mode":"local","tables":{
+          "world_activity":[["2026-11-01","world_010203040506",1,50],["2026-11-08","world_010203040506",2,80]],
+          "shared_activity":[["2026-11-01","person_010203040506","world_010203040506",1,25],
+                             ["2026-11-08","person_010203040506","world_010203040506",2,60]]
+        }}
+        """;
+
+    [Fact]
+    public void SupportsJoinsCtesWindowsAndAggregatesOnSnapshot()
+    {
+        using var snapshot = new SocialAnalysisSnapshot(Fixture);
+        using var result = JsonDocument.Parse(snapshot.Query("""
+            WITH matched AS (
+                SELECT s.day, s.minutes, w.visits
+                FROM shared_activity s JOIN world_activity w USING (day, world_key)
+            )
+            SELECT day, sum(minutes) OVER (ORDER BY day) AS running_minutes, visits
+            FROM matched ORDER BY day
+            """));
+        var rows = result.RootElement.GetProperty("rows");
+        Assert.Equal(2, rows.GetArrayLength());
+        Assert.Equal(85, rows[1][1].GetInt64());
+        Assert.Equal(2, rows[1][2].GetInt64());
+    }
+
+    [Theory]
+    [InlineData("UPDATE world_activity SET visits=0")]
+    [InlineData("DELETE FROM world_activity")]
+    [InlineData("CREATE TABLE sample (x TEXT)")]
+    [InlineData("ATTACH DATABASE ':memory:' AS outside_scope")]
+    [InlineData("PRAGMA query_only=OFF")]
+    [InlineData("SELECT name FROM sqlite_schema")]
+    [InlineData("SELECT * FROM gamelog_location")]
+    [InlineData("SELECT randomblob(20)")]
+    [InlineData("SELECT * FROM world_activity; SELECT * FROM shared_activity")]
+    [InlineData("SELECT * FROM world_activity; DELETE FROM shared_activity")]
+    public void RejectsSqlOutsideTheReadOnlySnapshot(string sql)
+    {
+        using var snapshot = new SocialAnalysisSnapshot(Fixture);
+        using var result = JsonDocument.Parse(snapshot.Query(sql));
+        Assert.Equal("query_rejected", result.RootElement.GetProperty("error").GetString());
+        using var valid = JsonDocument.Parse(snapshot.Query("SELECT count(*) FROM shared_activity"));
+        Assert.Equal(2, valid.RootElement.GetProperty("rows")[0][0].GetInt64());
+    }
+
+    [Fact]
+    public void InterruptsExpensiveQueriesAndBoundsResults()
+    {
+        using var snapshot = new SocialAnalysisSnapshot(Fixture);
+        using var timeout = JsonDocument.Parse(snapshot.Query("""
+            WITH RECURSIVE counter(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM counter WHERE n < 100000000)
+            SELECT avg(n) FROM counter
+            """));
+        Assert.Equal("query_timeout", timeout.RootElement.GetProperty("error").GetString());
+        using var bounded = JsonDocument.Parse(snapshot.Query("""
+            WITH RECURSIVE counter(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM counter WHERE n < 300)
+            SELECT n FROM counter
+            """));
+        Assert.True(bounded.RootElement.GetProperty("truncated").GetBoolean());
+        Assert.Equal(80, bounded.RootElement.GetProperty("rows").GetArrayLength());
+        var largeString = string.Concat(Enumerable.Repeat("abcdef", 100));
+        using var clipped = JsonDocument.Parse(snapshot.Query($"SELECT '{largeString}'"));
+        Assert.True(clipped.RootElement.GetProperty("clippedCells").GetBoolean());
+        Assert.Equal(200, clipped.RootElement.GetProperty("rows")[0][0].GetString().Length);
+    }
+
+    [Theory]
+    [InlineData("""{"mode":"local","tables":{"room_encounters":[["visit_010203040506","Example Person",20]]}}""")]
+    [InlineData("""{"mode":"cloud","tables":{"world_favorites":[["world_010203040506","2026-11-01"]]}}""")]
+    [InlineData("""{"mode":"cloud","tables":{"room_visits":[["visit_010203040506","world_010203040506","2026-11-01","2026-11-01T12:00Z",20]]}}""")]
+    public void RejectsRawFieldsAndLocalOnlyCloudTables(string payload)
+    {
+        Assert.Throws<ArgumentException>(() => new SocialAnalysisSnapshot(payload));
+    }
+}

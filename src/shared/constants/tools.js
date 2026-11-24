@@ -9,6 +9,16 @@ const toolCategories = [
 
 const toolDefinitions = [
     {
+        key: 'social-analysis',
+        category: 'other',
+        iconKey: 'database',
+        navIcon: 'ri-database-2-line',
+        titleKey: 'view.tools.social_analysis.title',
+        descriptionKey: 'view.tools.social_analysis.description',
+        navEligible: true,
+        action: { type: 'route', routeName: 'social-analysis' }
+    },
+    {
         key: 'chatbox',
         category: 'other',
         iconKey: 'message-square',

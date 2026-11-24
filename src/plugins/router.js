@@ -128,6 +128,12 @@ const routes = [
             },
             { path: 'tools', name: 'tools', component: Tools },
             {
+                path: 'tools/social-analysis',
+                name: 'social-analysis',
+                component: () => import('./../views/Tools/SocialAnalysis.vue'),
+                meta: { navKeys: ['tool-social-analysis', 'tools'] }
+            },
+            {
                 path: 'tools/chatbox',
                 name: 'chatbox',
                 component: () => import('./../views/Tools/Chatbox.vue'),

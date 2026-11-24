@@ -18,6 +18,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Dotnet\AccountDatabaseStorage.cs" Link="AccountDatabaseStorage.cs" />
+    <Compile Include="..\Dotnet\SocialAnalysisSnapshot.cs" Link="SocialAnalysisSnapshot.cs" />
+    <Compile Include="..\Dotnet\AppApi\Common\SocialAnalysis.cs" Link="SocialAnalysis.cs" />
     <Compile Include="..\Dotnet\GameLogOwnership.cs" Link="GameLogOwnership.cs" />
     <Compile Include="..\Dotnet\GameLogLaunchMode.cs" Link="GameLogLaunchMode.cs" />
     <Compile Include="..\Dotnet\VrchatChatbox.cs" Link="VrchatChatbox.cs" />

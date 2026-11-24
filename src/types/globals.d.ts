@@ -391,6 +391,11 @@ declare global {
         ExportScreenshotAlbumZip(photoIdsJson: string, destination: string, jobId: string): Promise<string>;
         GetScreenshotAlbumZipProgress(jobId: string): Promise<number>;
         SendVrchatChatbox(message: string, port: number, notify: boolean): Promise<boolean>;
+        OpenSocialAnalysisSnapshot(snapshot: string): Promise<string>;
+        QuerySocialAnalysisSnapshot(id: string, sql: string): Promise<string>;
+        CloseSocialAnalysisSnapshot(id: string): Promise<void>;
+        SendSocialAnalysisRequest(id: string, endpoint: string, provider: string, key: string, body: string, local: boolean): Promise<string>;
+        CancelSocialAnalysisRequest(id: string): Promise<void>;
         SetDesktopChatboxHotkey?(
             enabled: boolean,
             translationAvailable: boolean,
