@@ -107,6 +107,22 @@
                         <p class="break-words whitespace-pre-wrap text-muted-foreground">{{ metadata.note }}</p>
                     </div>
                     <div class="flex flex-wrap gap-2 border-t pt-3">
+                        <Button
+                            v-if="photo.id"
+                            size="sm"
+                            variant="outline"
+                            :aria-pressed="starred"
+                            :disabled="starDisabled"
+                            @click="emit('toggle-star')">
+                            <Star :class="starred ? 'fill-current text-amber-600 dark:text-amber-400' : ''" />
+                            {{
+                                t(
+                                    starred
+                                        ? 'view.tools.screenshot_album.unstar_photo'
+                                        : 'view.tools.screenshot_album.star_photo'
+                                )
+                            }}
+                        </Button>
                         <Button size="sm" variant="outline" @click="copyOriginal">
                             <Copy />
                             {{ t(key('copy_image')) }}
@@ -136,7 +152,7 @@
 </template>
 
 <script setup>
-    import { ChevronLeft, ChevronRight, Copy, FolderOpen, Scan, Trash2, Upload } from 'lucide-vue-next';
+    import { ChevronLeft, ChevronRight, Copy, FolderOpen, Scan, Star, Trash2, Upload } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
     import { computed, ref, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
@@ -150,15 +166,19 @@
     import { accountHub } from '@/services/accountHub';
     import { watchState } from '@/services/watchState';
     import { useGalleryStore, useModalStore, useUserStore } from '@/stores';
+    import { screenshotCaptureTime } from '../screenshotAlbumDates';
 
     const props = defineProps({
         photo: { type: Object, default: null },
         previous: { type: Object, default: null },
         next: { type: Object, default: null },
         position: { type: Number, default: 0 },
-        total: { type: Number, default: 0 }
+        total: { type: Number, default: 0 },
+        starred: Boolean,
+        starDisabled: Boolean,
+        metadataDate: { type: String, default: undefined }
     });
-    const emit = defineEmits(['close', 'navigate', 'metadata-changed']);
+    const emit = defineEmits(['close', 'navigate', 'metadata-changed', 'toggle-star', 'metadata-date']);
     const { t, locale } = useI18n();
     const key = (name) => `dialog.screenshot_metadata.${name}`;
     const { handleGalleryImageAdd } = useGalleryStore();
@@ -183,14 +203,11 @@
     const previousTarget = computed(() => props.previous || fileInfo.value?.previousFilePath);
     const nextTarget = computed(() => props.next || fileInfo.value?.nextFilePath);
     const photoDate = computed(() => {
-        const nameTime = props.photo?.fileName.match(/(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})/);
-        const candidates = [
-            metadata.value?.timestamp,
-            nameTime && `${nameTime[1]}T${nameTime[2]}:${nameTime[3]}:${nameTime[4]}`,
-            fileInfo.value?.creationDate?.replace(' ', 'T'),
-            props.photo?.modifiedUtc
-        ];
-        const timestamp = candidates.map(Date.parse).find(Number.isFinite);
+        const photo = {
+            ...props.photo,
+            modifiedUtc: props.photo?.modifiedUtc || fileInfo.value?.creationDate?.replace(' ', 'T')
+        };
+        const timestamp = screenshotCaptureTime(photo, metadata.value?.timestamp ?? props.metadataDate);
         return timestamp === undefined
             ? ''
             : new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(timestamp);
@@ -272,6 +289,7 @@
             metadata.value = imageMetadata;
             fileInfo.value = imageFileInfo;
             detailsLoading.value = false;
+            if (imageMetadata && photo.id) emit('metadata-date', photo.id, imageMetadata.timestamp);
         },
         { immediate: true }
     );
@@ -346,7 +364,7 @@
                 throw new Error('Could not remove screenshot metadata');
             }
             if (props.photo === photo) revision.value++;
-            emit('metadata-changed');
+            emit('metadata-changed', photo.id);
             toast.success(t('message.screenshot_metadata.deleted'));
         } catch {
             toast.error(t('message.screenshot_metadata.delete_failed'));

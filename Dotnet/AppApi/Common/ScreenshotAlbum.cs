@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
@@ -23,6 +25,50 @@ public partial class AppApi
         var root = GetVRChatPhotosLocation();
         return Task.Run(() => JsonConvert.SerializeObject(ScreenshotAlbum.List(root), ScreenshotAlbumJson));
     }
+
+    public Task<string> GetScreenshotAlbumDates(string photoIdsJson)
+    {
+        var root = GetVRChatPhotosLocation();
+        return Task.Run(() =>
+        {
+            var result = new Dictionary<string, DateTime>();
+            foreach (var id in (JsonConvert.DeserializeObject<string[]>(photoIdsJson) ?? []).Take(48))
+            {
+                try
+                {
+                    var path = ScreenshotAlbum.ResolvePhoto(root, id);
+                    if (ScreenshotHelper.GetScreenshotMetadata(path)?.Timestamp is DateTime timestamp)
+                        result[id] = timestamp;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // File time remains available when a screenshot cannot be opened.
+                }
+            }
+            return JsonConvert.SerializeObject(result);
+        });
+    }
+
+    public Task<string> GetScreenshotAlbumFavorites()
+    {
+        var root = GetVRChatPhotosLocation();
+        return Task.Run(() => JsonConvert.SerializeObject(FavoriteStore().Get(root), ScreenshotAlbumJson));
+    }
+
+    public Task SetScreenshotAlbumFavorite(string photoId, bool starred)
+    {
+        var root = GetVRChatPhotosLocation();
+        return Task.Run(() => FavoriteStore().Set(root, photoId, starred));
+    }
+
+    public Task RelinkScreenshotAlbumFavorite(string oldId, string candidateId)
+    {
+        var root = GetVRChatPhotosLocation();
+        return Task.Run(() => FavoriteStore().Relink(root, oldId, candidateId));
+    }
+
+    private static ScreenshotAlbumFavorites FavoriteStore() =>
+        new(Path.Join(Program.AppDataDirectory, "screenshot-favorites.json"));
 
     public Task<string> GetScreenshotAlbumPreview(string photoId, bool enlarged)
     {

@@ -368,6 +368,10 @@ declare global {
         ): Promise<string>;
         GetScreenshotMetadata(path: string): Promise<string>;
         ListScreenshotAlbum(): Promise<string>;
+        GetScreenshotAlbumDates(photoIdsJson: string): Promise<string>;
+        GetScreenshotAlbumFavorites(): Promise<string>;
+        SetScreenshotAlbumFavorite(photoId: string, starred: boolean): Promise<void>;
+        RelinkScreenshotAlbumFavorite(oldId: string, candidateId: string): Promise<void>;
         GetScreenshotAlbumPreview(
             photoId: string,
             enlarged: boolean

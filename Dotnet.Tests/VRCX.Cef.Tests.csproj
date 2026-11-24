@@ -21,6 +21,7 @@
     <Compile Include="..\Dotnet\GameLogOwnership.cs" Link="GameLogOwnership.cs" />
     <Compile Include="..\Dotnet\GameLogLaunchMode.cs" Link="GameLogLaunchMode.cs" />
     <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotAlbum.cs" Link="ScreenshotAlbum.cs" />
+    <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotAlbumFavorites.cs" Link="ScreenshotAlbumFavorites.cs" />
     <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotPreview.cs" Link="ScreenshotPreview.cs" />
     <Compile Include="..\Dotnet\AppApi\Cef\LocalSecrets.cs" Link="LocalSecrets.cs" />
     <Compile Include="..\Dotnet\Cef\CloseToTrayDecision.cs" Link="CloseToTrayDecision.cs" />

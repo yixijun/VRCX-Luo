@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
     info: vi.fn(),
     copy: vi.fn(),
     confirm: vi.fn(),
-    remove: vi.fn()
+    remove: vi.fn(),
+    dates: vi.fn(),
+    favorites: vi.fn(),
+    setFavorite: vi.fn()
 }));
 
 vi.mock('vue-i18n', () => ({
@@ -114,6 +117,10 @@ describe('ScreenshotAlbum', () => {
         mocks.display.mockResolvedValue(
             JSON.stringify({ url: 'data:image/jpeg;base64,Yg==' })
         );
+        mocks.dates.mockResolvedValue('{}');
+        mocks.favorites.mockResolvedValue(
+            JSON.stringify({ starredIds: [], missing: [] })
+        );
         mocks.meta.mockResolvedValue(
             JSON.stringify({
                 world: { id: 'wrld_a', name: 'Test world' },
@@ -127,6 +134,9 @@ describe('ScreenshotAlbum', () => {
             ListScreenshotAlbum: mocks.list,
             GetScreenshotAlbumPreview: mocks.preview,
             GetScreenshotAlbumDisplay: mocks.display,
+            GetScreenshotAlbumDates: mocks.dates,
+            GetScreenshotAlbumFavorites: mocks.favorites,
+            SetScreenshotAlbumFavorite: mocks.setFavorite,
             ExportScreenshotAlbum: mocks.export,
             FindScreenshotsBySearch: mocks.search,
             GetScreenshotMetadata: mocks.meta,
@@ -300,6 +310,55 @@ describe('ScreenshotAlbum', () => {
         expect(mocks.remove).toHaveBeenCalledWith(first.sourceFile);
         expect(wrapper.text()).toContain('screenshot_album.no_metadata');
         expect(wrapper.get('img[alt="first.png"]').exists()).toBe(true);
+        wrapper.unmount();
+    });
+
+    it('stars from the grid and details and filters the same library', async () => {
+        const wrapper = mountAlbum();
+        await flushPromises();
+        await wrapper
+            .findAll('[aria-label="view.tools.screenshot_album.star_photo"]')[0]
+            .trigger('click');
+        await flushPromises();
+        expect(mocks.setFavorite).toHaveBeenCalledWith(first.id, true);
+        await button(wrapper, 'screenshot_album.starred_only').trigger('click');
+        expect(wrapper.text()).not.toContain(second.fileName);
+        await button(wrapper, first.fileName).trigger('click');
+        await button(wrapper, 'screenshot_album.unstar_photo').trigger('click');
+        await flushPromises();
+        expect(mocks.setFavorite).toHaveBeenLastCalledWith(first.id, false);
+        expect(wrapper.text()).toContain('screenshot_album.no_starred');
+        wrapper.unmount();
+    });
+
+    it('groups the timeline by local capture date with filename and metadata fallbacks', async () => {
+        const dated = {
+            ...first,
+            fileName: 'VRChat_2026-02-03_00-20-00.001_2048x1440.png'
+        };
+        mocks.list.mockResolvedValue(
+            JSON.stringify([
+                dated,
+                { ...second, modifiedUtc: '2026-01-01T00:00:00Z' }
+            ])
+        );
+        mocks.dates.mockResolvedValue(
+            JSON.stringify({ [second.id]: '2026-03-08T12:00:00' })
+        );
+        const wrapper = mountAlbum();
+        await flushPromises();
+        await button(wrapper, 'screenshot_album.timeline').trigger('click');
+        const headings = wrapper.findAll('h2').map((item) => item.text());
+        expect(headings[0]).toContain('March 8, 2026');
+        expect(headings[1]).toContain('February 3, 2026');
+        expect(mocks.dates).toHaveBeenCalledWith(JSON.stringify([second.id]));
+        const february = wrapper.get('[data-album-day="2026-02-03"]');
+        february.element.scrollIntoView = vi.fn();
+        await wrapper.findAll('select').at(-1).setValue('2026-02');
+        await flushPromises();
+        expect(february.element.scrollIntoView).toHaveBeenCalledWith({
+            block: 'start'
+        });
         wrapper.unmount();
     });
 });

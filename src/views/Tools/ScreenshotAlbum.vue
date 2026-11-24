@@ -1,5 +1,5 @@
 <template>
-    <div class="x-container flex flex-col gap-4" @dragover.prevent @drop.prevent="openDroppedPhoto">
+    <div ref="albumElement" class="x-container flex flex-col gap-4" @dragover.prevent @drop.prevent="openDroppedPhoto">
         <header class="flex flex-wrap items-center gap-3">
             <Button variant="ghost" size="sm" @click="router.push({ name: 'tools' })">
                 <ArrowLeft />
@@ -37,7 +37,11 @@
                 <FolderSearch />
                 {{ t('dialog.screenshot_metadata.browse') }}
             </Button>
-            <Button variant="outline" size="sm" :disabled="!photos.length || exporting" @click="preview = photos[0]">
+            <Button
+                variant="outline"
+                size="sm"
+                :disabled="!photos.length || exporting"
+                @click="preview = orderedPhotos[0]">
                 <Image />
                 {{ t('dialog.screenshot_metadata.last_screenshot') }}
             </Button>
@@ -50,6 +54,46 @@
                 @click="toggleMode">
                 <ListChecks />
                 {{ t(key('select')) }}
+            </Button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <Button
+                :variant="viewMode === 'grid' ? 'default' : 'outline'"
+                size="sm"
+                :aria-pressed="viewMode === 'grid'"
+                @click="viewMode = 'grid'">
+                <LayoutGrid />
+                {{ t(key('grid')) }}
+            </Button>
+            <Button
+                :variant="viewMode === 'timeline' ? 'default' : 'outline'"
+                size="sm"
+                :aria-pressed="viewMode === 'timeline'"
+                @click="viewMode = 'timeline'">
+                <CalendarDays />
+                {{ t(key('timeline')) }}
+            </Button>
+            <Button
+                :variant="starredOnly ? 'default' : 'outline'"
+                size="sm"
+                :aria-pressed="starredOnly"
+                @click="starredOnly = !starredOnly">
+                <Star />
+                {{ t(key('starred_only')) }}
+            </Button>
+            <Select v-if="viewMode === 'timeline' && months.size" :model-value="''" @update:model-value="jumpToMonth">
+                <SelectTrigger :aria-label="t(key('jump_month'))">
+                    <SelectValue :placeholder="t(key('jump_month'))" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem v-for="month in months.keys()" :key="month" :value="month">
+                        {{ monthFormatter.format(new Date(`${month}-01T12:00:00`)) }}
+                    </SelectItem>
+                </SelectContent>
+            </Select>
+            <Button v-if="missing.length" variant="ghost" size="sm" @click="showMissing = true">
+                {{ t(key('missing_stars'), { count: missing.length }) }}
             </Button>
         </div>
 
@@ -100,43 +144,41 @@
         <p
             v-else-if="!pagePhotos.length && !loadFailed && !searchFailed"
             class="rounded-lg border py-10 text-center text-sm text-muted-foreground">
-            {{ t(key(metadataPrompt ? 'search_min_length' : search.trim() ? 'no_matches' : 'empty')) }}
+            {{
+                t(
+                    key(
+                        metadataPrompt
+                            ? 'search_min_length'
+                            : search.trim()
+                              ? 'no_matches'
+                              : starredOnly
+                                ? 'no_starred'
+                                : 'empty'
+                    )
+                )
+            }}
         </p>
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,190px),1fr))] gap-3">
-            <button
-                v-for="photo in pagePhotos"
-                :key="photo.id"
-                type="button"
-                class="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg border bg-card text-left transition-colors hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default"
-                :class="{ 'border-primary ring-1 ring-primary': selected.has(photo.id) }"
-                :aria-pressed="selecting ? selected.has(photo.id) : undefined"
-                :disabled="exporting"
-                @click="selecting ? togglePhoto(photo.id) : (preview = photo)">
-                <div class="relative grid aspect-video w-full place-items-center overflow-hidden bg-muted">
-                    <img
-                        v-if="thumbnails.get(photo.id)"
-                        :src="thumbnails.get(photo.id).url"
-                        alt=""
-                        decoding="async"
-                        class="absolute inset-0 size-full"
-                        :class="thumbnails.get(photo.id).portrait ? 'object-contain' : 'object-cover'" />
-                    <Image v-else class="size-6 text-muted-foreground/55" />
-                </div>
-                <span
-                    v-if="selecting"
-                    aria-hidden="true"
-                    class="absolute top-2 right-2 grid size-6 place-items-center rounded-md border shadow-sm"
-                    :class="
-                        selected.has(photo.id) ? 'border-primary bg-primary text-primary-foreground' : 'bg-background'
-                    ">
-                    <Check v-if="selected.has(photo.id)" class="size-4" />
-                </span>
-                <div class="min-w-0 space-y-1 p-2.5">
-                    <p class="truncate text-sm font-medium" :title="photo.fileName">{{ photo.fileName }}</p>
-                    <p class="text-xs text-muted-foreground">{{ dateFormatter.format(new Date(photo.modifiedUtc)) }}</p>
-                </div>
-            </button>
-        </div>
+        <section v-for="group in photoGroups" :key="group.day" :data-album-day="group.day" class="space-y-2">
+            <h2 v-if="viewMode === 'timeline'" class="border-b pb-1.5 text-sm font-semibold">
+                {{ group.day ? dayFormatter.format(new Date(`${group.day}T12:00:00`)) : t(key('unknown_date')) }}
+            </h2>
+            <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,190px),1fr))] gap-3">
+                <ScreenshotAlbumCard
+                    v-for="photo in group.photos"
+                    :key="photo.id"
+                    :file-name="photo.fileName"
+                    :date="formatPhotoDate(photo)"
+                    :thumbnail="thumbnails.get(photo.id)"
+                    :selecting="selecting"
+                    :selected="selected.has(photo.id)"
+                    :disabled="exporting"
+                    :starred="starred.has(photo.id)"
+                    :star-disabled="favoritesBusy"
+                    :star-label="t(key(starred.has(photo.id) ? 'unstar_photo' : 'star_photo'))"
+                    @activate="selecting ? togglePhoto(photo.id) : (preview = photo)"
+                    @toggle-star="setFavorite(photo.id, !starred.has(photo.id))" />
+            </div>
+        </section>
 
         <nav v-if="pageCount > 1" class="flex items-center justify-center gap-3">
             <Button
@@ -165,40 +207,90 @@
             :next="nextPhoto"
             :position="previewIndex + 1"
             :total="previewPhotos.length"
+            :starred="starred.has(preview.id)"
+            :star-disabled="favoritesBusy"
+            :metadata-date="metadataDates.get(preview.id)"
             @close="preview = null"
             @navigate="navigatePreview"
-            @metadata-changed="searchRevision++" />
+            @toggle-star="setFavorite(preview.id, !starred.has(preview.id))"
+            @metadata-date="applyMetadataDate"
+            @metadata-changed="handleMetadataChange" />
+
+        <Dialog v-model:open="showMissing">
+            <DialogContent class="sm:max-w-xl">
+                <DialogHeader>
+                    <DialogTitle>{{ t(key('missing_stars'), { count: missing.length }) }}</DialogTitle>
+                    <DialogDescription>{{ t(key('resolve_description')) }}</DialogDescription>
+                </DialogHeader>
+                <ul class="max-h-80 divide-y overflow-y-auto text-sm">
+                    <li v-for="item in missing" :key="item.id" class="space-y-2 py-2">
+                        <p class="break-all font-medium">{{ item.id }}</p>
+                        <div v-if="item.candidates.length" class="flex items-center gap-2">
+                            <Select
+                                :model-value="relinkChoices.get(item.id)"
+                                @update:model-value="(value) => relinkChoices.set(item.id, value)">
+                                <SelectTrigger class="min-w-0 flex-1" :aria-label="t(key('choose_match'))">
+                                    <SelectValue :placeholder="t(key('choose_match'))" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem
+                                        v-for="candidate in item.candidates"
+                                        :key="candidate"
+                                        :value="candidate">
+                                        {{ candidate }}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                :disabled="favoritesBusy || !relinkChoices.get(item.id)"
+                                @click="relinkFavorite(item.id, relinkChoices.get(item.id))">
+                                {{ t(key('relink')) }}
+                            </Button>
+                        </div>
+                        <p v-else class="text-muted-foreground">{{ t(key('no_match_to_relink')) }}</p>
+                    </li>
+                </ul>
+            </DialogContent>
+        </Dialog>
     </div>
 </template>
 
 <script setup>
     import {
         ArrowLeft,
-        Check,
+        CalendarDays,
         ChevronLeft,
         ChevronRight,
         Download,
         FolderOpen,
         FolderSearch,
         Image,
+        LayoutGrid,
         ListChecks,
         RefreshCw,
-        Search
+        Search,
+        Star
     } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
-    import { computed, onActivated, onMounted, ref, shallowReactive, watch } from 'vue';
+    import { computed, nextTick, onActivated, onMounted, onScopeDispose, ref, shallowReactive, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useRouter } from 'vue-router';
     import { toast } from 'vue-sonner';
 
     import { Button } from '@/components/ui/button';
+    import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { Input } from '@/components/ui/input';
     import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Spinner } from '@/components/ui/spinner';
     import { openDirectoryDialog, openFileDialog } from '@/services/fileDialogAdapter';
     import { useVrcxStore } from '@/stores';
 
+    import ScreenshotAlbumCard from './components/ScreenshotAlbumCard.vue';
     import ScreenshotAlbumDetails from './components/ScreenshotAlbumDetails.vue';
+    import { screenshotCaptureTime, screenshotDayKey, screenshotFileTime } from './screenshotAlbumDates';
+    import { useScreenshotAlbumFavorites } from './useScreenshotAlbumFavorites';
 
     const { t, locale } = useI18n();
     const router = useRouter();
@@ -207,6 +299,15 @@
     const pageSize = 36;
     const metadataSearchModes = ['player_name', 'player_id', 'world_name', 'world_id'];
     const photos = ref([]);
+    const albumElement = ref(null);
+    const viewMode = ref('grid');
+    const starredOnly = ref(false);
+    const showMissing = ref(false);
+    const relinkChoices = shallowReactive(new Map());
+    const { starred, missing, favoritesBusy, refreshFavorites, setFavorite, relinkFavorite } =
+        useScreenshotAlbumFavorites(() => toast.error(t(key('favorites_failed'))));
+    const metadataDates = shallowReactive(new Map());
+    let loadRevision = 0;
     const search = ref('');
     const searchMode = ref('file');
     const searchRevision = ref(0);
@@ -226,6 +327,17 @@
     const dateFormatter = computed(
         () => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
     );
+    const timeFormatter = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }));
+    const dayFormatter = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'full' }));
+    const monthFormatter = computed(() => new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'long' }));
+    const captureTimes = computed(
+        () =>
+            new Map(photos.value.map((photo) => [photo.id, screenshotCaptureTime(photo, metadataDates.get(photo.id))]))
+    );
+    const timeOf = (photo) => captureTimes.value.get(photo.id);
+    const orderedPhotos = computed(() =>
+        photos.value.toSorted((first, second) => (timeOf(second) ?? 0) - (timeOf(first) ?? 0))
+    );
 
     const query = computed(() => search.value.trim());
     const metadataPrompt = computed(
@@ -237,25 +349,45 @@
             : t(`dialog.screenshot_metadata.search_types.${searchMode.value}`)
     );
     const filtered = computed(() => {
-        if (!query.value) return photos.value;
+        const items = starredOnly.value
+            ? orderedPhotos.value.filter((photo) => starred.value.has(photo.id))
+            : orderedPhotos.value;
+        if (!query.value) return items;
         if (searchMode.value !== 'file') {
-            return photos.value.filter((photo) => searchMatches.value.has(photo.sourceFile));
+            return items.filter((photo) => searchMatches.value.has(photo.sourceFile));
         }
         const normalized = query.value.toLowerCase();
-        return photos.value.filter((photo) => photo.fileName.toLowerCase().includes(normalized));
+        return items.filter((photo) => photo.fileName.toLowerCase().includes(normalized));
     });
     const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)));
     const pagePhotos = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize));
+    const photoGroups = computed(() => {
+        if (viewMode.value === 'grid') return [{ day: '', photos: pagePhotos.value }];
+        const grouped = Map.groupBy(pagePhotos.value, (photo) => screenshotDayKey(timeOf(photo)));
+        return [...grouped].map(([day, photos]) => ({ day, photos }));
+    });
+    const months = computed(() => {
+        const firstPages = new Map();
+        filtered.value.forEach((photo, index) => {
+            const day = screenshotDayKey(timeOf(photo));
+            const month = day.slice(0, 7);
+            if (month && !firstPages.has(month)) firstPages.set(month, { day, page: Math.floor(index / pageSize) + 1 });
+        });
+        return firstPages;
+    });
     const pageSelected = computed(() => pagePhotos.value.every((photo) => selected.has(photo.id)));
     const resultsSelected = computed(() => filtered.value.every((photo) => selected.has(photo.id)));
     const previewPhotos = computed(() =>
-        filtered.value.some((photo) => photo.id === preview.value?.id) ? filtered.value : photos.value
+        filtered.value.some((photo) => photo.id === preview.value?.id) ? filtered.value : orderedPhotos.value
     );
     const previewIndex = computed(() => previewPhotos.value.findIndex((photo) => photo.id === preview.value?.id));
     const previousPhoto = computed(() => (previewIndex.value > 0 ? previewPhotos.value[previewIndex.value - 1] : null));
     const nextPhoto = computed(() => (previewIndex.value >= 0 ? previewPhotos.value[previewIndex.value + 1] : null));
 
-    watch([query, searchMode], () => (page.value = 1));
+    watch([query, searchMode, starredOnly], () => (page.value = 1));
+    watch(missing, (items) => {
+        if (!items.length) showMissing.value = false;
+    });
     watch([query, searchMode, searchRevision, photos], ([term, mode], _previous, onCleanup) => {
         searchMatches.value = new Set();
         searchFailed.value = false;
@@ -306,6 +438,7 @@
 
     onMounted(loadPhotos);
     onActivated(loadPhotos);
+    onScopeDispose(() => loadRevision++);
 
     async function loadPhotos() {
         if (loading.value) return;
@@ -313,6 +446,9 @@
         loadFailed.value = false;
         try {
             photos.value = JSON.parse(await AppApi.ListScreenshotAlbum());
+            const revision = ++loadRevision;
+            void loadMetadataDates(photos.value, revision);
+            void refreshFavorites();
             const available = new Set(photos.value.map((photo) => photo.id));
             for (const id of selected) {
                 if (!available.has(id)) selected.delete(id);
@@ -322,6 +458,57 @@
         } finally {
             loading.value = false;
         }
+    }
+
+    async function loadMetadataDates(items, revision) {
+        const ids = items
+            .filter((photo) => /\.png$/i.test(photo.fileName) && !Number.isFinite(screenshotFileTime(photo.fileName)))
+            .map((photo) => photo.id);
+        const found = new Map();
+        for (let index = 0; index < ids.length && revision === loadRevision; index += 48) {
+            try {
+                const batch = JSON.parse(
+                    await AppApi.GetScreenshotAlbumDates(JSON.stringify(ids.slice(index, index + 48)))
+                );
+                for (const [id, date] of Object.entries(batch)) found.set(id, date);
+            } catch {
+                // File modification dates remain visible.
+            }
+        }
+        if (revision !== loadRevision) return;
+        for (const id of ids) {
+            if (found.has(id)) metadataDates.set(id, found.get(id));
+            else metadataDates.delete(id);
+        }
+    }
+
+    function applyMetadataDate(id, date) {
+        if (!id) return;
+        if (date) metadataDates.set(id, date);
+        else metadataDates.delete(id);
+    }
+
+    function handleMetadataChange(id) {
+        searchRevision.value++;
+        if (id) {
+            metadataDates.delete(id);
+            void loadMetadataDates(photos.value, ++loadRevision);
+        }
+        if (starred.value.has(id)) void setFavorite(id, true);
+    }
+
+    function formatPhotoDate(photo) {
+        const time = timeOf(photo);
+        const formatter = viewMode.value === 'timeline' ? timeFormatter.value : dateFormatter.value;
+        return Number.isFinite(time) ? formatter.format(time) : '';
+    }
+
+    async function jumpToMonth(month) {
+        const target = months.value.get(month);
+        if (!target) return;
+        page.value = target.page;
+        await nextTick();
+        albumElement.value?.querySelector(`[data-album-day="${target.day}"]`)?.scrollIntoView?.({ block: 'start' });
     }
 
     async function browsePhoto() {
