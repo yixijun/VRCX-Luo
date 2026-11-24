@@ -1,32 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
+import { nextTick, ref } from 'vue';
 
 const mocks = vi.hoisted(() => ({
     generalStore: {
-        autoStateChangeEnabled: { __v_isRef: true, value: true },
-        autoStateChangeAloneStatus: { __v_isRef: true, value: 'active' },
-        autoStateChangeCompanyStatus: { __v_isRef: true, value: 'busy' },
-        autoStateChangeInstanceTypes: { __v_isRef: true, value: ['invite'] },
-        autoStateChangeNoFriends: { __v_isRef: true, value: false },
-        autoStateChangeAloneDescEnabled: { __v_isRef: true, value: false },
-        autoStateChangeAloneDesc: { __v_isRef: true, value: '' },
-        autoStateChangeCompanyDescEnabled: { __v_isRef: true, value: false },
-        autoStateChangeCompanyDesc: { __v_isRef: true, value: '' },
-        autoStateChangeGroups: { __v_isRef: true, value: [] },
+        get autoStateWorkflow() {
+            return autoStateWorkflow;
+        },
         autoAcceptInviteRequests: { __v_isRef: true, value: 'Off' },
         autoAcceptInviteGroups: { __v_isRef: true, value: [] },
-        setAutoStateChangeEnabled: vi.fn(),
-        setAutoStateChangeAloneStatus: vi.fn(),
-        setAutoStateChangeCompanyStatus: vi.fn(),
-        setAutoStateChangeInstanceTypes: vi.fn(),
-        setAutoStateChangeNoFriends: vi.fn(),
-        setAutoStateChangeAloneDescEnabled: vi.fn(),
-        setAutoStateChangeAloneDesc: vi.fn(),
-        setAutoStateChangeCompanyDescEnabled: vi.fn(),
-        setAutoStateChangeCompanyDesc: vi.fn(),
-        setAutoStateChangeGroups: vi.fn(),
+        autoAcceptInviteStatuses: { __v_isRef: true, value: [] },
+        saveAutoStateWorkflow: vi.fn(),
         setAutoAcceptInviteRequests: vi.fn(),
-        setAutoAcceptInviteGroups: vi.fn()
+        setAutoAcceptInviteGroups: vi.fn(),
+        setAutoAcceptInviteStatuses: vi.fn()
     },
     favoriteStore: {
         favoriteFriendGroups: {
@@ -66,6 +53,7 @@ vi.mock('@/components/ui/dialog', () => ({
             '<div><button data-testid="dialog-close" @click="$emit(\'update:open\', false)" /><slot /></div>'
     },
     DialogContent: { template: '<div><slot /></div>' },
+    DialogFooter: { template: '<footer><slot /></footer>' },
     DialogHeader: { template: '<div><slot /></div>' },
     DialogTitle: { template: '<h2><slot /></h2>' }
 }));
@@ -79,13 +67,30 @@ vi.mock('@/components/ui/field', () => ({
 }));
 
 vi.mock('@/components/ui/select', () => ({
-    Select: { template: '<div><slot /></div>' },
+    Select: {
+        props: ['modelValue'],
+        emits: ['update:modelValue'],
+        template: '<div><slot /></div>'
+    },
     SelectContent: { template: '<div><slot /></div>' },
     SelectGroup: { template: '<div><slot /></div>' },
     SelectItem: { template: '<div><slot /></div>' },
     SelectSeparator: { template: '<div><slot /></div>' },
     SelectTrigger: { template: '<div><slot /></div>' },
     SelectValue: { template: '<div><slot /></div>' }
+}));
+
+vi.mock('@/components/ui/button', () => ({
+    Button: { template: '<button><slot /></button>' }
+}));
+
+vi.mock('@/components/ui/switch', () => ({
+    Switch: {
+        props: ['modelValue'],
+        emits: ['update:modelValue'],
+        template:
+            '<button role="switch" :aria-checked="modelValue" @click="$emit(\'update:modelValue\', !modelValue)" />'
+    }
 }));
 
 vi.mock('@/components/ui/radio-group', () => ({
@@ -111,29 +116,67 @@ vi.mock('../../../Settings/components/SimpleSwitch.vue', () => ({
 }));
 
 import AutoChangeStatusDialog from '../AutoChangeStatusDialog.vue';
+import { Select } from '@/components/ui/select';
+
+const autoStateWorkflow = ref(null);
+const savedRule = {
+    id: 'saved-rule',
+    enabled: true,
+    presence: 'alone',
+    instanceTypes: ['invite'],
+    favoriteGroups: [],
+    status: 'active',
+    overrideDescription: false,
+    description: ''
+};
+
+function mountDialog() {
+    return mount(AutoChangeStatusDialog, {
+        props: { isAutoChangeStatusDialogVisible: true }
+    });
+}
+
+function addButton(wrapper) {
+    return wrapper
+        .findAll('button')
+        .find((button) => button.text().endsWith('workflow.add_rule'));
+}
+
+function saveButton(wrapper) {
+    return wrapper.get('footer button');
+}
+
+function ruleCards(wrapper) {
+    return wrapper.findAll('[data-testid="auto-status-rule"]');
+}
 
 describe('AutoChangeStatusDialog.vue', () => {
     beforeEach(() => {
-        mocks.generalStore.autoStateChangeNoFriends.value = false;
+        const { generalStore } = mocks;
+        autoStateWorkflow.value = {
+            enabled: true,
+            rules: [savedRule]
+        };
+        generalStore.saveAutoStateWorkflow.mockReset();
+        generalStore.saveAutoStateWorkflow.mockImplementation(
+            async (workflow) => {
+                generalStore.autoStateWorkflow.value = workflow;
+            }
+        );
         mocks.generalStore.autoAcceptInviteRequests.value = 'Off';
-        mocks.generalStore.setAutoStateChangeNoFriends.mockClear();
         mocks.generalStore.setAutoAcceptInviteRequests.mockClear();
     });
 
     it('emits close when dialog is closed', async () => {
-        const wrapper = mount(AutoChangeStatusDialog, {
-            props: { isAutoChangeStatusDialogVisible: true }
-        });
+        const wrapper = mountDialog();
 
         await wrapper.get('[data-testid="dialog-close"]').trigger('click');
 
         expect(wrapper.emitted('close')).toEqual([[]]);
     });
 
-    it('handles auto accept switch and alone-condition radio changes', async () => {
-        const wrapper = mount(AutoChangeStatusDialog, {
-            props: { isAutoChangeStatusDialogVisible: true }
-        });
+    it('continues to apply invite acceptance settings independently', async () => {
+        const wrapper = mountDialog();
 
         const autoAcceptSwitch = wrapper
             .findAll('[data-testid="simple-switch"]')
@@ -155,17 +198,114 @@ describe('AutoChangeStatusDialog.vue', () => {
             mocks.generalStore.setAutoAcceptInviteRequests
         ).toHaveBeenCalledWith('All Favorites');
 
-        const noFriendsRadio = wrapper.findAll(
-            '[data-testid="radio-group"]'
-        )[0];
-        await noFriendsRadio.find('.emit-false').trigger('click');
-        expect(
-            mocks.generalStore.setAutoStateChangeNoFriends
-        ).not.toHaveBeenCalled();
+        expect(mocks.generalStore.saveAutoStateWorkflow).not.toHaveBeenCalled();
+    });
 
-        await noFriendsRadio.find('.emit-true').trigger('click');
+    it('only applies edited and reordered rules after saving the draft', async () => {
+        const wrapper = mountDialog();
+        expect(saveButton(wrapper).attributes('disabled')).toBeDefined();
+
+        const select = ruleCards(wrapper)[0]
+            .findAllComponents(Select)
+            .find((field) => field.props('modelValue') === 'alone');
+        select.vm.$emit('update:modelValue', 'withFriends');
+        await nextTick();
+        await wrapper.get('section [role="switch"]').trigger('click');
+        await addButton(wrapper).trigger('click');
+        expect(ruleCards(wrapper)).toHaveLength(2);
         expect(
-            mocks.generalStore.setAutoStateChangeNoFriends
-        ).toHaveBeenCalledTimes(1);
+            ruleCards(wrapper)[1]
+                .get('[role="switch"]')
+                .attributes('aria-checked')
+        ).toBe('false');
+
+        await ruleCards(wrapper)[1].get('[data-move-up]').trigger('click');
+        expect(mocks.generalStore.autoStateWorkflow.value.rules).toEqual([
+            savedRule
+        ]);
+        expect(mocks.generalStore.saveAutoStateWorkflow).not.toHaveBeenCalled();
+
+        await saveButton(wrapper).trigger('click');
+        await flushPromises();
+
+        expect(mocks.generalStore.saveAutoStateWorkflow).toHaveBeenCalledWith({
+            enabled: false,
+            rules: [
+                expect.objectContaining({ enabled: false }),
+                { ...savedRule, presence: 'withFriends' }
+            ]
+        });
+        expect(saveButton(wrapper).attributes('disabled')).toBeDefined();
+    });
+
+    it('loads settings into a pristine draft and keeps edits when saving fails', async () => {
+        const { generalStore } = mocks;
+        generalStore.autoStateWorkflow.value = null;
+        const wrapper = mountDialog();
+        expect(ruleCards(wrapper)).toHaveLength(0);
+        expect(wrapper.get('[role="status"]').text()).toContain(
+            'workflow.loading'
+        );
+        expect(wrapper.find('footer button').exists()).toBe(false);
+
+        generalStore.autoStateWorkflow.value = {
+            enabled: true,
+            rules: [savedRule]
+        };
+        await nextTick();
+        expect(ruleCards(wrapper)).toHaveLength(1);
+
+        const deleteButton = ruleCards(wrapper)[0].get(
+            'button[aria-label$="workflow.delete_rule"]'
+        );
+        await deleteButton.trigger('click');
+        generalStore.saveAutoStateWorkflow.mockRejectedValueOnce(
+            new Error('write failed')
+        );
+        await saveButton(wrapper).trigger('click');
+        await flushPromises();
+
+        expect(wrapper.get('[role="alert"]').text()).toContain(
+            'workflow.save_failed'
+        );
+        expect(ruleCards(wrapper)).toHaveLength(0);
+        expect(generalStore.autoStateWorkflow.value.rules).toEqual([savedRule]);
+        expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
+
+        await wrapper.setProps({ isAutoChangeStatusDialogVisible: false });
+        await wrapper.setProps({ isAutoChangeStatusDialogVisible: true });
+        expect(ruleCards(wrapper)).toHaveLength(1);
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    });
+
+    it('keeps an unavailable saved favorite group removable', async () => {
+        autoStateWorkflow.value = {
+            enabled: true,
+            rules: [
+                {
+                    ...savedRule,
+                    presence: 'withFriends',
+                    favoriteGroups: ['local:Old Group']
+                }
+            ]
+        };
+        const wrapper = mountDialog();
+        const groupField = ruleCards(wrapper)[0]
+            .findAllComponents(Select)
+            .find(
+                (field) => field.props('modelValue')?.[0] === 'local:Old Group'
+            );
+
+        expect(groupField.text()).toContain('local:Old Group');
+        groupField.vm.$emit('update:modelValue', []);
+        await nextTick();
+        await saveButton(wrapper).trigger('click');
+
+        expect(mocks.generalStore.saveAutoStateWorkflow).toHaveBeenCalledWith({
+            enabled: true,
+            rules: [
+                { ...savedRule, presence: 'withFriends', favoriteGroups: [] }
+            ]
+        });
     });
 });

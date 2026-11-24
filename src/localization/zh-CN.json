@@ -1186,8 +1186,8 @@
                 "automation": {
                     "auto_change_status": "自动化状态切换",
                     "auto_change_status_switch": "自动切换状态",
-                    "auto_state_change_tooltip": "当房间中有其他人时自动切换状态。如果你不知道这是什么，保持默认关闭即可",
-                    "auto_state_change_switch_tooltip": "当房间中有其他符合条件的人时自动切换状态（独自一人 / 有其它人时）",
+                    "auto_state_change_tooltip": "设置自动切换状态的规则和加入申请的处理方式",
+                    "auto_state_change_switch_tooltip": "当前房间符合已启用的规则时，自动切换状态",
                     "alone_condition": "判断为“独自一人”的条件",
                     "alone": "房间内只有自己时",
                     "no_friends": "房间内没有好友时",
@@ -1208,7 +1208,29 @@
                     "auto_accept_invite_groups_placeholder": "选择分组",
                     "auto_invite_request_accept_off": "关闭",
                     "auto_accept_invite_statuses": "仅在我处于以下状态时接受",
-                    "auto_accept_invite_statuses_placeholder": "所有状态"
+                    "auto_accept_invite_statuses_placeholder": "所有状态",
+                    "workflow": {
+                        "title": "状态规则",
+                        "priority_hint": "从上到下检查已启用的规则，只执行第一条匹配的规则。没有匹配时保留当前状态。",
+                        "loading": "正在加载状态规则…",
+                        "empty": "还没有规则。",
+                        "add_rule": "添加规则",
+                        "rule_title": "规则 {number}",
+                        "rule_enabled": "启用规则",
+                        "delete_rule": "删除规则",
+                        "condition_heading": "如果",
+                        "all_conditions": "必须满足全部条件",
+                        "presence": "房间内的玩家",
+                        "any_presence": "不限",
+                        "with_others": "房间内有其他玩家时",
+                        "with_friends": "房间内有符合条件的好友时",
+                        "all_friends": "所有好友",
+                        "action_heading": "那么",
+                        "target_status": "切换状态为",
+                        "draft_hint": "保存后生效。",
+                        "save": "保存状态规则",
+                        "save_failed": "无法保存状态规则，请重试。"
+                    }
                 },
                 "legal_notice": {
                     "header": "法律声明",

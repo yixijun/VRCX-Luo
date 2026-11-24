@@ -1549,25 +1549,15 @@ export function updateAutoStateChange() {
     const favoriteStore = useFavoriteStore();
 
     const params = deriveAutoStateChangeParams({
-        enabled: generalSettingsStore.autoStateChangeEnabled,
+        workflow: generalSettingsStore.autoStateWorkflow,
         isGameRunning: gameStore.isGameRunning,
         playerCount: locationStore.lastLocation.playerList.size,
         location: locationStore.lastLocation.location,
         parseLocation,
-        allowedInstanceTypes: generalSettingsStore.autoStateChangeInstanceTypes,
-        noFriends: generalSettingsStore.autoStateChangeNoFriends,
-        selectedGroups: generalSettingsStore.autoStateChangeGroups,
         cachedFavorites: favoriteStore.cachedFavorites,
         localFriendFavorites: favoriteStore.localFriendFavorites,
         friendList: locationStore.lastLocation.friendList,
-        currentStatus: userStore.currentUser.status,
-        companyStatus: generalSettingsStore.autoStateChangeCompanyStatus,
-        aloneStatus: generalSettingsStore.autoStateChangeAloneStatus,
-        companyDescEnabled:
-            generalSettingsStore.autoStateChangeCompanyDescEnabled,
-        companyDesc: generalSettingsStore.autoStateChangeCompanyDesc,
-        aloneDescEnabled: generalSettingsStore.autoStateChangeAloneDescEnabled,
-        aloneDesc: generalSettingsStore.autoStateChangeAloneDesc
+        currentStatus: userStore.currentUser.status
     });
     if (!params) {
         return;

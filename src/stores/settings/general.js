@@ -7,11 +7,89 @@ import { useVRCXUpdaterStore } from '../vrcxUpdater';
 import { useVrcxStore } from '../vrcx';
 import configRepository from '../../services/config';
 import {
+    migrateLegacyAutoStateWorkflow,
+    normalizeAutoStatusWorkflow
+} from '../../shared/utils/autoStatusWorkflow';
+import {
     CLOSE_BEHAVIOR,
     getCloseBehaviorSettings,
     resolveCloseBehavior
 } from '../../shared/utils/closeBehavior';
 import * as workerTimers from 'worker-timers';
+
+const AUTO_STATE_WORKFLOW_KEY = 'VRCX_autoStateWorkflow';
+
+function parseWorkflowConfig(value) {
+    try {
+        return JSON.parse(value);
+    } catch {
+        return null;
+    }
+}
+
+async function loadAutoStateWorkflow() {
+    const stored = await configRepository.getString(AUTO_STATE_WORKFLOW_KEY);
+    if (stored !== null) {
+        return (
+            normalizeAutoStatusWorkflow(parseWorkflowConfig(stored)) ?? {
+                enabled: false,
+                rules: []
+            }
+        );
+    }
+
+    const [
+        enabled,
+        aloneStatus,
+        companyStatus,
+        storedInstanceTypes,
+        noFriends,
+        aloneDescEnabled,
+        aloneDesc,
+        companyDescEnabled,
+        companyDesc,
+        storedGroups
+    ] = await Promise.all([
+        configRepository.getBool('VRCX_autoStateChangeEnabled', false),
+        configRepository.getString(
+            'VRCX_autoStateChangeAloneStatus',
+            'join me'
+        ),
+        configRepository.getString('VRCX_autoStateChangeCompanyStatus', 'busy'),
+        configRepository.getString('VRCX_autoStateChangeInstanceTypes', '[]'),
+        configRepository.getBool('VRCX_autoStateChangeNoFriends', false),
+        configRepository.getBool('VRCX_autoStateChangeAloneDescEnabled', false),
+        configRepository.getString('VRCX_autoStateChangeAloneDesc', ''),
+        configRepository.getBool(
+            'VRCX_autoStateChangeCompanyDescEnabled',
+            false
+        ),
+        configRepository.getString('VRCX_autoStateChangeCompanyDesc', ''),
+        configRepository.getString('VRCX_autoStateChangeGroups', '[]')
+    ]);
+
+    const allowedInstanceTypes = parseWorkflowConfig(storedInstanceTypes);
+    const selectedGroups = parseWorkflowConfig(storedGroups);
+
+    return migrateLegacyAutoStateWorkflow({
+        enabled:
+            enabled &&
+            Array.isArray(allowedInstanceTypes) &&
+            (!noFriends || Array.isArray(selectedGroups)),
+        aloneStatus,
+        companyStatus,
+        allowedInstanceTypes: Array.isArray(allowedInstanceTypes)
+            ? allowedInstanceTypes
+            : [],
+        noFriends,
+        aloneDescEnabled,
+        aloneDesc,
+        companyDescEnabled,
+        companyDesc,
+        selectedGroups: Array.isArray(selectedGroups) ? selectedGroups : []
+    });
+}
+
 export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
     const vrcxStore = useVrcxStore();
     const VRCXUpdaterStore = useVRCXUpdaterStore();
@@ -33,16 +111,8 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
     const logEmptyAvatars = ref(false);
     const autoLoginDelayEnabled = ref(false);
     const autoLoginDelaySeconds = ref(0);
-    const autoStateChangeEnabled = ref(false);
-    const autoStateChangeAloneStatus = ref('join me');
-    const autoStateChangeCompanyStatus = ref('busy');
-    const autoStateChangeInstanceTypes = ref([]);
-    const autoStateChangeNoFriends = ref(false);
-    const autoStateChangeAloneDescEnabled = ref(false);
-    const autoStateChangeAloneDesc = ref('');
-    const autoStateChangeCompanyDescEnabled = ref(false);
-    const autoStateChangeCompanyDesc = ref('');
-    const autoStateChangeGroups = ref([]);
+    const autoStateWorkflow = ref(null);
+    let autoStateWorkflowSave = Promise.resolve();
     const autoAcceptInviteRequests = ref('Off');
     const autoAcceptInviteGroups = ref([]);
     const autoAcceptInviteStatuses = ref([]);
@@ -66,16 +136,7 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
             logEmptyAvatarsConfig,
             autoLoginDelayEnabledConfig,
             autoLoginDelaySecondsConfig,
-            autoStateChangeEnabledConfig,
-            autoStateChangeAloneStatusConfig,
-            autoStateChangeCompanyStatusConfig,
-            autoStateChangeInstanceTypesStrConfig,
-            autoStateChangeNoFriendsConfig,
-            autoStateChangeAloneDescEnabledConfig,
-            autoStateChangeAloneDescConfig,
-            autoStateChangeCompanyDescEnabledConfig,
-            autoStateChangeCompanyDescConfig,
-            autoStateChangeGroupsStrConfig,
+            autoStateWorkflowConfig,
             autoAcceptInviteRequestsConfig,
             autoAcceptInviteGroupsStrConfig,
             autoAcceptInviteStatusesStrConfig,
@@ -97,31 +158,7 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
             configRepository.getBool('VRCX_logEmptyAvatars', false),
             configRepository.getBool('VRCX_autoLoginDelayEnabled', false),
             configRepository.getInt('VRCX_autoLoginDelaySeconds', 0),
-            configRepository.getBool('VRCX_autoStateChangeEnabled', false),
-            configRepository.getString(
-                'VRCX_autoStateChangeAloneStatus',
-                'join me'
-            ),
-            configRepository.getString(
-                'VRCX_autoStateChangeCompanyStatus',
-                'busy'
-            ),
-            configRepository.getString(
-                'VRCX_autoStateChangeInstanceTypes',
-                '[]'
-            ),
-            configRepository.getBool('VRCX_autoStateChangeNoFriends', false),
-            configRepository.getBool(
-                'VRCX_autoStateChangeAloneDescEnabled',
-                false
-            ),
-            configRepository.getString('VRCX_autoStateChangeAloneDesc', ''),
-            configRepository.getBool(
-                'VRCX_autoStateChangeCompanyDescEnabled',
-                false
-            ),
-            configRepository.getString('VRCX_autoStateChangeCompanyDesc', ''),
-            configRepository.getString('VRCX_autoStateChangeGroups', '[]'),
+            loadAutoStateWorkflow(),
             configRepository.getString('VRCX_autoAcceptInviteRequests', 'Off'),
             configRepository.getString('VRCX_autoAcceptInviteGroups', '[]'),
             configRepository.getString('VRCX_autoAcceptInviteStatuses', '[]'),
@@ -162,22 +199,7 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
         logEmptyAvatars.value = logEmptyAvatarsConfig;
         autoLoginDelayEnabled.value = autoLoginDelayEnabledConfig;
         autoLoginDelaySeconds.value = autoLoginDelaySecondsConfig;
-        autoStateChangeEnabled.value = autoStateChangeEnabledConfig;
-        autoStateChangeAloneStatus.value = autoStateChangeAloneStatusConfig;
-        autoStateChangeCompanyStatus.value = autoStateChangeCompanyStatusConfig;
-        autoStateChangeInstanceTypes.value = JSON.parse(
-            autoStateChangeInstanceTypesStrConfig
-        );
-        autoStateChangeNoFriends.value = autoStateChangeNoFriendsConfig;
-        autoStateChangeAloneDescEnabled.value =
-            autoStateChangeAloneDescEnabledConfig;
-        autoStateChangeAloneDesc.value = autoStateChangeAloneDescConfig;
-        autoStateChangeCompanyDescEnabled.value =
-            autoStateChangeCompanyDescEnabledConfig;
-        autoStateChangeCompanyDesc.value = autoStateChangeCompanyDescConfig;
-        autoStateChangeGroups.value = JSON.parse(
-            autoStateChangeGroupsStrConfig
-        );
+        autoStateWorkflow.value = autoStateWorkflowConfig;
         autoAcceptInviteRequests.value = autoAcceptInviteRequestsConfig;
         autoAcceptInviteGroups.value = JSON.parse(
             autoAcceptInviteGroupsStrConfig
@@ -192,7 +214,7 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
         autoDeclineFriendRequests.value = autoDeclineFriendRequestsConfig;
     }
 
-    initGeneralSettings();
+    const generalSettingsReady = initGeneralSettings();
 
     function setIsStartAtWindowsStartup() {
         isStartAtWindowsStartup.value = !isStartAtWindowsStartup.value;
@@ -308,92 +330,20 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
                 console.error(err);
             });
     }
-    function setAutoStateChangeEnabled() {
-        autoStateChangeEnabled.value = !autoStateChangeEnabled.value;
-        configRepository.setBool(
-            'VRCX_autoStateChangeEnabled',
-            autoStateChangeEnabled.value
-        );
-    }
-    /**
-     * @param {string} value
-     */
-    function setAutoStateChangeAloneStatus(value) {
-        autoStateChangeAloneStatus.value = value;
-        configRepository.setString(
-            'VRCX_autoStateChangeAloneStatus',
-            autoStateChangeAloneStatus.value
-        );
-    }
-    /**
-     * @param {string} value
-     */
-    function setAutoStateChangeCompanyStatus(value) {
-        autoStateChangeCompanyStatus.value = value;
-        configRepository.setString(
-            'VRCX_autoStateChangeCompanyStatus',
-            autoStateChangeCompanyStatus.value
-        );
-    }
-    function setAutoStateChangeInstanceTypes(value) {
-        autoStateChangeInstanceTypes.value = value;
-        configRepository.setString(
-            'VRCX_autoStateChangeInstanceTypes',
-            JSON.stringify(autoStateChangeInstanceTypes.value)
-        );
-    }
-    function setAutoStateChangeNoFriends() {
-        autoStateChangeNoFriends.value = !autoStateChangeNoFriends.value;
-        configRepository.setBool(
-            'VRCX_autoStateChangeNoFriends',
-            autoStateChangeNoFriends.value
-        );
-    }
-    function setAutoStateChangeAloneDescEnabled() {
-        autoStateChangeAloneDescEnabled.value =
-            !autoStateChangeAloneDescEnabled.value;
-        configRepository.setBool(
-            'VRCX_autoStateChangeAloneDescEnabled',
-            autoStateChangeAloneDescEnabled.value
-        );
-    }
-    /**
-     * @param {string} value
-     */
-    function setAutoStateChangeAloneDesc(value) {
-        autoStateChangeAloneDesc.value = value;
-        configRepository.setString(
-            'VRCX_autoStateChangeAloneDesc',
-            autoStateChangeAloneDesc.value
-        );
-    }
-    function setAutoStateChangeCompanyDescEnabled() {
-        autoStateChangeCompanyDescEnabled.value =
-            !autoStateChangeCompanyDescEnabled.value;
-        configRepository.setBool(
-            'VRCX_autoStateChangeCompanyDescEnabled',
-            autoStateChangeCompanyDescEnabled.value
-        );
-    }
-    /**
-     * @param {string} value
-     */
-    function setAutoStateChangeCompanyDesc(value) {
-        autoStateChangeCompanyDesc.value = value;
-        configRepository.setString(
-            'VRCX_autoStateChangeCompanyDesc',
-            autoStateChangeCompanyDesc.value
-        );
-    }
-    /**
-     * @param {Array} value
-     */
-    function setAutoStateChangeGroups(value) {
-        autoStateChangeGroups.value = value;
-        configRepository.setString(
-            'VRCX_autoStateChangeGroups',
-            JSON.stringify(autoStateChangeGroups.value)
-        );
+    /** @param {import('../../shared/utils/autoStatusWorkflow').AutoStatusWorkflow} value */
+    async function saveAutoStateWorkflow(value) {
+        const workflow = normalizeAutoStatusWorkflow(value);
+        if (!workflow || workflow.rules.length !== value.rules.length) {
+            throw new TypeError('Invalid automatic status workflow');
+        }
+
+        await generalSettingsReady;
+        const save = autoStateWorkflowSave.then(async () => {
+            await configRepository.setObject(AUTO_STATE_WORKFLOW_KEY, workflow);
+            autoStateWorkflow.value = workflow;
+        });
+        autoStateWorkflowSave = save.catch(() => {});
+        await save;
     }
 
     /**
@@ -525,16 +475,7 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
         logEmptyAvatars,
         autoLoginDelayEnabled,
         autoLoginDelaySeconds,
-        autoStateChangeEnabled,
-        autoStateChangeAloneStatus,
-        autoStateChangeCompanyStatus,
-        autoStateChangeInstanceTypes,
-        autoStateChangeNoFriends,
-        autoStateChangeAloneDescEnabled,
-        autoStateChangeAloneDesc,
-        autoStateChangeCompanyDescEnabled,
-        autoStateChangeCompanyDesc,
-        autoStateChangeGroups,
+        autoStateWorkflow,
         autoAcceptInviteRequests,
         autoAcceptInviteGroups,
         autoAcceptInviteStatuses,
@@ -555,16 +496,7 @@ export const useGeneralSettingsStore = defineStore('GeneralSettings', () => {
         setLogEmptyAvatars,
         setAutoLoginDelayEnabled,
         promptAutoLoginDelaySeconds,
-        setAutoStateChangeEnabled,
-        setAutoStateChangeAloneStatus,
-        setAutoStateChangeCompanyStatus,
-        setAutoStateChangeInstanceTypes,
-        setAutoStateChangeNoFriends,
-        setAutoStateChangeAloneDescEnabled,
-        setAutoStateChangeAloneDesc,
-        setAutoStateChangeCompanyDescEnabled,
-        setAutoStateChangeCompanyDesc,
-        setAutoStateChangeGroups,
+        saveAutoStateWorkflow,
         setAutoAcceptInviteRequests,
         setAutoAcceptInviteGroups,
         setAutoAcceptInviteStatuses,
