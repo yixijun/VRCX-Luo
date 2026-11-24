@@ -993,7 +993,7 @@
                 "local": "本地模型",
                 "cloud": "云端模型",
                 "cloud_notice": "已配置的云端模型会收到脱敏后的提问和用到的每日汇总。",
-                "coverage": "{from} 至 {through}（UTC）",
+                "coverage": "{from} 至 {through}（本地日期）",
                 "rows": "{count} 行",
                 "suppressed": "已省略 {count} 行低频记录",
                 "source_limit": "部分来源达到读取上限，结果可能不完整。",

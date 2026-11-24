@@ -76,6 +76,96 @@ function buildFixture(mode) {
 }
 
 describe('social analysis snapshot', () => {
+    it('preserves natural first-person questions even when a known world has that name', () => {
+        const snapshot = createSocialAnalysisSnapshot(
+            {
+                ...sources,
+                visits: sources.visits.map((visit) =>
+                    visit[2] === worldId
+                        ? [visit[0], visit[1], visit[2], '我', visit[4]]
+                        : visit
+                )
+            },
+            { ...options, mode: 'cloud' }
+        );
+        const world = snapshot.payload.tables.world_activity[0][1];
+        expect(
+            redactAnalysisQuestion('我昨天和谁玩的最多', snapshot, [
+                '昨天',
+                '谁'
+            ])
+        ).toBe('我昨天和谁玩的最多');
+        expect(redactAnalysisQuestion('昨天去过「我」吗？', snapshot)).toBe(
+            `昨天去过「${world}」吗？`
+        );
+    });
+
+    it('combines known friend durations across worlds and splits them at local midnight', () => {
+        const date = (day, hour, minute = 0) =>
+            new Date(2026, 10, day, hour, minute).toISOString();
+        const visits = [
+            [date(21, 10), 'room-one', worldId, 'First', 3_600_000],
+            [date(22, 23, 45), 'room-two', 'wrld_b', 'Second', 1_800_000],
+            [date(23, 12), 'room-three', 'wrld_c', 'Third', 3_600_000]
+        ];
+        const encounters = [
+            [
+                date(21, 10, 10),
+                'OnPlayerJoined',
+                friendId,
+                'Friend',
+                'room-one'
+            ],
+            [date(21, 10, 20), 'OnPlayerLeft', friendId, 'Friend', 'room-one'],
+            [
+                date(22, 23, 50),
+                'OnPlayerJoined',
+                friendId,
+                'Friend',
+                'room-two'
+            ],
+            [date(23, 0, 10), 'OnPlayerLeft', friendId, 'Friend', 'room-two'],
+            [
+                date(23, 12, 1),
+                'OnPlayerJoined',
+                'usr_rare_guest',
+                'Guest',
+                'room-three'
+            ],
+            [
+                date(23, 12, 10),
+                'OnPlayerLeft',
+                'usr_rare_guest',
+                'Guest',
+                'room-three'
+            ],
+            [
+                date(23, 12, 15),
+                'OnPlayerJoined',
+                friendId,
+                'Friend',
+                'room-three'
+            ]
+        ];
+        const snapshot = createSocialAnalysisSnapshot(
+            { visits, encounters, friends: [], favorites: [], truncated: [] },
+            {
+                ...options,
+                mode: 'cloud',
+                friendIds: new Set([friendId, 'usr_rare_guest'])
+            }
+        );
+        expect(snapshot.payload.tables.shared_activity).toEqual([]);
+        const rows = snapshot.payload.tables.person_activity;
+        const friend = rows[0][1];
+        expect(rows).toEqual([
+            ['2026-11-21', friend, 1, 10, 0],
+            ['2026-11-22', friend, 1, 10, 0],
+            ['2026-11-23', friend, 1, 10, 1]
+        ]);
+        expect(snapshot.coverage.suppressedRows.person_activity).toBe(1);
+    });
+
     it('keeps supporting visit records out when only time with friends is selected', () => {
         const snapshot = createSocialAnalysisSnapshot(sources, {
             ...options,
@@ -83,7 +173,8 @@ describe('social analysis snapshot', () => {
             enabled: { encounters: true }
         });
         expect(Object.keys(snapshot.payload.tables)).toEqual([
-            'shared_activity'
+            'shared_activity',
+            'person_activity'
         ]);
         expect(snapshot.payload.tables.shared_activity).toHaveLength(4);
     });
@@ -106,6 +197,7 @@ describe('social analysis snapshot', () => {
         expect(Object.keys(tables)).toEqual([
             'world_activity',
             'shared_activity',
+            'person_activity',
             'friend_activity'
         ]);
         expect(Object.keys(local.payload.tables)).toContain('world_favorites');
@@ -113,6 +205,7 @@ describe('social analysis snapshot', () => {
         expect(snapshot.coverage.suppressedRows).toEqual({
             world_activity: 1,
             shared_activity: 0,
+            person_activity: 0,
             friend_activity: 0
         });
         expect(snapshot.coverage.truncatedSources).toEqual(['friends']);
@@ -141,6 +234,33 @@ describe('social analysis model loop', () => {
     afterEach(() => {
         database?.close();
         database = null;
+        vi.useRealTimers();
+    });
+
+    it('anchors relative dates to the device day and keeps broad rankings across all worlds', async () => {
+        vi.setSystemTime(new Date(2026, 10, 23, 23, 55));
+        const question = '我昨天和谁玩的最多';
+        const transport = vi.fn(async () => ({
+            choices: [{ message: { content: '测试回复' } }]
+        }));
+        const agent = createSocialAnalysisAgent({
+            snapshot: buildFixture('cloud'),
+            config: { provider: 'openai', model: 'fixture' },
+            transport,
+            query: vi.fn()
+        });
+        vi.setSystemTime(new Date(2026, 10, 24, 0, 5));
+        await agent.ask(question, {
+            signal: new AbortController().signal,
+            onEvent: vi.fn()
+        });
+        const [system, user] = JSON.parse(transport.mock.calls[0][0]).messages;
+        expect(user.content).toBe(question);
+        expect(system.content).toContain(
+            'Today=2026-11-24; yesterday=2026-11-23'
+        );
+        expect(system.content).toContain('across all worlds');
+        expect(system.content).toContain('person_activity');
     });
 
     it.each(['openai', 'claude'])(

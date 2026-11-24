@@ -804,7 +804,7 @@
                 "local": "本機模型",
                 "cloud": "雲端模型",
                 "cloud_notice": "已設定的雲端模型會收到去識別化的提問和用到的每日彙總。",
-                "coverage": "{from} 至 {through}（UTC）",
+                "coverage": "{from} 至 {through}（本機日期）",
                 "rows": "{count} 列",
                 "suppressed": "已省略 {count} 列低頻記錄",
                 "source_limit": "部分來源達到讀取上限，結果可能不完整。",

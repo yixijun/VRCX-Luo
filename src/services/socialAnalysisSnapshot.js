@@ -1,7 +1,11 @@
+import { analysisDay } from './socialAnalysisDates';
+
 export const analysisSchemas = Object.freeze({
     world_activity: 'day TEXT, world_key TEXT, visits INTEGER, minutes INTEGER',
     shared_activity:
         'day TEXT, person_key TEXT, world_key TEXT, meetings INTEGER, minutes INTEGER',
+    person_activity:
+        'day TEXT, person_key TEXT, meetings INTEGER, minutes INTEGER, incomplete_meetings INTEGER',
     friend_activity:
         'day TEXT, person_key TEXT, online_events INTEGER, offline_events INTEGER',
     world_favorites: 'world_key TEXT, saved_day TEXT',
@@ -10,7 +14,6 @@ export const analysisSchemas = Object.freeze({
     room_encounters: 'visit_key TEXT, person_key TEXT, minutes INTEGER'
 });
 
-const dayOf = (timestamp) => new Date(timestamp).toISOString().slice(0, 10);
 const minutes = (ms) => Math.round(ms / 60_000);
 
 function alias(kind) {
@@ -31,18 +34,30 @@ function addTotals(map, keys, counts) {
     });
 }
 
-function repeatedDays(rows, dayIndex, groupIndexes) {
+function repeatedDays(rows, groupIndexes, observed = null) {
     const groups = new Map();
     for (const row of rows) {
+        if (observed?.(row) === false) continue;
         const key = groupIndexes.map((index) => row[index]).join('|');
         if (!groups.has(key)) groups.set(key, new Set());
-        groups.get(key).add(row[dayIndex]);
+        groups.get(key).add(row[0]);
     }
     return rows.filter(
         (row) =>
-            groups.get(groupIndexes.map((index) => row[index]).join('|'))
-                .size >= 2
+            (groups.get(groupIndexes.map((index) => row[index]).join('|'))
+                ?.size ?? 0) >= 2
     );
+}
+
+function addSharedDuration(totals, person, start, end) {
+    if (start === end)
+        addTotals(totals, [analysisDay(start), person], [0, 0, 0]);
+    for (let from = start; from < end; ) {
+        const midnight = new Date(from);
+        const through = Math.min(end, midnight.setHours(24, 0, 0, 0));
+        addTotals(totals, [analysisDay(from), person], [0, through - from, 0]);
+        from = through;
+    }
 }
 
 export function createSocialAnalysisSnapshot(
@@ -53,6 +68,7 @@ export function createSocialAnalysisSnapshot(
     const keys = new Map();
     const visitTotals = new Map();
     const sharedTotals = new Map();
+    const personTotals = new Map();
     const friendTotals = new Map();
     const roomEncounters = [];
     const local = mode === 'local';
@@ -120,7 +136,7 @@ export function createSocialAnalysisSnapshot(
             visit.duration === null
                 ? null
                 : minutes(Math.max(0, visit.end - visit.start));
-        visit.day = dayOf(visit.start);
+        visit.day = analysisDay(visit.start);
         if (enabled.visits)
             addTotals(
                 visitTotals,
@@ -158,12 +174,17 @@ export function createSocialAnalysisSnapshot(
         const meeting = visit.meetings.get(person);
         if (kind === 'OnPlayerJoined' && at <= visit.end) {
             if (!meeting)
-                visit.meetings.set(person, { joined: at, duration: null });
+                visit.meetings.set(person, {
+                    firstJoined: at,
+                    joined: at,
+                    duration: null
+                });
             else if (meeting.joined === null) meeting.joined = at;
         } else if (kind === 'OnPlayerLeft' && meeting?.joined != null) {
+            const end = Math.min(at, visit.end);
             meeting.duration =
-                (meeting.duration ?? 0) +
-                Math.max(0, Math.min(at, visit.end) - meeting.joined);
+                (meeting.duration ?? 0) + Math.max(0, end - meeting.joined);
+            addSharedDuration(personTotals, person, meeting.joined, end);
             meeting.joined = null;
         }
     }
@@ -175,6 +196,15 @@ export function createSocialAnalysisSnapshot(
                 sharedTotals,
                 [visit.day, person, visit.world],
                 [1, duration]
+            );
+            addTotals(
+                personTotals,
+                [analysisDay(meeting.firstJoined), person],
+                [
+                    1,
+                    null,
+                    Number(meeting.duration === null || meeting.joined !== null)
+                ]
             );
             if (visit.key) roomEncounters.push([visit.key, person, duration]);
         }
@@ -192,15 +222,17 @@ export function createSocialAnalysisSnapshot(
         const person = entity('person', id, label);
         addTotals(
             friendTotals,
-            [dayOf(timestamp), person],
+            [analysisDay(timestamp), person],
             [Number(kind === 'Online'), Number(kind === 'Offline')]
         );
     }
 
     const tables = {};
     const suppressedRows = {};
-    function addActivity(name, rows, groupIndexes) {
-        const included = local ? rows : repeatedDays(rows, 0, groupIndexes);
+    function addActivity(name, rows, groupIndexes, observed) {
+        const included = local
+            ? rows
+            : repeatedDays(rows, groupIndexes, observed);
         tables[name] = included;
         if (!local) suppressedRows[name] = rows.length - included.length;
     }
@@ -220,6 +252,16 @@ export function createSocialAnalysisSnapshot(
     }
     if (enabled.encounters) {
         addActivity('shared_activity', [...sharedTotals.values()], [1, 2]);
+        const byPerson = [...personTotals.values()].map(
+            ([day, person, meetings, duration, incomplete]) => [
+                day,
+                person,
+                meetings,
+                duration === null ? null : minutes(duration),
+                incomplete
+            ]
+        );
+        addActivity('person_activity', byPerson, [1], (row) => row[2] > 0);
         if (local && enabled.visits) tables.room_encounters = roomEncounters;
     }
     if (enabled.friends) {
@@ -229,7 +271,7 @@ export function createSocialAnalysisSnapshot(
         tables.world_favorites = source.favorites.flatMap(([id, date]) => {
             const timestamp = Date.parse(date);
             return id && Number.isFinite(timestamp)
-                ? [[entity('world', id), dayOf(timestamp)]]
+                ? [[entity('world', id), analysisDay(timestamp)]]
                 : [];
         });
     }
@@ -241,9 +283,9 @@ export function createSocialAnalysisSnapshot(
         ])
     );
     const coverage = {
-        from: range.from,
-        toExclusive: range.to,
-        timezone: 'UTC',
+        fromDay: analysisDay(Date.parse(range.from)),
+        throughDay: analysisDay(rangeEnd - 1),
+        timezone: 'device-local calendar days',
         skippedEvents: omitted,
         truncatedSources: source.truncated,
         suppressedRows
@@ -264,6 +306,86 @@ export function createSocialAnalysisSnapshot(
         exposedAliases
     };
 }
+
+const ordinaryWords = new Set([
+    '我',
+    '自己',
+    '我们',
+    '我們',
+    '你',
+    '你们',
+    '你們',
+    '他',
+    '她',
+    '他们',
+    '他們',
+    '谁',
+    '誰',
+    '和谁',
+    '和誰',
+    '昨天',
+    '今天',
+    '前天',
+    '明天',
+    '昨晚',
+    '今晚',
+    '前晚',
+    '最近',
+    '上周',
+    '本周',
+    '这周',
+    '這週',
+    '上週',
+    '本週',
+    '最多',
+    '最久',
+    '玩的',
+    '玩得',
+    '好友',
+    '世界',
+    '房间',
+    '房間',
+    '时间',
+    '時間',
+    '多少',
+    'i',
+    'me',
+    'my',
+    'myself',
+    'we',
+    'us',
+    'our',
+    'you',
+    'who',
+    'whom',
+    'which',
+    'yesterday',
+    'today',
+    'tonight',
+    'tomorrow',
+    'last',
+    'week',
+    'recent',
+    'friend',
+    'friends',
+    'world',
+    'worlds',
+    'with',
+    'played',
+    'play',
+    'most',
+    'longest',
+    'time'
+]);
+const closingQuote = {
+    '「': '」',
+    '『': '』',
+    '“': '”',
+    '‘': '’',
+    '《': '》',
+    '"': '"',
+    "'": "'"
+};
 
 export function redactAnalysisQuestion(text, snapshot, additional = []) {
     const labels = new Map();
@@ -296,14 +418,22 @@ export function redactAnalysisQuestion(text, snapshot, additional = []) {
     const protectedText =
         /(?:https?:\/\/|vrcx?:\/\/|www\.)[^\s<>]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|wrld_[\da-f-]{36}:[^\s]+|\b(?:sk-[\w-]{8,}|(?:usr|wrld|grp|avtr|file)_[\w-]+)\b/giu;
     const matches = new Map();
-    function record(pattern, replacements) {
+    function record(pattern, replacements, disambiguate = false) {
         for (const match of text.matchAll(pattern)) {
+            const word = match[0].toLowerCase();
+            if (
+                disambiguate &&
+                (ordinaryWords.has(word) || /^\p{L}$/u.test(word))
+            ) {
+                const end = text[match.index + match[0].length];
+                if (!end || closingQuote[text[match.index - 1]] !== end)
+                    continue;
+            }
             const current = matches.get(match.index);
             if (!current || match[0].length >= current.text.length)
                 matches.set(match.index, {
                     text: match[0],
-                    replacement:
-                        replacements.get(match[0].toLowerCase()) ?? '[redacted]'
+                    replacement: replacements.get(word) ?? '[redacted]'
                 });
         }
     }
@@ -315,7 +445,7 @@ export function redactAnalysisQuestion(text, snapshot, additional = []) {
                     ? `(?<![a-z0-9_])${escape(name)}(?![a-z0-9_])`
                     : escape(name)
             );
-        record(new RegExp(alternatives.join('|'), 'giu'), labels);
+        record(new RegExp(alternatives.join('|'), 'giu'), labels, true);
     }
     const sensitive = [...text.matchAll(protectedText)];
     for (const match of sensitive) {

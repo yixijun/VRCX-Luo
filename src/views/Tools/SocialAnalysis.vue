@@ -131,7 +131,9 @@
                         <p v-if="config">{{ t(key(config.mode === 'cloud' ? 'cloud_notice' : 'privacy')) }}</p>
                         <p>{{ t(key('history_privacy')) }}</p>
                         <div v-if="coverage" class="flex flex-wrap gap-x-3 gap-y-1">
-                            <span>{{ t(key('coverage'), { from: coverage.from.slice(0, 10), through }) }}</span>
+                            <span>{{
+                                t(key('coverage'), { from: coverage.fromDay, through: coverage.throughDay })
+                            }}</span>
                             <span v-if="suppressedRows">{{ t(key('suppressed'), { count: suppressedRows }) }}</span>
                             <span v-if="coverage.truncatedSources.length">{{ t(key('source_limit')) }}</span>
                             <span v-if="coverage.skippedEvents">{{
@@ -231,9 +233,6 @@
             : currentChat.value && config.value && !canUseConfig.value
               ? t(key('errors.history_mode_changed'))
               : notice.value
-    );
-    const through = computed(
-        () => coverage.value && new Date(Date.parse(coverage.value.toExclusive) - 1).toISOString().slice(0, 10)
     );
     const suppressedRows = computed(() =>
         Object.values(coverage.value?.suppressedRows ?? {}).reduce((sum, count) => sum + count, 0)
@@ -447,7 +446,7 @@
     }
 
     function sanitizeQuestion(current, question) {
-        const known = [current.account.userId, userStore.currentUser.displayName, config.value?.key];
+        const known = [current.account.userId, userStore.currentUser.displayName];
         for (const [id, player] of userStore.cachedUsers) known.push(id, player.displayName);
         for (const [id, world] of worldStore.cachedWorlds) known.push(id, world.name);
         return current.preview(question, known);

@@ -20,6 +20,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
     {
         ["world_activity"] = ["day", "world_key", "visits", "minutes"],
         ["shared_activity"] = ["day", "person_key", "world_key", "meetings", "minutes"],
+        ["person_activity"] = ["day", "person_key", "meetings", "minutes", "incomplete_meetings"],
         ["friend_activity"] = ["day", "person_key", "online_events", "offline_events"],
         ["world_favorites"] = ["world_key", "saved_day"],
         ["room_visits"] = ["visit_key", "world_key", "day", "started_at", "minutes"],

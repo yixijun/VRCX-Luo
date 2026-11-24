@@ -33,6 +33,24 @@ public class SocialAnalysisSnapshotTests
         Assert.Equal(2, rows[1][2].GetInt64());
     }
 
+    [Fact]
+    public void CloudSnapshotCanRankPeopleByRecordedTimeAcrossWorlds()
+    {
+        using var snapshot = new SocialAnalysisSnapshot("""
+            {"mode":"cloud","tables":{"person_activity":[
+                ["2026-11-22","person_010203040506",1,60,0],
+                ["2026-11-23","person_010203040506",2,30,0],
+                ["2026-11-23","person_010203040507",1,null,1]]}}
+            """);
+        using var result = JsonDocument.Parse(snapshot.Query("""
+            SELECT person_key, minutes, incomplete_meetings FROM person_activity
+            WHERE day = '2026-11-23' AND minutes IS NOT NULL ORDER BY minutes DESC LIMIT 1
+            """));
+        var row = Assert.Single(result.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("person_010203040506", row[0].GetString());
+        Assert.Equal(30, row[1].GetInt64());
+    }
+
     [Theory]
     [InlineData("UPDATE world_activity SET visits=0")]
     [InlineData("DELETE FROM world_activity")]

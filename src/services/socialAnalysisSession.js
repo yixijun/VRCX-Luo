@@ -13,15 +13,7 @@ import {
     createSocialAnalysisSnapshot,
     redactAnalysisQuestion
 } from './socialAnalysisSnapshot';
-
-export function recentAnalysisRange() {
-    const dayMilliseconds = 86_400_000;
-    const today = Math.floor(Date.now() / dayMilliseconds) * dayMilliseconds;
-    return {
-        from: new Date(today - 364 * dayMilliseconds).toISOString(),
-        to: new Date(today + dayMilliseconds).toISOString()
-    };
-}
+import { recentAnalysisRange } from './socialAnalysisDates';
 
 export function configuredAnalysisModel(settings) {
     const provider = settings.translationApiType;
@@ -161,7 +153,12 @@ export async function openSocialAnalysisSession({
         close,
         mode: config.mode,
         coverage: snapshot.coverage,
-        preview: (text, names) => redactAnalysisQuestion(text, snapshot, names),
+        preview: (text, names) =>
+            redactAnalysisQuestion(
+                config.key ? text.replaceAll(config.key, '[redacted]') : text,
+                snapshot,
+                names
+            ),
         ask: agent.ask,
         entity: (alias) =>
             snapshot.exposedAliases.has(alias)

@@ -986,7 +986,7 @@
                 "local": "Local model",
                 "cloud": "Cloud model",
                 "cloud_notice": "The configured cloud model receives the de-identified question and selected daily summaries.",
-                "coverage": "{from} to {through} (UTC)",
+                "coverage": "{from} to {through} (local dates)",
                 "rows": "{count} rows",
                 "suppressed": "{count} low-frequency rows omitted",
                 "source_limit": "Some source records were capped. Results may be incomplete.",
