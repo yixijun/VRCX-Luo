@@ -995,6 +995,8 @@
                 "settings": "快捷聊天设置",
                 "shortcut": "打开浮窗的快捷键",
                 "shortcut_hint": "支持字母、数字和 F1–F11，可搭配 Ctrl、Alt、Shift。",
+                "send_shortcut": "发送消息的快捷键",
+                "send_shortcut_hint": "仅在浮窗内生效。支持 Enter、F1–F11，以及带 Ctrl 或 Alt 的字母或数字组合。",
                 "record_shortcut": "请按下快捷键",
                 "reset_shortcut": "恢复默认",
                 "invalid_shortcut": "这个按键组合不可用，请换一个。",
@@ -1013,7 +1015,8 @@
                 },
                 "template": "输出模板",
                 "template_hint": "用 {original} 插入原文，{translation} 插入译文。模板需包含译文占位符。",
-                "apply_template": "保存模板",
+                "apply_template": "使用自定义模板",
+                "template_preview": "示例预览",
                 "auto_size": "自动调整浮窗大小",
                 "auto_size_hint": "根据内容增减高度，窗口会留在屏幕可用范围内。",
                 "settings_save_failed": "快捷聊天设置保存失败。"

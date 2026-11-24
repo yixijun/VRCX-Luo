@@ -20,6 +20,7 @@ const desktopChatbox = reactive({
     updateSettings: vi.fn(),
     settings: {
         shortcut: { key: 89, modifiers: 0 },
+        sendShortcut: { key: 13, modifiers: 2 },
         target: 'inherit',
         format: 'translation',
         template: '{original}\n{translation}',
@@ -238,11 +239,41 @@ describe('FloatingWindows.vue', () => {
 
     test('records a replacement shortcut without changing the enable switch', async () => {
         const wrapper = mount(FloatingWindows);
+        await wrapper.get('[data-slot="collapsible-trigger"]').trigger('click');
         const record = wrapper.get('button[aria-labelledby="quick-chat-shortcut-label quick-chat-shortcut-value"]');
         await record.trigger('click');
         await record.trigger('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true });
         expect(desktopChatbox.updateSettings).toHaveBeenCalledExactlyOnceWith({ shortcut: { key: 75, modifiers: 3 } });
         expect(desktopChatbox.setEnabled).not.toHaveBeenCalled();
+        wrapper.unmount();
+    });
+
+    test('keeps settings collapsed and records an independent send shortcut', async () => {
+        const wrapper = mount(FloatingWindows);
+        const settings = wrapper.get('[data-slot="collapsible-trigger"]');
+        expect(settings.attributes('aria-expanded')).toBe('false');
+        await settings.trigger('click');
+        expect(settings.attributes('aria-expanded')).toBe('true');
+        const record = wrapper.get('button[aria-labelledby="quick-chat-send-shortcut-label quick-chat-send-shortcut-value"]');
+        expect(record.text()).toBe('Ctrl+Enter');
+        await record.trigger('click');
+        await record.trigger('keydown', { key: 'x', code: 'KeyX' });
+        expect(desktopChatbox.updateSettings).not.toHaveBeenCalled();
+        await record.trigger('keydown', { key: 'Enter', code: 'Enter' });
+        expect(desktopChatbox.updateSettings).toHaveBeenCalledExactlyOnceWith({ sendShortcut: { key: 13, modifiers: 0 } });
+        wrapper.unmount();
+    });
+
+    test('previews and applies a custom template directly from the settings', async () => {
+        const wrapper = mount(FloatingWindows);
+        await wrapper.get('[data-slot="collapsible-trigger"]').trigger('click');
+        await wrapper.get('#quick-chat-template').setValue('【{translation}】\n{original}');
+        expect(wrapper.text()).toContain('【Hello!】');
+        const apply = wrapper.findAll('button').find((button) => button.text() === 'view.tools.floating_windows.apply_template');
+        await apply.trigger('click');
+        expect(desktopChatbox.updateSettings).toHaveBeenCalledExactlyOnceWith({
+            format: 'custom', template: '【{translation}】\n{original}'
+        });
         wrapper.unmount();
     });
 });

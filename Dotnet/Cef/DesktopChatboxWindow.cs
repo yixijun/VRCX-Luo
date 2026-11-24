@@ -13,7 +13,7 @@ internal sealed class DesktopChatboxWindow : Form
     private readonly Font titleFont;
     private readonly Font editorFont;
     private readonly Func<string, string, Task<string>> runInRenderer;
-    private readonly TextBox message;
+    private readonly ChatboxEditor message;
     private readonly Panel editor;
     private readonly ChatboxButton close;
     private readonly ChatboxButton translate;
@@ -22,6 +22,7 @@ internal sealed class DesktopChatboxWindow : Form
     private readonly Label counter;
     private readonly DesktopChatboxText text;
     private bool autoSize;
+    private Keys sendShortcut;
     private bool positioned;
     private bool busy;
     private bool draftOverLimit;
@@ -31,12 +32,13 @@ internal sealed class DesktopChatboxWindow : Form
 
     internal DesktopChatboxWindow(
         string language, bool canTranslate, Func<string, string, Task<string>> runInRenderer,
-        Rectangle workArea, DesktopChatboxPalette palette, bool autoSize)
+        Rectangle workArea, DesktopChatboxPalette palette, bool autoSize, Keys sendShortcut)
     {
         this.runInRenderer = runInRenderer;
         text = DesktopChatboxText.ForLanguage(language);
         this.palette = palette;
         this.autoSize = autoSize;
+        this.sendShortcut = sendShortcut;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = SystemFonts.MessageBoxFont;
@@ -106,7 +108,7 @@ internal sealed class DesktopChatboxWindow : Form
             ScalePixels(10), message.Focused ? this.palette.Ring : this.palette.InputBorder);
         layout.Controls.Add(editor, 0, 1);
 
-        message = new TextBox
+        message = new ChatboxEditor(this)
         {
             AccessibleName = text.Title,
             PlaceholderText = text.Placeholder,
@@ -167,10 +169,14 @@ internal sealed class DesktopChatboxWindow : Form
         Invalidate();
     }
 
-    internal void ApplyOptions(DesktopChatboxPalette next, bool canTranslate, bool resizeToText)
+    internal void ApplyOptions(DesktopChatboxPalette next, bool canTranslate, bool resizeToText, Keys shortcut)
     {
         ApplyPalette(next);
         translate.Visible = canTranslate;
+        var previousHint = SendShortcutHint;
+        sendShortcut = shortcut;
+        if (status.Text == previousHint)
+            status.Text = SendShortcutHint;
         if (autoSize != resizeToText)
         {
             autoSize = resizeToText;
@@ -353,19 +359,46 @@ internal sealed class DesktopChatboxWindow : Form
         message.Focus();
     }
 
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        TryHandleShortcut(ref msg, keyData) || base.ProcessCmdKey(ref msg, keyData);
+
+    private bool TryHandleShortcut(ref Message msg, Keys keyData)
     {
-        switch (keyData)
+        if (message.Focused && message.ImeComposing)
+            return false;
+        if (keyData == Keys.Escape)
         {
-            case Keys.Escape:
-                Close();
-                return true;
-            case Keys.Control | Keys.Enter:
-                if (send.Enabled)
-                    _ = Run("send");
-                return true;
-            default:
-                return base.ProcessCmdKey(ref msg, keyData);
+            Close();
+            return true;
+        }
+        if (keyData == sendShortcut && (sendShortcut != Keys.Enter || message.Focused))
+        {
+            if (send.Enabled && (msg.LParam.ToInt64() & (1L << 30)) == 0)
+                _ = Run("send");
+            return true;
+        }
+        if (message.Focused && sendShortcut == Keys.Enter && keyData == (Keys.Shift | Keys.Enter))
+        {
+            if (!message.ReadOnly)
+                message.SelectedText = Environment.NewLine;
+            return true;
+        }
+        return false;
+    }
+
+    private string SendShortcutHint
+    {
+        get
+        {
+            if (sendShortcut == Keys.Enter)
+                return text.EnterShortcutHint;
+            var key = sendShortcut & Keys.KeyCode;
+            var keyLabel = key == Keys.Enter ? "Enter" : (int)key is >= 48 and <= 57
+                ? ((char)(int)key).ToString()
+                : key.ToString();
+            return $"{((sendShortcut & Keys.Control) != 0 ? "Ctrl+" : "")}" +
+                   $"{((sendShortcut & Keys.Alt) != 0 ? "Alt+" : "")}" +
+                   $"{((sendShortcut & Keys.Shift) != 0 ? "Shift+" : "")}{keyLabel}  ·  Esc";
         }
     }
 
@@ -377,7 +410,7 @@ internal sealed class DesktopChatboxWindow : Form
         send.Enabled = !busy && draft.Length > 0 && !draftOverLimit;
         translate.Enabled = !busy && draft.Length != 0;
         counter.Text = $"{draft.Length} / 144";
-        status.Text = feedback ?? (draftOverLimit ? text.Limit : "Ctrl+Enter  ·  Esc");
+        status.Text = feedback ?? (draftOverLimit ? text.Limit : SendShortcutHint);
         UpdateStatusColors();
     }
 
@@ -432,21 +465,48 @@ internal sealed class DesktopChatboxWindow : Form
         message.Focus();
     }
 
+    private sealed class ChatboxEditor(DesktopChatboxWindow window) : TextBox
+    {
+        private const int ImeStartComposition = 0x010D;
+        private const int ImeEndComposition = 0x010E;
+        internal bool ImeComposing { get; private set; }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+            window.TryHandleShortcut(ref msg, keyData) || base.ProcessCmdKey(ref msg, keyData);
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == ImeStartComposition)
+                ImeComposing = true;
+            base.WndProc(ref message);
+            if (message.Msg == ImeEndComposition)
+                ImeComposing = false;
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            ImeComposing = false;
+            base.OnLostFocus(e);
+        }
+    }
+
     private sealed record DesktopChatboxText(
         string Title, string Placeholder, string Send, string Translate, string Cancel, string Sending,
-        string Translating, string Translated, string SendFailed, string TranslateFailed, string Limit)
+        string Translating, string Translated, string SendFailed, string TranslateFailed, string Limit,
+        string EnterShortcutHint)
     {
         public static DesktopChatboxText ForLanguage(string language) => language switch
         {
             "zh-CN" => new("VRChat 快捷聊天", "输入要发送的消息", "发送", "翻译", "取消", "正在发送…",
                 "正在翻译…", "译文已填入，确认后发送。", "发送失败，请检查游戏和 OSC 设置。", "翻译失败，原文已保留。",
-                "最多 144 个字符、9 行。"),
+                "最多 144 个字符、9 行。", "Enter 发送 · Shift+Enter 换行"),
             "zh-TW" => new("VRChat 快捷聊天", "輸入要傳送的訊息", "傳送", "翻譯", "取消", "正在傳送…",
                 "正在翻譯…", "譯文已填入，確認後傳送。", "傳送失敗，請檢查遊戲和 OSC 設定。", "翻譯失敗，原文已保留。",
-                "最多 144 個字元、9 行。"),
+                "最多 144 個字元、9 行。", "Enter 傳送 · Shift+Enter 換行"),
             _ => new("VRChat Quick Chat", "Type a message", "Send", "Translate", "Cancel", "Sending…",
                 "Translating…", "Review the translation before sending.", "Could not send. Check VRChat and OSC settings.",
-                "Translation failed. Original text kept.", "Up to 144 characters and 9 lines.")
+                "Translation failed. Original text kept.", "Up to 144 characters and 9 lines.",
+                "Enter to send · Shift+Enter for a new line")
         };
     }
 }

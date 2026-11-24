@@ -806,6 +806,8 @@
                 "settings": "快捷聊天設定",
                 "shortcut": "開啟浮動視窗的快捷鍵",
                 "shortcut_hint": "支援字母、數字與 F1–F11，可搭配 Ctrl、Alt、Shift。",
+                "send_shortcut": "傳送訊息的快捷鍵",
+                "send_shortcut_hint": "僅在浮動視窗內生效。支援 Enter、F1–F11，以及含 Ctrl 或 Alt 的字母或數字組合。",
                 "record_shortcut": "請按下快捷鍵",
                 "reset_shortcut": "還原預設",
                 "invalid_shortcut": "這個按鍵組合無法使用，請換一個。",
@@ -824,7 +826,8 @@
                 },
                 "template": "輸出範本",
                 "template_hint": "用 {original} 插入原文，{translation} 插入譯文。範本須包含譯文預留位置。",
-                "apply_template": "儲存範本",
+                "apply_template": "使用自訂範本",
+                "template_preview": "範例預覽",
                 "auto_size": "自動調整浮動視窗大小",
                 "auto_size_hint": "依內容調整高度，視窗會留在螢幕可用範圍內。",
                 "settings_save_failed": "無法儲存快捷聊天設定。"

@@ -68,7 +68,9 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
                     palette,
                     settings.value.shortcut.key,
                     settings.value.shortcut.modifiers,
-                    settings.value.autoSize
+                    settings.value.autoSize,
+                    settings.value.sendShortcut.key,
+                    settings.value.sendShortcut.modifiers
                 );
             } catch {
                 // The browser or its native window may be closing.
@@ -86,7 +88,9 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
             () => appearance.appLanguage,
             () => settings.value.shortcut.key,
             () => settings.value.shortcut.modifiers,
-            () => settings.value.autoSize
+            () => settings.value.autoSize,
+            () => settings.value.sendShortcut.key,
+            () => settings.value.sendShortcut.modifiers
         ],
         configureHost
     );

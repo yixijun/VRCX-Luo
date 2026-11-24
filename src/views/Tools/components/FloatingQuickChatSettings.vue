@@ -1,31 +1,34 @@
 <template>
-    <section class="grid w-full max-w-3xl gap-4 rounded-xl border bg-card p-4">
-        <h2 class="text-sm font-semibold">{{ t(key('settings')) }}</h2>
-
-        <div class="flex flex-wrap items-center justify-between gap-3">
+    <section class="grid gap-4 border-t p-4">
+        <div
+            v-for="shortcut in shortcuts"
+            :key="shortcut.field"
+            class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <p id="quick-chat-shortcut-label" class="text-sm font-medium">{{ t(key('shortcut')) }}</p>
-                <p class="text-xs text-muted-foreground">{{ t(key('shortcut_hint')) }}</p>
+                <p :id="`${shortcut.id}-label`" class="text-sm font-medium">{{ t(key(shortcut.label)) }}</p>
+                <p class="text-xs text-muted-foreground">{{ t(key(shortcut.hint)) }}</p>
             </div>
             <div class="flex items-center gap-2">
                 <Button
                     size="sm"
                     variant="outline"
-                    :aria-pressed="recording"
-                    aria-labelledby="quick-chat-shortcut-label quick-chat-shortcut-value"
+                    :aria-pressed="recording === shortcut.field"
+                    :aria-labelledby="`${shortcut.id}-label ${shortcut.id}-value`"
                     :disabled="!chatbox.ready"
-                    @click="recording = !recording"
-                    @keydown="recordShortcut"
-                    @blur="recording = false">
-                    <span id="quick-chat-shortcut-value">{{
-                        recording ? t(key('record_shortcut')) : shortcutLabel
+                    @click="startRecording(shortcut.field)"
+                    @keydown="recordShortcut($event, shortcut)"
+                    @blur="stopRecording(shortcut.field)">
+                    <span :id="`${shortcut.id}-value`">{{
+                        recording === shortcut.field
+                            ? t(key('record_shortcut'))
+                            : formatDesktopChatboxShortcut(chatbox.settings[shortcut.field])
                     }}</span>
                 </Button>
-                <Button size="sm" variant="ghost" :disabled="!chatbox.ready" @click="resetShortcut">
+                <Button size="sm" variant="ghost" :disabled="!chatbox.ready" @click="resetShortcut(shortcut.field)">
                     {{ t(key('reset_shortcut')) }}
                 </Button>
             </div>
-            <p v-if="invalidShortcut" role="status" class="basis-full text-xs text-destructive">
+            <p v-if="invalidShortcut === shortcut.field" role="status" class="basis-full text-xs text-destructive">
                 {{ t(key('invalid_shortcut')) }}
             </p>
         </div>
@@ -79,7 +82,7 @@
                     </Select>
                 </div>
             </div>
-            <div v-if="chatbox.settings.format === 'custom'" class="grid gap-2">
+            <div class="grid gap-2">
                 <label for="quick-chat-template" class="text-xs font-medium">{{ t(key('template')) }}</label>
                 <Textarea
                     id="quick-chat-template"
@@ -96,12 +99,16 @@
                         variant="outline"
                         :disabled="
                             !chatbox.ready ||
-                            !template.includes('{translation}') ||
-                            template === chatbox.settings.template
+                            !validTemplate ||
+                            (chatbox.settings.format === 'custom' && template === chatbox.settings.template)
                         "
-                        @click="chatbox.updateSettings({ template })">
+                        @click="chatbox.updateSettings({ template, format: 'custom' })">
                         {{ t(key('apply_template')) }}
                     </Button>
+                </div>
+                <div v-if="validTemplate" class="grid gap-1 rounded-md bg-muted/50 px-3 py-2">
+                    <span class="text-xs text-muted-foreground">{{ t(key('template_preview')) }}</span>
+                    <p class="whitespace-pre-wrap break-words text-sm">{{ templatePreview }}</p>
                 </div>
             </div>
         </div>
@@ -138,6 +145,7 @@
         desktopChatboxDefaults,
         desktopChatboxFormats,
         formatDesktopChatboxShortcut,
+        formatDesktopChatboxTranslation,
         readDesktopChatboxShortcut
     } from '@/stores/desktopChatboxSettings';
 
@@ -146,11 +154,24 @@
     const key = (label) => `view.tools.floating_windows.${label}`;
     const chatbox = useDesktopChatboxStore();
     const advanced = useAdvancedSettingsStore();
-    const recording = ref(false);
-    const invalidShortcut = ref(false);
+    const shortcuts = [
+        { field: 'shortcut', id: 'quick-chat-shortcut', mode: 'open', label: 'shortcut', hint: 'shortcut_hint' },
+        {
+            field: 'sendShortcut',
+            id: 'quick-chat-send-shortcut',
+            mode: 'send',
+            label: 'send_shortcut',
+            hint: 'send_shortcut_hint'
+        }
+    ];
+    const recording = ref(null);
+    const invalidShortcut = ref(null);
     const translationDialog = ref(false);
     const template = ref('');
-    const shortcutLabel = computed(() => formatDesktopChatboxShortcut(chatbox.settings.shortcut));
+    const validTemplate = computed(() => template.value.includes('{translation}') && !template.value.includes('\0'));
+    const templatePreview = computed(() =>
+        formatDesktopChatboxTranslation('你好！', 'Hello!', { format: 'custom', template: template.value })
+    );
     watch(
         () => chatbox.settings.template,
         (value) => {
@@ -159,27 +180,36 @@
         { immediate: true }
     );
 
-    function recordShortcut(event) {
-        if (!recording.value || event.key === 'Tab') return;
+    function startRecording(field) {
+        invalidShortcut.value = null;
+        recording.value = recording.value === field ? null : field;
+    }
+
+    function stopRecording(field) {
+        if (recording.value === field) recording.value = null;
+    }
+
+    function recordShortcut(event, { field, mode }) {
+        if (recording.value !== field || event.key === 'Tab') return;
         event.preventDefault();
         event.stopPropagation();
         if (event.key === 'Escape') {
-            recording.value = false;
-            invalidShortcut.value = false;
+            stopRecording(field);
+            invalidShortcut.value = null;
             return;
         }
         if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key) || event.isComposing || event.repeat) return;
-        const shortcut = readDesktopChatboxShortcut(event);
-        invalidShortcut.value = !shortcut;
+        const shortcut = readDesktopChatboxShortcut(event, mode);
+        invalidShortcut.value = shortcut ? null : field;
         if (shortcut) {
-            recording.value = false;
-            void chatbox.updateSettings({ shortcut });
+            stopRecording(field);
+            void chatbox.updateSettings({ [field]: shortcut });
         }
     }
 
-    function resetShortcut() {
-        recording.value = false;
-        invalidShortcut.value = false;
-        void chatbox.updateSettings({ shortcut: desktopChatboxDefaults.shortcut });
+    function resetShortcut(field) {
+        stopRecording(field);
+        invalidShortcut.value = null;
+        void chatbox.updateSettings({ [field]: desktopChatboxDefaults[field] });
     }
 </script>

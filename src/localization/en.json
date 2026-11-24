@@ -988,6 +988,8 @@
                 "settings": "Quick chat settings",
                 "shortcut": "Open popup shortcut",
                 "shortcut_hint": "Use a letter, number, or F1–F11, with optional Ctrl, Alt, and Shift.",
+                "send_shortcut": "Send message shortcut",
+                "send_shortcut_hint": "Works in the popup. Use Enter, F1–F11, or Ctrl or Alt with a letter or number.",
                 "record_shortcut": "Press a shortcut",
                 "reset_shortcut": "Reset to default",
                 "invalid_shortcut": "This key combination is unavailable. Choose another.",
@@ -1006,7 +1008,8 @@
                 },
                 "template": "Output template",
                 "template_hint": "Use {original} for the source and {translation} for the translation. Include the translation placeholder.",
-                "apply_template": "Save template",
+                "apply_template": "Use custom template",
+                "template_preview": "Example preview",
                 "auto_size": "Resize popup automatically",
                 "auto_size_hint": "Adjusts the height to the draft and keeps the popup within the available screen area.",
                 "settings_save_failed": "Could not save quick chat settings."

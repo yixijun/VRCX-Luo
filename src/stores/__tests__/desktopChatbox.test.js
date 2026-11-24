@@ -81,7 +81,9 @@ describe('desktop Chatbox', () => {
             expect.any(String),
             89,
             0,
-            true
+            true,
+            13,
+            2
         );
 
         await store.setEnabled(true);
@@ -97,7 +99,9 @@ describe('desktop Chatbox', () => {
             '{"surface":"#ffffff","primary":"#1948ea"}',
             89,
             0,
-            true
+            true,
+            13,
+            2
         );
 
         watchState.isLoggedIn = false;
@@ -110,7 +114,9 @@ describe('desktop Chatbox', () => {
             '',
             89,
             0,
-            true
+            true,
+            13,
+            2
         );
     });
 
@@ -131,7 +137,9 @@ describe('desktop Chatbox', () => {
                 '{"surface":"#18181b","primary":"#1948ea"}',
                 89,
                 0,
-                true
+                true,
+                13,
+                2
             )
         );
 
@@ -152,7 +160,9 @@ describe('desktop Chatbox', () => {
                     '{"surface":"#18181b","primary":"#4670f0"}',
                     89,
                     0,
-                    true
+                    true,
+                    13,
+                    2
                 )
             );
         } finally {
@@ -191,15 +201,19 @@ describe('desktop Chatbox', () => {
                 expect.any(String),
                 75,
                 3,
-                false
+                false,
+                13,
+                2
             )
         );
         await Promise.all([
             store.updateSettings({ shortcut: { key: 112, modifiers: 4 } }),
-            store.updateSettings({ autoSize: true })
+            store.updateSettings({ autoSize: true }),
+            store.updateSettings({ sendShortcut: { key: 13, modifiers: 0 } })
         ]);
         expect(JSON.parse(mocks.setString.mock.lastCall[1])).toMatchObject({
             shortcut: { key: 112, modifiers: 4 },
+            sendShortcut: { key: 13, modifiers: 0 },
             autoSize: true
         });
         await vi.waitFor(() =>
@@ -210,7 +224,9 @@ describe('desktop Chatbox', () => {
                 expect.any(String),
                 112,
                 4,
-                true
+                true,
+                13,
+                0
             )
         );
     });

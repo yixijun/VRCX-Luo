@@ -22,13 +22,14 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
     private bool autoSize;
     private int key;
     private int modifiers;
+    private Keys sendShortcut;
     private string language;
     private DesktopChatboxPalette palette;
     private DesktopChatboxWindow composer;
 
     internal bool Configure(
         bool enabled, bool translationAvailable, string appLanguage, string paletteJson,
-        int virtualKey, int modifierKeys, bool resizeToText)
+        int virtualKey, int modifierKeys, bool resizeToText, int sendKey, int sendModifiers)
     {
         if (!enabled)
         {
@@ -36,17 +37,21 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             return true;
         }
 
-        if (!ValidShortcut(virtualKey, modifierKeys))
+        if (!ValidShortcut(virtualKey, modifierKeys) || !ValidShortcut(sendKey, sendModifiers, forSend: true))
             return false;
         if (key != virtualKey || modifiers != modifierKeys)
             Unregister();
         key = virtualKey;
         modifiers = modifierKeys;
+        sendShortcut = (Keys)sendKey |
+            ((sendModifiers & 1) != 0 ? Keys.Alt : Keys.None) |
+            ((sendModifiers & 2) != 0 ? Keys.Control : Keys.None) |
+            ((sendModifiers & 4) != 0 ? Keys.Shift : Keys.None);
         autoSize = resizeToText;
         canTranslate = translationAvailable;
         language = appLanguage;
         palette = DesktopChatboxPalette.FromJson(paletteJson);
-        composer?.ApplyOptions(palette, canTranslate, autoSize);
+        composer?.ApplyOptions(palette, canTranslate, autoSize, sendShortcut);
         if (foregroundHook != IntPtr.Zero)
             return UpdateRegistration();
 
@@ -62,10 +67,16 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
         return UpdateRegistration();
     }
 
-    internal static bool ValidShortcut(int virtualKey, int modifierKeys) =>
-        virtualKey is (>= 48 and <= 57) or (>= 65 and <= 90) or (>= 112 and <= 122) &&
-        modifierKeys is >= 0 and <= 7 &&
-        (virtualKey != 115 || (modifierKeys & 1) == 0);
+    internal static bool ValidShortcut(int virtualKey, int modifierKeys, bool forSend = false)
+    {
+        var alphaNumeric = virtualKey is (>= 48 and <= 57) or (>= 65 and <= 90);
+        var functionKey = virtualKey is >= 112 and <= 122;
+        var validKey = forSend
+            ? virtualKey == 13 || functionKey || (alphaNumeric && (modifierKeys & 3) != 0)
+            : alphaNumeric || functionKey;
+        return validKey && modifierKeys is >= 0 and <= 7 &&
+            (virtualKey != 115 || (modifierKeys & 1) == 0);
+    }
 
     private bool UpdateRegistration()
     {
@@ -104,7 +115,8 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             RunInRenderer,
             Screen.FromHandle(gameWindow).WorkingArea,
             palette,
-            autoSize);
+            autoSize,
+            sendShortcut);
         composer = window;
         var returnToGame = false;
         window.FormClosing += (_, _) => returnToGame = GetForegroundWindow() == window.Handle;
