@@ -25,7 +25,8 @@ import {
     createNavDefinitionMap,
     generateNavFolderId,
     loadStoredNavConfig,
-    NAV_CONFIG_KEY
+    NAV_CONFIG_KEY,
+    serializeNavConfig
 } from '../navConfigUtils';
 import { normalizeHiddenKeys, sanitizeLayout } from '../navMenuUtils';
 export function useNavLayout({
@@ -151,10 +152,7 @@ export function useNavLayout({
         try {
             await configRepository.setString(
                 NAV_CONFIG_KEY,
-                JSON.stringify({
-                    layout,
-                    hiddenKeys: normalizedHiddenKeys
-                })
+                serializeNavConfig(layout, normalizedHiddenKeys)
             );
         } catch (error) {
             console.error('Failed to save custom nav', error);
@@ -198,6 +196,7 @@ export function useNavLayout({
     const loadNavMenuConfig = async () => {
         let layoutData = null;
         let hiddenKeysData = [];
+        let needsSave = false;
         try {
             const loaded = await loadStoredNavConfig(
                 configRepository,
@@ -209,6 +208,7 @@ export function useNavLayout({
             );
             layoutData = loaded.layout;
             hiddenKeysData = loaded.hiddenKeys;
+            needsSave = loaded.needsSave;
         } catch (error) {
             console.error('Failed to load custom nav', error);
         } finally {
@@ -227,7 +227,8 @@ export function useNavLayout({
             navHiddenKeys.value = normalizedHiddenKeys;
             if (
                 layoutData?.length &&
-                (JSON.stringify(sanitized) !== JSON.stringify(fallbackLayout) ||
+                (needsSave ||
+                    JSON.stringify(sanitized) !== JSON.stringify(fallbackLayout) ||
                     JSON.stringify(normalizedHiddenKeys) !==
                         JSON.stringify(hiddenKeysData))
             ) {

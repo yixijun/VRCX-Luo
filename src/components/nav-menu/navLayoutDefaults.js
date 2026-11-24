@@ -1,5 +1,7 @@
 import { DASHBOARD_NAV_KEY_PREFIX } from '../../shared/constants';
 
+export const AI_NAV_KEY = 'tool-social-analysis';
+
 export function createBaseDefaultNavLayout(t) {
     return [
         { type: 'item', key: 'feed' },
@@ -33,6 +35,7 @@ export function createBaseDefaultNavLayout(t) {
             icon: 'ri-pie-chart-line',
             items: ['charts-instance', 'charts-mutual', 'charts-hot-worlds', 'charts-two-person', 'charts-timeline']
         },
+        { type: 'item', key: AI_NAV_KEY },
         { type: 'item', key: 'tools' },
         { type: 'item', key: 'direct-access' }
     ];

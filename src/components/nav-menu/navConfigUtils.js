@@ -1,9 +1,15 @@
 import dayjs from 'dayjs';
 
 import { isToolNavKey } from '../../shared/constants';
+import { AI_NAV_KEY } from './navLayoutDefaults';
 import { collectLayoutKeys } from './navLayoutHelpers';
 
 export const NAV_CONFIG_KEY = 'VRCX_customNavMenuLayoutList';
+const NAV_CONFIG_VERSION = 1;
+
+export function serializeNavConfig(layout, hiddenKeys) {
+    return JSON.stringify({ version: NAV_CONFIG_VERSION, layout, hiddenKeys });
+}
 
 function currentNavKey(key) {
     return key === 'tool-screenshot-metadata' ? 'tool-screenshot-album' : key;
@@ -54,7 +60,7 @@ export function buildNavDefinitionsForLayout(
  * @param {{getString: (key: string) => Promise<string | null>}} repository
  * @param {any[]} fallbackLayout
  * @param {{configKey?: string, filterHiddenKey?: (key: string) => boolean}} [options]
- * @returns {Promise<{layout: any[], hiddenKeys: string[]}>}
+ * @returns {Promise<{layout: any[], hiddenKeys: string[], needsSave: boolean}>}
  */
 export async function loadStoredNavConfig(
     repository,
@@ -63,10 +69,11 @@ export async function loadStoredNavConfig(
 ) {
     let layout = fallbackLayout;
     let hiddenKeys = [];
+    let needsSave = false;
 
     const storedValue = await repository.getString(configKey);
     if (!storedValue) {
-        return { layout, hiddenKeys };
+        return { layout, hiddenKeys, needsSave };
     }
 
     try {
@@ -88,9 +95,33 @@ export async function loadStoredNavConfig(
             }
             return entry;
         });
+        if (
+            (Array.isArray(parsed) || Array.isArray(parsed?.layout)) &&
+            (parsed.version ?? 0) < NAV_CONFIG_VERSION &&
+            collectLayoutKeys(fallbackLayout).has(AI_NAV_KEY)
+        ) {
+            needsSave = true;
+            if (!layout.length) {
+                layout = fallbackLayout;
+            } else if (
+                !collectLayoutKeys(layout).has(AI_NAV_KEY) &&
+                !parsed.hiddenKeys?.includes?.(AI_NAV_KEY)
+            ) {
+                const beforeTools = layout.findIndex(
+                    (entry) =>
+                        entry?.type === 'item' &&
+                        (entry.key === 'tools' || entry.key === 'direct-access')
+                );
+                layout.splice(
+                    beforeTools === -1 ? layout.length : beforeTools,
+                    0,
+                    { type: 'item', key: AI_NAV_KEY }
+                );
+            }
+        }
     } catch {
         // keep defaults
     }
 
-    return { layout, hiddenKeys };
+    return { layout, hiddenKeys, needsSave };
 }

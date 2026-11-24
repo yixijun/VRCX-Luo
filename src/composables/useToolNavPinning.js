@@ -16,7 +16,8 @@ import {
     createNavDefinitionMap,
     generateNavFolderId,
     loadStoredNavConfig,
-    NAV_CONFIG_KEY
+    NAV_CONFIG_KEY,
+    serializeNavConfig
 } from '../components/nav-menu/navConfigUtils';
 import {
     normalizeHiddenKeys,
@@ -201,10 +202,7 @@ export function useToolNavPinning() {
 
         await configRepository.setString(
             NAV_CONFIG_KEY,
-            JSON.stringify({
-                layout: sanitizedLayout,
-                hiddenKeys: normalizedHiddenKeys
-            })
+            serializeNavConfig(sanitizedLayout, normalizedHiddenKeys)
         );
 
         await refreshPinnedState();
@@ -237,10 +235,7 @@ export function useToolNavPinning() {
 
         await configRepository.setString(
             NAV_CONFIG_KEY,
-            JSON.stringify({
-                layout: sanitizedLayout,
-                hiddenKeys: normalizedHiddenKeys
-            })
+            serializeNavConfig(sanitizedLayout, normalizedHiddenKeys)
         );
 
         await refreshPinnedState();
