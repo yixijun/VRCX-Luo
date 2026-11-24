@@ -387,7 +387,7 @@ declare global {
         ExportScreenshotAlbumZip(photoIdsJson: string, destination: string, jobId: string): Promise<string>;
         GetScreenshotAlbumZipProgress(jobId: string): Promise<number>;
         SendVrchatChatbox(message: string, port: number, notify: boolean): Promise<boolean>;
-        SetDesktopChatboxHotkey?(enabled: boolean, translationAvailable: boolean, language: string): Promise<boolean>;
+        SetDesktopChatboxHotkey?(enabled: boolean, translationAvailable: boolean, language: string, palette: string): Promise<boolean>;
         GetChatboxDeviceInfo(): Promise<string>;
         FindScreenshotsBySearch(
             searchQuery: string,

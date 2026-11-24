@@ -9,43 +9,35 @@ namespace VRCX;
 
 internal sealed class DesktopChatboxWindow : Form
 {
-    private readonly Color frameColor;
-    private readonly Color accentColor;
-    private readonly Color mutedColor;
-    private readonly Color warningColor;
+    private DesktopChatboxPalette palette;
     private readonly Font titleFont;
     private readonly Font editorFont;
     private readonly Func<string, string, Task<string>> runInRenderer;
     private readonly TextBox message;
-    private readonly Button translate;
-    private readonly Button send;
+    private readonly Panel editor;
+    private readonly ChatboxButton close;
+    private readonly ChatboxButton translate;
+    private readonly ChatboxButton send;
     private readonly Label status;
     private readonly Label counter;
     private readonly DesktopChatboxText text;
     private bool busy;
+    private bool draftOverLimit;
+    private bool statusError;
 
     internal DesktopChatboxWindow(
-        string language, bool canTranslate, Func<string, string, Task<string>> runInRenderer, Rectangle workArea)
+        string language, bool canTranslate, Func<string, string, Task<string>> runInRenderer,
+        Rectangle workArea, DesktopChatboxPalette palette)
     {
         this.runInRenderer = runInRenderer;
         text = DesktopChatboxText.ForLanguage(language);
-        var highContrast = SystemInformation.HighContrast;
-        var surface = highContrast ? SystemColors.Window : Color.FromArgb(17, 33, 46);
-        var input = highContrast ? SystemColors.Window : Color.FromArgb(8, 23, 34);
-        var buttonSurface = highContrast ? SystemColors.Control : Color.FromArgb(32, 57, 72);
-        frameColor = highContrast ? SystemColors.WindowText : Color.FromArgb(51, 87, 102);
-        accentColor = highContrast ? SystemColors.Highlight : Color.FromArgb(124, 229, 233);
-        var accentText = highContrast ? SystemColors.HighlightText : Color.FromArgb(10, 38, 47);
-        mutedColor = highContrast ? SystemColors.WindowText : Color.FromArgb(174, 201, 214);
-        warningColor = highContrast ? SystemColors.WindowText : Color.FromArgb(255, 171, 161);
+        this.palette = palette;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = SystemFonts.MessageBoxFont;
         titleFont = new Font(Font.FontFamily, 12F, FontStyle.Bold);
         editorFont = new Font(Font.FontFamily, 11F);
         Text = text.Title;
-        BackColor = surface;
-        ForeColor = highContrast ? SystemColors.WindowText : Color.FromArgb(235, 246, 250);
         FormBorderStyle = FormBorderStyle.None;
         DoubleBuffered = true;
         ShowInTaskbar = false;
@@ -83,7 +75,7 @@ internal sealed class DesktopChatboxWindow : Form
             Margin = Padding.Empty
         };
         counter = new Label { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 10, 0) };
-        var close = CreateButton("×", surface, mutedColor, 28, 28);
+        close = CreateButton("×", 28, 28);
         close.AccessibleName = text.Cancel;
         close.Font = titleFont;
         close.Margin = Padding.Empty;
@@ -94,16 +86,15 @@ internal sealed class DesktopChatboxWindow : Form
         layout.Controls.Add(header, 0, 0);
         EnableHeaderDrag(header, title, counter);
 
-        var editor = new Panel
+        editor = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = input,
             Margin = Padding.Empty,
             Padding = new Padding(12, 10, 12, 10)
         };
         editor.Resize += (_, _) => RoundControl(editor, ScalePixels(10));
         editor.Paint += (_, args) => PaintBorder(args.Graphics, editor.ClientRectangle,
-            ScalePixels(10), message.Focused ? accentColor : frameColor);
+            ScalePixels(10), message.Focused ? this.palette.Ring : this.palette.InputBorder);
         layout.Controls.Add(editor, 0, 1);
 
         message = new TextBox
@@ -112,8 +103,6 @@ internal sealed class DesktopChatboxWindow : Form
             PlaceholderText = text.Placeholder,
             Margin = new Padding(0),
             Dock = DockStyle.Fill,
-            BackColor = input,
-            ForeColor = ForeColor,
             BorderStyle = BorderStyle.None,
             Font = editorFont,
             Multiline = true,
@@ -134,8 +123,8 @@ internal sealed class DesktopChatboxWindow : Form
             Margin = new Padding(0, 0, 10, 0)
         };
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        send = CreateButton(text.Send, accentColor, accentText, 82, 34);
-        translate = CreateButton(text.Translate, buttonSurface, ForeColor, 92, 34);
+        send = CreateButton(text.Send, 82, 34);
+        translate = CreateButton(text.Translate, 92, 34);
         translate.Visible = canTranslate;
         translate.Margin = new Padding(0, 0, 8, 0);
         send.Click += async (_, _) => await Run("send");
@@ -145,7 +134,24 @@ internal sealed class DesktopChatboxWindow : Form
         footer.Controls.Add(actions, 1, 0);
         layout.Controls.Add(footer, 0, 2);
         ActiveControl = message;
+        ApplyPalette(palette);
         UpdateState();
+    }
+
+    internal void ApplyPalette(DesktopChatboxPalette next)
+    {
+        palette = next;
+        BackColor = next.Surface;
+        ForeColor = next.Foreground;
+        editor.BackColor = next.Input;
+        message.BackColor = next.Input;
+        message.ForeColor = next.Foreground;
+        close.ApplyPalette(next.Surface, next.Muted, next);
+        send.ApplyPalette(next.Primary, next.PrimaryForeground, next);
+        translate.ApplyPalette(next.Secondary, next.SecondaryForeground, next);
+        UpdateStatusColors();
+        editor.Invalidate();
+        Invalidate();
     }
 
     private static TableLayoutPanel CreateBar(Padding margin, int columns)
@@ -164,18 +170,16 @@ internal sealed class DesktopChatboxWindow : Form
         return bar;
     }
 
-    private Button CreateButton(string label, Color background, Color foreground, int width, int height)
+    private static ChatboxButton CreateButton(string label, int width, int height)
     {
-        return new ChatboxButton(frameColor, accentColor, mutedColor)
+        return new ChatboxButton
         {
             Text = label,
             Size = new Size(width, height),
             Margin = Padding.Empty,
             Cursor = Cursors.Hand,
             FlatStyle = FlatStyle.Flat,
-            UseVisualStyleBackColor = false,
-            ForeColor = foreground,
-            BackColor = background
+            UseVisualStyleBackColor = false
         };
     }
 
@@ -213,7 +217,7 @@ internal sealed class DesktopChatboxWindow : Form
     protected override void OnPaint(PaintEventArgs args)
     {
         base.OnPaint(args);
-        PaintBorder(args.Graphics, ClientRectangle, ScalePixels(16), frameColor);
+        PaintBorder(args.Graphics, ClientRectangle, ScalePixels(16), palette.Border);
     }
 
     protected override void Dispose(bool disposing)
@@ -238,20 +242,23 @@ internal sealed class DesktopChatboxWindow : Form
 
     private sealed class ChatboxButton : Button
     {
-        private readonly Color hoverColor;
-        private readonly Color focusColor;
-        private readonly Color disabledText;
+        private DesktopChatboxPalette palette;
 
-        internal ChatboxButton(Color hoverColor, Color focusColor, Color disabledText)
+        internal ChatboxButton()
         {
-            this.hoverColor = hoverColor;
-            this.focusColor = focusColor;
-            this.disabledText = disabledText;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             MouseEnter += (_, _) => Invalidate();
             MouseLeave += (_, _) => Invalidate();
             MouseDown += (_, _) => Invalidate();
             MouseUp += (_, _) => Invalidate();
+        }
+
+        internal void ApplyPalette(Color background, Color foreground, DesktopChatboxPalette next)
+        {
+            palette = next;
+            BackColor = background;
+            ForeColor = foreground;
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs args)
@@ -265,7 +272,7 @@ internal sealed class DesktopChatboxWindow : Form
             if (!Enabled)
                 fill = TrayDrawing.Blend(fill, parentColor, 0.82F);
             else if (bounds.Contains(PointToClient(Cursor.Position)))
-                fill = TrayDrawing.Blend(fill, hoverColor, Capture ? 0.42F : 0.22F);
+                fill = TrayDrawing.Blend(fill, palette.Hover, Capture ? 0.24F : 0.12F);
 
             args.Graphics.Clear(parentColor);
             args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -275,11 +282,11 @@ internal sealed class DesktopChatboxWindow : Form
             args.Graphics.FillPath(brush, path);
             if (Focused && ShowFocusCues)
             {
-                using var pen = new Pen(focusColor);
+                using var pen = new Pen(palette.Ring);
                 args.Graphics.DrawPath(pen, path);
             }
             TextRenderer.DrawText(
-                args.Graphics, Text, Font, ClientRectangle, Enabled ? ForeColor : disabledText,
+                args.Graphics, Text, Font, ClientRectangle, Enabled ? ForeColor : palette.Muted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
     }
@@ -312,13 +319,19 @@ internal sealed class DesktopChatboxWindow : Form
     private void UpdateState(string feedback = null, bool error = false)
     {
         var draft = message.Text.ReplaceLineEndings("\n").Trim();
-        var overLimit = draft.Length > 144 || draft.Count(c => c == '\n') >= 9;
-        send.Enabled = !busy && draft.Length > 0 && !overLimit;
+        draftOverLimit = draft.Length > 144 || draft.Count(c => c == '\n') >= 9;
+        statusError = error;
+        send.Enabled = !busy && draft.Length > 0 && !draftOverLimit;
         translate.Enabled = !busy && draft.Length != 0;
         counter.Text = $"{draft.Length} / 144";
-        counter.ForeColor = overLimit ? warningColor : mutedColor;
-        status.ForeColor = error || overLimit ? warningColor : mutedColor;
-        status.Text = feedback ?? (overLimit ? text.Limit : "Ctrl+Enter  ·  Esc");
+        status.Text = feedback ?? (draftOverLimit ? text.Limit : "Ctrl+Enter  ·  Esc");
+        UpdateStatusColors();
+    }
+
+    private void UpdateStatusColors()
+    {
+        counter.ForeColor = draftOverLimit ? palette.Destructive : palette.Muted;
+        status.ForeColor = statusError || draftOverLimit ? palette.Destructive : palette.Muted;
     }
 
     private async Task Run(string operation)

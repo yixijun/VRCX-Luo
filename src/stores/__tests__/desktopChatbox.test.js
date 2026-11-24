@@ -8,12 +8,16 @@ const mocks = vi.hoisted(() => ({
     getBool: vi.fn(),
     setBool: vi.fn(),
     configureHost: vi.fn(),
+    readColors: vi.fn(),
     translate: vi.fn(),
     send: vi.fn()
 }));
 
 vi.mock('../../services/config', () => ({
     default: { getBool: mocks.getBool, setBool: mocks.setBool }
+}));
+vi.mock('../../services/nativeThemeColors', () => ({
+    readNativeThemeColors: mocks.readColors
 }));
 vi.mock('../chatbox', async (importOriginal) => ({
     ...(await importOriginal()),
@@ -39,6 +43,10 @@ describe('desktop Chatbox', () => {
         vi.resetAllMocks();
         mocks.getBool.mockResolvedValue(false);
         mocks.configureHost.mockResolvedValue(true);
+        mocks.readColors.mockReturnValue({
+            surface: '#ffffff',
+            primary: '#1948ea'
+        });
         watchState.isLoggedIn = false;
         vi.stubGlobal('AppApi', {
             SetDesktopChatboxHotkey: mocks.configureHost
@@ -51,6 +59,7 @@ describe('desktop Chatbox', () => {
         store.$dispose();
         watchState.isLoggedIn = false;
         vi.unstubAllGlobals();
+        document.documentElement.removeAttribute('data-theme-color');
     });
 
     it('keeps the shortcut disabled by default and releases it on logout', async () => {
@@ -60,7 +69,8 @@ describe('desktop Chatbox', () => {
         expect(mocks.configureHost).not.toHaveBeenCalledWith(
             true,
             true,
-            'zh-CN'
+            'zh-CN',
+            expect.any(String)
         );
 
         await store.setEnabled(true);
@@ -72,7 +82,8 @@ describe('desktop Chatbox', () => {
         expect(mocks.configureHost).toHaveBeenLastCalledWith(
             true,
             true,
-            'zh-CN'
+            'zh-CN',
+            '{"surface":"#ffffff","primary":"#1948ea"}'
         );
 
         watchState.isLoggedIn = false;
@@ -81,8 +92,49 @@ describe('desktop Chatbox', () => {
         expect(mocks.configureHost).toHaveBeenLastCalledWith(
             false,
             true,
-            'zh-CN'
+            'zh-CN',
+            ''
         );
+    });
+
+    it('refreshes the native palette when the app theme or its stylesheet changes', async () => {
+        watchState.isLoggedIn = true;
+        await store.setEnabled(true);
+        await nextTick();
+        mocks.readColors.mockReturnValue({
+            surface: '#18181b',
+            primary: '#1948ea'
+        });
+        document.documentElement.setAttribute('data-theme-color', 'blue');
+        await vi.waitFor(() =>
+            expect(mocks.configureHost).toHaveBeenLastCalledWith(
+                true,
+                true,
+                'zh-CN',
+                '{"surface":"#18181b","primary":"#1948ea"}'
+            )
+        );
+
+        mocks.readColors.mockReturnValue({
+            surface: '#18181b',
+            primary: '#4670f0'
+        });
+        const stylesheet = document.createElement('link');
+        stylesheet.id = 'app-theme-color-style';
+        document.head.append(stylesheet);
+        try {
+            stylesheet.dispatchEvent(new Event('load'));
+            await vi.waitFor(() =>
+                expect(mocks.configureHost).toHaveBeenLastCalledWith(
+                    true,
+                    true,
+                    'zh-CN',
+                    '{"surface":"#18181b","primary":"#4670f0"}'
+                )
+            );
+        } finally {
+            stylesheet.remove();
+        }
     });
 
     it('returns a translation without sending it until explicitly requested', async () => {

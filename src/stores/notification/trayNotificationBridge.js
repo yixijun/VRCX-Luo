@@ -2,6 +2,7 @@ import {
     getNotificationCategory,
     getNotificationTs,
 } from "../../shared/utils/notificationCategory";
+import { readNativeThemeColors } from "../../services/nativeThemeColors";
 
 const DEFAULT_LIMIT = 4;
 const MAX_TEXT_LENGTH = 180;
@@ -101,71 +102,16 @@ const TRAY_THEME_FALLBACK = Object.freeze({
 });
 
 function getTrayNotificationTheme() {
-    if (
-        typeof document === "undefined" ||
-        typeof window === "undefined" ||
-        !document.body
-    ) {
-        return { ...TRAY_THEME_FALLBACK };
-    }
-
-    const canvas = document.createElement("canvas");
-    canvas.width = 1;
-    canvas.height = 1;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return { ...TRAY_THEME_FALLBACK };
-
-    const probe = document.createElement("span");
-    probe.style.cssText =
-        "position:fixed;left:-9999px;top:-9999px;visibility:hidden;pointer-events:none";
-    document.body.appendChild(probe);
-
-    const resolveColor = (variableName, fallback) => {
-        try {
-            probe.style.color = `var(${variableName})`;
-            const cssColor = window.getComputedStyle(probe).color;
-            context.clearRect(0, 0, 1, 1);
-            context.fillStyle = cssColor;
-            context.fillRect(0, 0, 1, 1);
-            const [red, green, blue, alpha] = context.getImageData(
-                0,
-                0,
-                1,
-                1,
-            ).data;
-            if (alpha === 0) return fallback;
-            return `#${[red, green, blue]
-                .map((value) => value.toString(16).padStart(2, "0"))
-                .join("")}`;
-        } catch {
-            return fallback;
-        }
-    };
-
-    const theme = {
-        background: resolveColor("--popover", TRAY_THEME_FALLBACK.background),
-        surface: resolveColor("--surface-panel", TRAY_THEME_FALLBACK.surface),
-        hover: resolveColor("--surface-hover", TRAY_THEME_FALLBACK.hover),
-        foreground: resolveColor(
-            "--foreground",
-            TRAY_THEME_FALLBACK.foreground,
-        ),
-        mutedForeground: resolveColor(
-            "--muted-foreground",
-            TRAY_THEME_FALLBACK.mutedForeground,
-        ),
-        primary: resolveColor("--primary", TRAY_THEME_FALLBACK.primary),
-        primaryForeground: resolveColor(
-            "--primary-foreground",
-            TRAY_THEME_FALLBACK.primaryForeground,
-        ),
-        destructive: resolveColor(
-            "--destructive",
-            TRAY_THEME_FALLBACK.destructive,
-        ),
-    };
-    probe.remove();
-    return theme;
+    return readNativeThemeColors({
+        background: "--popover",
+        surface: "--surface-panel",
+        hover: "--surface-hover",
+        foreground: "--foreground",
+        mutedForeground: "--muted-foreground",
+        primary: "--primary",
+        primaryForeground: "--primary-foreground",
+        destructive: "--destructive",
+    }, { fallback: TRAY_THEME_FALLBACK });
 }
 
 function getServerResponseActions(notification) {

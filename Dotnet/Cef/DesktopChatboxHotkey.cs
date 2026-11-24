@@ -20,9 +20,10 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
     private bool registered;
     private bool canTranslate;
     private string language;
+    private DesktopChatboxPalette palette;
     private DesktopChatboxWindow composer;
 
-    internal bool Configure(bool enabled, bool translationAvailable, string appLanguage)
+    internal bool Configure(bool enabled, bool translationAvailable, string appLanguage, string paletteJson)
     {
         if (!enabled)
         {
@@ -32,6 +33,8 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
 
         canTranslate = translationAvailable;
         language = appLanguage;
+        palette = DesktopChatboxPalette.FromJson(paletteJson);
+        composer?.ApplyPalette(palette);
         if (foregroundHook != IntPtr.Zero)
             return true;
 
@@ -80,7 +83,8 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             language,
             canTranslate,
             RunInRenderer,
-            Screen.FromHandle(gameWindow).WorkingArea);
+            Screen.FromHandle(gameWindow).WorkingArea,
+            palette);
         composer = window;
         var returnToGame = false;
         window.FormClosing += (_, _) => returnToGame = GetForegroundWindow() == window.Handle;
