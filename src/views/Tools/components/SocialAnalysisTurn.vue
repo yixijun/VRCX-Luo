@@ -9,7 +9,7 @@
                 <Bot class="size-4" aria-hidden="true" />
             </span>
             <div class="min-w-0 flex-1 space-y-2">
-                <p class="text-xs font-semibold text-muted-foreground">{{ t(key('assistant')) }}</p>
+                <p class="sr-only">{{ t(key('title')) }}</p>
                 <p v-if="turn.answer" class="whitespace-pre-wrap break-words text-sm leading-6">
                     <template v-for="(part, index) in answerParts" :key="index">
                         <button

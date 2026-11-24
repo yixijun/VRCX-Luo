@@ -1,26 +1,44 @@
 <template>
     <div class="x-container x-container--auto-height">
         <div class="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col">
-            <header class="flex shrink-0 flex-wrap items-center gap-2 border-b pb-3">
-                <Button variant="ghost" size="sm" @click="router.push({ name: 'tools' })">
-                    <ArrowLeft />{{ t('nav_tooltip.tools') }}
+            <header class="flex shrink-0 flex-wrap items-center gap-2 border-b px-1 pb-3">
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    :title="t('nav_tooltip.tools')"
+                    :aria-label="t('nav_tooltip.tools')"
+                    @click="router.push({ name: 'tools' })">
+                    <ArrowLeft aria-hidden="true" />
                 </Button>
-                <h1 class="header">{{ t(key('title')) }}</h1>
-                <span v-if="config" class="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
-                    {{ t(key(config.mode)) }}
+                <h1 class="flex items-center gap-2 text-lg font-semibold">
+                    <Sparkles class="size-4 text-primary" aria-hidden="true" />{{ t(key('title')) }}
+                </h1>
+                <span v-if="displayMode" class="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+                    {{ t(key(displayMode)) }}
                 </span>
                 <div class="ms-auto flex items-center gap-1">
+                    <SocialAnalysisHistory
+                        v-if="account"
+                        :items="historyItems"
+                        :loading="historyLoading"
+                        :selected="currentChat?.id"
+                        @select="openHistory"
+                        @remove="deleteHistory" />
                     <Button
-                        v-if="config"
+                        v-if="config || turns.length"
                         variant="ghost"
                         size="icon-sm"
                         :title="t(key('settings'))"
                         :aria-label="t(key('settings'))"
                         @click="openSettings">
-                        <Settings2 />
+                        <Settings2 aria-hidden="true" />
                     </Button>
-                    <Button v-if="turns.length || coverage" size="sm" variant="outline" @click="newConversation">
-                        <SquarePen />{{ t(key('clear')) }}
+                    <Button
+                        v-if="turns.length || coverage || currentChat"
+                        size="sm"
+                        variant="outline"
+                        @click="newConversation">
+                        <SquarePen aria-hidden="true" />{{ t(key('clear')) }}
                     </Button>
                 </div>
             </header>
@@ -29,21 +47,23 @@
                 <div
                     v-if="!turns.length"
                     class="mx-auto flex h-full max-w-lg flex-col items-center justify-center gap-3 py-4 text-center">
-                    <span class="grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
-                        <MessageSquareText class="size-6" aria-hidden="true" />
+                    <span class="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary">
+                        <Sparkles class="size-5" aria-hidden="true" />
                     </span>
                     <h2 class="text-lg font-semibold">{{ t(key('welcome')) }}</h2>
-                    <p class="text-sm text-muted-foreground">{{ t(key(config ? 'description' : 'setup_required')) }}</p>
-                    <Button v-if="!config" size="sm" variant="outline" @click="openSettings">
-                        <Settings2 />{{ t(key('settings')) }}
-                    </Button>
+                    <template v-if="!config">
+                        <p class="text-sm text-muted-foreground">{{ t(key('setup_required')) }}</p>
+                        <Button size="sm" variant="outline" @click="openSettings">
+                            <Settings2 />{{ t(key('settings')) }}
+                        </Button>
+                    </template>
                     <Button
                         v-else
                         size="sm"
                         variant="outline"
                         class="h-auto whitespace-normal text-start"
-                        @click="draft = t(key('example'))">
-                        {{ t(key('example')) }}
+                        @click="useExample">
+                        {{ t(key('example_short')) }}<ArrowUpRight aria-hidden="true" />
                     </Button>
                 </div>
                 <div v-else class="mx-auto max-w-3xl space-y-6" role="log">
@@ -51,39 +71,27 @@
                         v-for="(turn, index) in turns"
                         :key="index"
                         :turn="turn"
-                        :entity="session?.entity ?? noEntity"
+                        :entity="turn.archived ? noEntity : (session?.entity ?? noEntity)"
                         @open-entity="openEntity" />
                 </div>
             </div>
 
             <form class="mx-auto w-full max-w-3xl shrink-0 space-y-2 pb-1" @submit.prevent="submitQuestion">
-                <details v-if="coverage" class="text-xs text-muted-foreground">
-                    <summary class="w-fit cursor-pointer">{{ t(key('coverage_title')) }}</summary>
-                    <div class="flex flex-wrap gap-x-3 gap-y-1 pt-1">
-                        <span>{{ t(key('coverage'), { from: coverage.from.slice(0, 10), through }) }}</span>
-                        <span v-if="suppressedRows">{{ t(key('suppressed'), { count: suppressedRows }) }}</span>
-                        <span v-if="coverage.truncatedSources.length">{{ t(key('source_limit')) }}</span>
-                        <span v-if="coverage.skippedEvents">{{
-                            t(key('unpaired'), { count: coverage.skippedEvents })
-                        }}</span>
-                    </div>
-                </details>
-                <p v-if="notice" class="text-xs text-muted-foreground" role="status">{{ notice }}</p>
-                <div class="rounded-xl border bg-card p-2.5 focus-within:border-ring">
+                <p v-if="historyNotice" class="text-xs text-muted-foreground" role="status">{{ historyNotice }}</p>
+                <p v-if="displayNotice" class="text-xs text-muted-foreground" role="status">{{ displayNotice }}</p>
+                <div class="rounded-2xl border bg-card p-2.5 shadow-sm focus-within:border-primary/55">
                     <Textarea
                         ref="composer"
                         v-model="draft"
-                        :disabled="!config || !account"
+                        :disabled="!canUseConfig || !account || historyOpening"
                         :aria-label="t(key('question'))"
                         :placeholder="t(key('question'))"
-                        rows="2"
+                        rows="1"
+                        data-autosize
                         maxlength="2000"
-                        class="min-h-12 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0"
+                        class="max-h-36 min-h-10 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
                         @keydown="handleComposerKey" />
-                    <div class="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
-                        <p class="text-xs text-muted-foreground">
-                            {{ t(key(config?.mode === 'cloud' ? 'cloud_notice' : 'privacy')) }}
-                        </p>
+                    <div class="flex items-center gap-2 px-1 pt-1">
                         <Button
                             v-if="operation && !preparing"
                             type="button"
@@ -91,7 +99,7 @@
                             variant="outline"
                             class="ms-auto"
                             @click="operation.abort()">
-                            <Square />{{ t(key('stop')) }}
+                            <Square aria-hidden="true" />{{ t(key('stop')) }}
                         </Button>
                         <Button
                             v-else
@@ -99,7 +107,12 @@
                             size="sm"
                             class="ms-auto"
                             :disabled="
-                                !config || !account || preparing || !draft.trim() || (!session && Boolean(coverage))
+                                !canUseConfig ||
+                                !account ||
+                                preparing ||
+                                historyOpening ||
+                                !draft.trim() ||
+                                (!session && Boolean(coverage))
                             ">
                             <LoaderCircle v-if="preparing" class="animate-spin" aria-hidden="true" />
                             <Send v-else aria-hidden="true" />{{
@@ -107,21 +120,50 @@
                             }}
                         </Button>
                     </div>
-                    <details
-                        v-if="session?.mode === 'cloud' && draft.trim()"
-                        class="mt-2 border-t px-1 pt-2 text-xs text-muted-foreground"
-                        @toggle="showPreview = $event.currentTarget.open">
-                        <summary class="w-fit cursor-pointer">{{ t(key('preview')) }}</summary>
-                        <p v-if="showPreview" class="mt-1 whitespace-pre-wrap break-words">{{ outboundPreview }}</p>
-                    </details>
                 </div>
+                <details
+                    v-if="config || coverage"
+                    :open="showPreview"
+                    class="px-1 text-xs text-muted-foreground"
+                    @toggle="showPreview = $event.currentTarget.open">
+                    <summary class="w-fit cursor-pointer">{{ t(key('privacy_details')) }}</summary>
+                    <div class="mt-1 space-y-1.5">
+                        <p v-if="config">{{ t(key(config.mode === 'cloud' ? 'cloud_notice' : 'privacy')) }}</p>
+                        <p>{{ t(key('history_privacy')) }}</p>
+                        <div v-if="coverage" class="flex flex-wrap gap-x-3 gap-y-1">
+                            <span>{{ t(key('coverage'), { from: coverage.from.slice(0, 10), through }) }}</span>
+                            <span v-if="suppressedRows">{{ t(key('suppressed'), { count: suppressedRows }) }}</span>
+                            <span v-if="coverage.truncatedSources.length">{{ t(key('source_limit')) }}</span>
+                            <span v-if="coverage.skippedEvents">{{
+                                t(key('unpaired'), { count: coverage.skippedEvents })
+                            }}</span>
+                        </div>
+                        <div
+                            v-if="showPreview && session?.mode === 'cloud' && draft.trim()"
+                            class="rounded-md bg-muted/60 p-2">
+                            <p class="font-medium text-foreground">{{ t(key('preview')) }}</p>
+                            <p class="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words">
+                                {{ outboundPreview }}
+                            </p>
+                        </div>
+                    </div>
+                </details>
             </form>
         </div>
     </div>
 </template>
 
 <script setup>
-    import { ArrowLeft, LoaderCircle, MessageSquareText, Send, Settings2, Square, SquarePen } from 'lucide-vue-next';
+    import {
+        ArrowLeft,
+        ArrowUpRight,
+        LoaderCircle,
+        Send,
+        Settings2,
+        Sparkles,
+        Square,
+        SquarePen
+    } from 'lucide-vue-next';
     import {
         computed,
         onActivated,
@@ -140,6 +182,7 @@
     import { Textarea } from '@/components/ui/textarea';
     import { showUserDialog } from '@/coordinators/userCoordinator';
     import { showWorldDialog } from '@/coordinators/worldCoordinator';
+    import { createSocialAnalysisHistory } from '@/services/socialAnalysisHistory';
     import {
         activeAnalysisAccount,
         configuredAnalysisModel,
@@ -147,14 +190,18 @@
         openSocialAnalysisSession
     } from '@/services/socialAnalysisSession';
     import { useAdvancedSettingsStore } from '@/stores/settings/advanced';
+    import { useModalStore } from '@/stores/modal';
     import { useUserStore } from '@/stores/user';
     import { useWorldStore } from '@/stores/world';
+    import SocialAnalysisHistory from './components/SocialAnalysisHistory.vue';
     import SocialAnalysisTurn from './components/SocialAnalysisTurn.vue';
 
     const router = useRouter();
     const { t, te } = useI18n();
     const key = (name) => `view.tools.social_analysis.${name}`;
     const settings = useAdvancedSettingsStore();
+    const modal = useModalStore();
+    const history = createSocialAnalysisHistory();
     const userStore = useUserStore();
     const worldStore = useWorldStore();
     const account = computed(activeAnalysisAccount);
@@ -165,10 +212,26 @@
     const coverage = shallowRef(null);
     const notice = ref('');
     const draft = ref('');
+    const currentChat = shallowRef(null);
+    const historyItems = shallowRef([]);
+    const historyLoading = ref(false);
+    const historyOpening = ref(false);
+    const historyNotice = ref('');
     const showPreview = ref(false);
     const turns = reactive([]);
     const conversation = ref(null);
     const composer = ref(null);
+    const displayMode = computed(() => currentChat.value?.mode ?? config.value?.mode);
+    const canUseConfig = computed(() =>
+        Boolean(config.value && (!currentChat.value || displayMode.value === config.value.mode))
+    );
+    const displayNotice = computed(() =>
+        historyOpening.value
+            ? t(key('history_loading'))
+            : currentChat.value && config.value && !canUseConfig.value
+              ? t(key('errors.history_mode_changed'))
+              : notice.value
+    );
     const through = computed(
         () => coverage.value && new Date(Date.parse(coverage.value.toExclusive) - 1).toISOString().slice(0, 10)
     );
@@ -178,6 +241,9 @@
     const outboundPreview = computed(() => session.value && sanitizeQuestion(session.value, draft.value.trim()));
     const noEntity = () => null;
     let active = false;
+    let archivedChat = null;
+    let selectionRevision = 0;
+    let historyRevision = 0;
 
     function openSettings() {
         return router.push({ name: 'settings', query: { tab: 'integrations', item: 'translation-api' } });
@@ -186,12 +252,14 @@
     function activate() {
         if (active) return;
         active = true;
+        void refreshHistory();
         void prepare();
     }
 
     function deactivate() {
         active = false;
         clearSession();
+        clearHistoryList();
     }
 
     onMounted(activate);
@@ -200,7 +268,19 @@
     onDeactivated(deactivate);
     onBeforeUnmount(deactivate);
     watch(
-        [account, config],
+        account,
+        () => {
+            clearSession();
+            clearHistoryList();
+            if (active) {
+                void refreshHistory();
+                void prepare();
+            }
+        },
+        { flush: 'sync' }
+    );
+    watch(
+        config,
         () => {
             clearSession();
             if (active) void prepare();
@@ -208,7 +288,18 @@
         { flush: 'sync' }
     );
 
+    function clearHistoryList() {
+        historyRevision++;
+        historyItems.value = [];
+        historyLoading.value = false;
+    }
+
     function clearSession() {
+        selectionRevision++;
+        archivedChat = null;
+        currentChat.value = null;
+        historyOpening.value = false;
+        historyNotice.value = '';
         operation.value?.abort();
         operation.value = null;
         preparing.value = false;
@@ -231,6 +322,76 @@
         composer.value?.$el.focus?.();
     }
 
+    function useExample() {
+        draft.value = t(key('example'));
+        composer.value?.$el.focus?.();
+    }
+
+    async function refreshHistory() {
+        const currentAccount = account.value;
+        if (!active || !currentAccount) return;
+        const revision = ++historyRevision;
+        historyLoading.value = true;
+        try {
+            const items = await history.list(currentAccount.scope);
+            if (revision === historyRevision && isAnalysisAccountCurrent(currentAccount)) historyItems.value = items;
+        } catch {
+            if (revision === historyRevision) historyNotice.value = t(key('history_read_failed'));
+        } finally {
+            if (revision === historyRevision) historyLoading.value = false;
+        }
+    }
+
+    async function openHistory(id) {
+        const currentAccount = account.value;
+        if (!currentAccount || currentChat.value?.id === id) return;
+        clearSession();
+        const revision = selectionRevision;
+        historyOpening.value = true;
+        try {
+            const saved = await history.load(currentAccount.scope, id);
+            if (revision !== selectionRevision || !isAnalysisAccountCurrent(currentAccount)) return;
+            if (!saved) {
+                historyNotice.value = t(key('history_read_failed'));
+                void refreshHistory();
+                return;
+            }
+            archivedChat = saved;
+            currentChat.value = { id, mode: saved.mode, saved: true };
+            for (const turn of saved.turns) turns.push({ ...turn, archived: true, records: [] });
+            void scrollToLatest(true);
+        } catch {
+            if (revision === selectionRevision) historyNotice.value = t(key('history_read_failed'));
+        } finally {
+            if (revision === selectionRevision) {
+                historyOpening.value = false;
+                void prepare();
+            }
+        }
+    }
+
+    async function deleteHistory(item) {
+        const currentAccount = account.value;
+        if (!currentAccount) return;
+        const { ok } = await modal.confirm({
+            title: t(key('history_delete')),
+            description: t(key('history_delete_confirm'), { title: item.title }),
+            destructive: true
+        });
+        if (!ok || !active || !isAnalysisAccountCurrent(currentAccount)) return;
+        const selected = currentChat.value?.id === item.id;
+        if (selected) clearSession();
+        try {
+            await history.remove(currentAccount.scope, item.id);
+            if (isAnalysisAccountCurrent(currentAccount)) void refreshHistory();
+        } catch {
+            if (active && isAnalysisAccountCurrent(currentAccount))
+                historyNotice.value = t(key('history_delete_failed'));
+        } finally {
+            if (selected && isAnalysisAccountCurrent(currentAccount)) void prepare();
+        }
+    }
+
     function errorMessage(error, controller) {
         const code = controller.signal.aborted ? 'stopped' : (error.code ?? error.message);
         const translationKey = key(`errors.${code}`);
@@ -238,7 +399,15 @@
     }
 
     async function prepare() {
-        if (!active || !account.value || !config.value || session.value || operation.value) return;
+        if (
+            !active ||
+            !account.value ||
+            !canUseConfig.value ||
+            historyOpening.value ||
+            session.value ||
+            operation.value
+        )
+            return;
         const controller = new AbortController();
         operation.value = controller;
         preparing.value = true;
@@ -249,6 +418,7 @@
             const created = await openSocialAnalysisSession({
                 account: currentAccount,
                 config: config.value,
+                archived: archivedChat,
                 friendIds: new Set(sameUser ? userStore.currentUser.friends : []),
                 entityName: (kind, id) =>
                     kind === 'person'
@@ -298,7 +468,7 @@
 
     async function submitQuestion() {
         const question = draft.value.trim();
-        if (!question || operation.value || !config.value || !account.value) return;
+        if (!question || operation.value || !canUseConfig.value || !account.value || historyOpening.value) return;
         if (!session.value) {
             if (coverage.value) return;
             await prepare();
@@ -306,8 +476,11 @@
         const current = session.value;
         if (!current || draft.value.trim() !== question || operation.value) return;
         const outbound = sanitizeQuestion(current, question);
+        const chat = currentChat.value ?? { id: crypto.randomUUID(), mode: current.mode, saved: false };
+        currentChat.value = chat;
         const controller = new AbortController();
         operation.value = controller;
+        historyNotice.value = '';
         draft.value = '';
         showPreview.value = false;
         const turn = reactive({ question, answer: '', records: [], pending: true, error: '' });
@@ -322,6 +495,16 @@
                     else turn.records.push(event);
                 }
             });
+            if (operation.value === controller && isAnalysisAccountCurrent(current.account)) {
+                const answer = sanitizeQuestion(current, turn.answer);
+                try {
+                    await history.saveTurn(current.account.scope, chat, { question: outbound, answer });
+                    chat.saved = true;
+                    if (isAnalysisAccountCurrent(current.account)) void refreshHistory();
+                } catch {
+                    if (operation.value === controller) historyNotice.value = t(key('history_save_failed'));
+                }
+            }
         } catch (error) {
             turn.error = errorMessage(error, controller);
         } finally {

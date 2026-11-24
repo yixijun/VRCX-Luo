@@ -86,9 +86,12 @@ export async function openSocialAnalysisSession({
     config,
     friendIds,
     entityName,
-    signal
+    signal,
+    archived = null
 }) {
     if (!isAnalysisAccountCurrent(account)) throw new Error('account_changed');
+    if (archived && archived.mode !== config.mode)
+        throw new Error('history_mode_changed');
     const range = recentAnalysisRange();
     const enabled = {
         visits: true,
@@ -113,7 +116,10 @@ export async function openSocialAnalysisSession({
     });
     signal.throwIfAborted();
     if (!isAnalysisAccountCurrent(account)) throw new Error('account_changed');
-    if (!Object.values(snapshot.catalog).some((entry) => entry.rows > 0)) {
+    if (
+        !archived?.turns.length &&
+        !Object.values(snapshot.catalog).some((entry) => entry.rows > 0)
+    ) {
         return {
             empty: true,
             coverage: snapshot.coverage
@@ -138,6 +144,7 @@ export async function openSocialAnalysisSession({
     const agent = createSocialAnalysisAgent({
         snapshot,
         config,
+        priorTurns: archived?.turns,
         transport: (body, requestSignal) => {
             assertAccount();
             return sendRequest(config, body, requestSignal);

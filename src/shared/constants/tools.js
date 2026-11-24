@@ -11,8 +11,8 @@ const toolDefinitions = [
     {
         key: 'social-analysis',
         category: 'other',
-        iconKey: 'database',
-        navIcon: 'ri-database-2-line',
+        iconKey: 'sparkles',
+        navIcon: 'ri-sparkling-2-line',
         titleKey: 'view.tools.social_analysis.title',
         descriptionKey: 'view.tools.social_analysis.description',
         navEligible: true,
