@@ -3386,6 +3386,15 @@
             "mode": "提供商",
             "mode_google": "Google 翻译",
             "mode_openai": "OpenAI",
+            "mode_claude": "Claude（Anthropic）",
+            "claude_key": "API 密钥",
+            "msg_claude_key_required": "请填写 Claude API 密钥。",
+            "usage": {
+                "heading": "最近请求用量",
+                "empty": "这里会显示本次运行期间的翻译和测试请求。",
+                "tokens": "输入 {input} · 输出 {output} · 合计 {total} token",
+                "unavailable": "服务未返回 token 用量。"
+            },
             "test": "测试",
             "save": "保存",
             "msg_fill_endpoint_model": "请填写端点和模型",

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { flushPromises } from '@vue/test-utils';
 import { useAdvancedSettingsStore } from '../advanced';
 
 const mocks = vi.hoisted(() => ({
     execute: vi.fn(),
+    setObject: vi.fn(),
     warning: vi.fn(),
     error: vi.fn()
 }));
@@ -20,6 +22,8 @@ vi.mock('../../../services/config', () => {
         default: {
             getBool: defaultValue,
             getString: defaultValue,
+            getObject: defaultValue,
+            setObject: mocks.setObject,
             getFloat: defaultValue
         }
     };
@@ -137,6 +141,86 @@ it('uses the configured provider and the popup target even when profile translat
     expect(request.messages[0].content).toContain('Keep the original tone.');
     expect(request.messages[0].content).toContain('into fr.');
     expect(store.translationApi).toBe(false);
+});
+
+it('uses native Claude messages and records the API-reported tokens for each target', async () => {
+    const store = useAdvancedSettingsStore();
+    await flushPromises();
+    store.translationApiType = 'claude';
+    store.translationApiKey = 'existing-openai-key';
+    await store.saveClaudeTranslationConfig({
+        endpoint: 'https://gateway.test/anthropic',
+        model: 'claude-test',
+        key: 'claude-key',
+        prompt: 'Keep the original tone.'
+    });
+    expect(mocks.setObject).toHaveBeenCalledWith('VRCX_translationAPIClaudeConfig', expect.objectContaining({
+        key: 'claude-key'
+    }));
+    expect(store.translationApiKey).toBe('existing-openai-key');
+
+    mocks.execute.mockResolvedValue({
+        status: 200,
+        data: JSON.stringify({
+            model: 'claude-versioned',
+            content: [
+                { type: 'thinking', thinking: 'internal' },
+                { type: 'text', text: 'Bon' },
+                { type: 'text', text: 'jour' }
+            ],
+            usage: { input_tokens: 16, cache_creation_input_tokens: 7, cache_read_input_tokens: 11, output_tokens: 5 }
+        })
+    });
+
+    await expect(store.translateFloatingChatboxText('Hello', 'fr')).resolves.toBe('Bonjour');
+    const request = mocks.execute.mock.lastCall[0];
+    expect(request.url).toBe('https://gateway.test/anthropic/v1/messages');
+    expect(request.headers).toMatchObject({
+        'x-api-key': 'claude-key',
+        'anthropic-version': '2023-06-01'
+    });
+    expect(request.headers.Authorization).toBeUndefined();
+    expect(JSON.parse(request.body)).toMatchObject({
+        model: 'claude-test',
+        max_tokens: 4096,
+        system: expect.stringContaining('into fr.'),
+        messages: [{ role: 'user', content: 'Hello' }]
+    });
+    await store.testTranslation('Hello', 'ja', { type: 'claude' });
+    expect(store.translationUsage).toMatchObject([
+        { provider: 'claude', targetLang: 'ja', isTest: true, tokens: { input: 34, output: 5, total: 39 } },
+        { provider: 'claude', model: 'claude-versioned', targetLang: 'fr', isTest: false, tokens: { input: 34, output: 5, total: 39 } }
+    ]);
+    expect(JSON.stringify(store.translationUsage)).not.toMatch(/claude-key|Hello|Bonjour/);
+});
+
+it('fetches Claude models with the matching Messages endpoint and API key', async () => {
+    const store = useAdvancedSettingsStore();
+    mocks.execute.mockResolvedValue({ status: 200, data: '{"data":[{"id":"claude-test"}]}' });
+    await expect(store.fetchAvailableModels({
+        type: 'claude', endpoint: 'https://api.anthropic.com/v1/messages', key: 'claude-key'
+    })).resolves.toEqual(['claude-test']);
+    expect(mocks.execute).toHaveBeenCalledWith({
+        url: 'https://api.anthropic.com/v1/models?limit=100',
+        method: 'GET',
+        headers: { 'x-api-key': 'claude-key', 'anthropic-version': '2023-06-01' }
+    });
+});
+
+it('reports OpenAI-compatible counts and distinguishes omitted usage from zero tokens', async () => {
+    const store = useAdvancedSettingsStore();
+    const response = { choices: [{ message: { content: 'Bonjour' } }] };
+    mocks.execute.mockResolvedValueOnce({
+        status: 200,
+        data: JSON.stringify({ ...response, usage: { prompt_tokens: 0, completion_tokens: 4, total_tokens: 4 } })
+    }).mockResolvedValueOnce({
+        status: 200,
+        data: JSON.stringify(response)
+    });
+    const config = { type: 'openai' };
+    await store.testTranslation('Hello', 'fr', config);
+    await store.testTranslation('Hello', 'fr', config);
+    expect(store.translationUsage.map(({ tokens }) => tokens)).toEqual([null, { input: 0, output: 4, total: 4 }]);
 });
 
 it('distinguishes an invalid endpoint, an unreachable service and an unusable response', async () => {

@@ -3364,6 +3364,15 @@
             "mode": "Provider",
             "mode_google": "Google Translate",
             "mode_openai": "OpenAI",
+            "mode_claude": "Claude (Anthropic)",
+            "claude_key": "API key",
+            "msg_claude_key_required": "Enter the Claude API key.",
+            "usage": {
+                "heading": "Recent request usage",
+                "empty": "Translation and test requests from this session appear here.",
+                "tokens": "Input {input} · Output {output} · Total {total} tokens",
+                "unavailable": "The provider did not report token usage."
+            },
             "test": "Test",
             "save": "Save",
             "msg_fill_endpoint_model": "Please fill endpoint and model",

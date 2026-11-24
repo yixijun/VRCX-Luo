@@ -18,6 +18,14 @@ import { watchState } from '../../services/watchState';
 import configRepository from '../../services/config';
 import webApiService from '../../services/webapi';
 import { openDirectoryDialog } from '../../services/fileDialogAdapter';
+import {
+    claudeHeaders,
+    normalizeClaudeTranslationConfig,
+    normalizeTranslationUsage,
+    resolveClaudeEndpoint
+} from '../../services/translationProviders';
+
+const claudeConfigKey = 'VRCX_translationAPIClaudeConfig';
 
 function resolveTranslationChatEndpoint(value) {
     const url = new URL(value);
@@ -73,12 +81,15 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
     const youTubeApiKey = ref('');
     const translationApi = ref(false);
     const translationApiKey = ref('');
-    const translationApiType = ref('google'); // 'google' | 'openai'
+    const translationApiType = ref('google');
     const translationApiEndpoint = ref(
         'https://api.openai.com/v1/chat/completions'
     );
     const translationApiModel = ref('gpt-4o-mini');
     const translationApiPrompt = ref('');
+    const claudeTranslationConfig = ref(normalizeClaudeTranslationConfig());
+    const translationUsage = ref([]);
+    let translationUsageId = 0;
     const progressPie = ref(false);
     const progressPieFilter = ref(true);
     const showConfirmationOnSwitchAvatar = ref(false);
@@ -148,6 +159,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             translationApiEndpointConfig,
             translationApiModelConfig,
             translationApiPromptConfig,
+            savedClaudeTranslationConfig,
             progressPieConfig,
             progressPieFilterConfig,
             showConfirmationOnSwitchAvatarConfig,
@@ -197,6 +209,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             configRepository.getString('VRCX_translationAPIEndpoint', ''),
             configRepository.getString('VRCX_translationAPIModel', ''),
             configRepository.getString('VRCX_translationAPIPrompt', ''),
+            configRepository.getObject(claudeConfigKey),
             configRepository.getBool('VRCX_progressPie', false),
             configRepository.getBool('VRCX_progressPieFilter', true),
             configRepository.getBool(
@@ -255,6 +268,9 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         translationApiEndpoint.value = translationApiEndpointConfig;
         translationApiModel.value = translationApiModelConfig;
         translationApiPrompt.value = translationApiPromptConfig;
+        claudeTranslationConfig.value = normalizeClaudeTranslationConfig(
+            savedClaudeTranslationConfig
+        );
         progressPie.value = progressPieConfig;
         progressPieFilter.value = progressPieFilterConfig;
         showConfirmationOnSwitchAvatar.value =
@@ -496,55 +512,55 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         );
     }
 
+    async function saveClaudeTranslationConfig(value) {
+        const config = normalizeClaudeTranslationConfig(value);
+        await configRepository.setObject(claudeConfigKey, config);
+        claudeTranslationConfig.value = config;
+    }
+
     async function fetchAvailableModels(overrides = {}) {
-        const baseURL = overrides.endpoint || translationApiEndpoint.value;
+        const claude = (overrides.type || translationApiType.value) === 'claude';
+        const saved = claude
+            ? claudeTranslationConfig.value
+            : { endpoint: translationApiEndpoint.value, key: translationApiKey.value };
+        const baseURL = overrides.endpoint || saved.endpoint;
 
         if (!baseURL) {
             toast.warning('Translation endpoint not configured');
             return [];
         }
 
-        let modelsURL = '';
+        const keyToUse = overrides.key ?? saved.key;
+        if (claude && !keyToUse) {
+            toast.warning(t('dialog.translation_api.msg_claude_key_required'));
+            return [];
+        }
+
+        let modelsURL;
         try {
-            const url = new URL(baseURL);
-            const basePath = url.pathname.replace(/\/+$/, '');
-
-            if (basePath.endsWith('/chat/completions')) {
-                url.pathname = basePath.replace(
-                    /\/chat\/completions$/,
-                    '/models'
-                );
-            } else if (basePath.endsWith('/models')) {
-                url.pathname = basePath;
+            if (claude) {
+                const url = new URL(resolveClaudeEndpoint(baseURL, 'models'));
+                if (!url.searchParams.has('limit')) url.searchParams.set('limit', '100');
+                modelsURL = url.toString();
             } else {
-                url.pathname = `${basePath}/models`;
+                const url = new URL(baseURL);
+                const basePath = url.pathname.replace(/\/+$/, '');
+                if (basePath.endsWith('/chat/completions')) {
+                    url.pathname = basePath.replace(/\/chat\/completions$/, '/models');
+                } else {
+                    url.pathname = basePath.endsWith('/models') ? basePath : `${basePath}/models`;
+                }
+                url.search = '';
+                url.hash = '';
+                modelsURL = url.toString();
             }
-
-            url.search = '';
-            url.hash = '';
-            modelsURL = url.toString();
         } catch {
-            const normalizedBaseURL = baseURL.endsWith('/')
-                ? baseURL.slice(0, -1)
-                : baseURL;
-
-            if (normalizedBaseURL.includes('/chat/completions')) {
-                modelsURL = normalizedBaseURL.replace(
-                    /\/chat\/completions$/,
-                    '/models'
-                );
-            } else if (normalizedBaseURL.endsWith('/models')) {
-                modelsURL = normalizedBaseURL;
-            } else {
-                modelsURL = `${normalizedBaseURL}/models`;
-            }
+            toast.warning(t('dialog.translation_api.msg_test_invalid_endpoint'));
+            return [];
         }
 
-        const headers = {};
-        const keyToUse = overrides.key ?? translationApiKey.value;
-        if (keyToUse) {
-            headers.Authorization = `Bearer ${keyToUse}`;
-        }
+        const headers = claude ? claudeHeaders(keyToUse) : {};
+        if (!claude && keyToUse) headers.Authorization = `Bearer ${keyToUse}`;
 
         try {
             const response = await webApiService.execute({
@@ -923,22 +939,47 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
     }
 
     function testTranslation(text, targetLang, overrides) {
-        return requestTranslation(text, targetLang, overrides, true);
+        return requestTranslation(text, targetLang, overrides, {
+            quiet: true,
+            isTest: true
+        });
     }
 
     async function translateFloatingChatboxText(text, targetLang) {
-        const customPrompt = translationApiPrompt.value.trim();
+        const customPrompt = (
+            translationApiType.value === 'claude'
+                ? claudeTranslationConfig.value.prompt
+                : translationApiPrompt.value
+        ).trim();
         const overrides = customPrompt
             ? { prompt: `${customPrompt}\n\nTranslate the user message into ${targetLang}. Only return the translated text.` }
             : undefined;
         try {
-            return await requestTranslation(text, targetLang, overrides, true);
+            return await requestTranslation(text, targetLang, overrides, { quiet: true });
         } catch {
             return null;
         }
     }
 
-    async function requestTranslation(text, targetLang, overrides, quiet = false) {
+    function recordTranslationUsage(provider, model, targetLang, usage, isTest) {
+        const entry = {
+            id: ++translationUsageId,
+            completedAt: Date.now(),
+            provider,
+            model,
+            targetLang,
+            isTest,
+            tokens: normalizeTranslationUsage(provider, usage)
+        };
+        translationUsage.value = [entry, ...translationUsage.value.slice(0, 19)];
+    }
+
+    async function requestTranslation(
+        text,
+        targetLang,
+        overrides,
+        { quiet = false, isTest = false } = {}
+    ) {
         const provider =
             overrides?.type || translationApiType.value || 'google';
 
@@ -975,6 +1016,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
                     `(${response.status})`,
                     data
                 );
+                recordTranslationUsage(provider, '', targetLang, undefined, isTest);
                 return data.data.translations[0].translatedText;
             } catch (err) {
                 if (!quiet) toast.error(`Translation failed: ${err.message}`);
@@ -982,20 +1024,24 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             }
         }
 
+        const claude = provider === 'claude';
+        const config = claude
+            ? claudeTranslationConfig.value
+            : {
+                endpoint: translationApiEndpoint.value,
+                model: translationApiModel.value,
+                key: translationApiKey.value,
+                prompt: translationApiPrompt.value
+            };
         const endpoint =
             overrides?.endpoint ||
-            translationApiEndpoint.value ||
+            config.endpoint ||
             'https://api.openai.com/v1/chat/completions';
         const model =
-            overrides?.model || translationApiModel.value || 'gpt-5.1';
+            overrides?.model || config.model || 'gpt-5.1';
         const prompt =
-            (overrides?.prompt ?? translationApiPrompt.value) ||
+            (overrides?.prompt ?? config.prompt) ||
             `You are a translation assistant. Translate the user message into ${targetLang}. Only return the translated text.`;
-
-        if (!endpoint || !model) {
-            if (!quiet) toast.warning('Translation endpoint/model missing');
-            return null;
-        }
 
         const fail = (reason, status) => {
             if (quiet) {
@@ -1010,7 +1056,9 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
 
         let chatEndpoint;
         try {
-            chatEndpoint = resolveTranslationChatEndpoint(endpoint);
+            chatEndpoint = claude
+                ? resolveClaudeEndpoint(endpoint, 'messages')
+                : resolveTranslationChatEndpoint(endpoint);
         } catch {
             return fail('endpoint');
         }
@@ -1021,30 +1069,25 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             'HTTP-Referer': 'https://vrcx.app',
             'X-Title': 'VRCX'
         };
-        const keyToUse = overrides?.key ?? translationApiKey.value;
-        if (keyToUse) {
+        const keyToUse = overrides?.key ?? config.key;
+        if (claude) {
+            if (!keyToUse) return fail('key');
+            Object.assign(headers, claudeHeaders(keyToUse));
+        } else if (keyToUse) {
             headers.Authorization = `Bearer ${keyToUse}`;
         }
 
+        const userMessage = { role: 'user', content: text };
+        const body = claude
+            ? { model, max_tokens: 4096, system: prompt, messages: [userMessage] }
+            : { model, messages: [{ role: 'system', content: prompt }, userMessage] };
         let response;
         try {
             response = await webApiService.execute({
                 url: chatEndpoint,
                 method: 'POST',
                 headers,
-                body: JSON.stringify({
-                    model,
-                    messages: [
-                        {
-                            role: 'system',
-                            content: prompt
-                        },
-                        {
-                            role: 'user',
-                            content: text
-                        }
-                    ]
-                })
+                body: JSON.stringify(body)
             });
         } catch {
             return fail('connection');
@@ -1064,7 +1107,16 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
                 data
             );
         }
-        const translated = data?.choices?.[0]?.message?.content;
+        const responseModel = typeof data?.model === 'string' ? data.model : model;
+        recordTranslationUsage(provider, responseModel, targetLang, data?.usage, isTest);
+        if (claude && data?.stop_reason === 'max_tokens') return fail('response');
+        const content = Array.isArray(data?.content) ? data.content : [];
+        const translated = claude
+            ? content
+                  .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+                  .map((part) => part.text)
+                  .join('')
+            : data?.choices?.[0]?.message?.content;
         const result = typeof translated === 'string' ? translated.trim() : null;
         return quiet && !result ? fail('response') : result;
     }
@@ -1255,6 +1307,8 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         translationApiEndpoint,
         translationApiModel,
         translationApiPrompt,
+        claudeTranslationConfig,
+        translationUsage,
         progressPie,
         progressPieFilter,
         showConfirmationOnSwitchAvatar,
@@ -1300,6 +1354,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         setTranslationApiEndpoint,
         setTranslationApiModel,
         setTranslationApiPrompt,
+        saveClaudeTranslationConfig,
         setProgressPie,
         setProgressPieFilter,
         setShowConfirmationOnSwitchAvatar,

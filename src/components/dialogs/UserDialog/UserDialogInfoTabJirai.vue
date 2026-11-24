@@ -652,7 +652,7 @@
 
         translateLoading.value = true;
         try {
-            const providerLabel = translationApiType.value === 'openai' ? 'OpenAI' : 'Google';
+            const providerLabel = { openai: 'OpenAI', claude: 'Claude' }[translationApiType.value] ?? 'Google';
             const translated = await translateText(`${bio}\n\nTranslated by ${providerLabel}`, targetLang);
             if (!translated) {
                 throw new Error('No translation returned');

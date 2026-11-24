@@ -18,7 +18,8 @@ const mocks = vi.hoisted(() => ({
     setTranslationApiType: vi.fn().mockResolvedValue(undefined),
     setTranslationApiEndpoint: vi.fn().mockResolvedValue(undefined),
     setTranslationApiModel: vi.fn().mockResolvedValue(undefined),
-    setTranslationApiPrompt: vi.fn().mockResolvedValue(undefined)
+    setTranslationApiPrompt: vi.fn().mockResolvedValue(undefined),
+    saveClaudeTranslationConfig: vi.fn().mockResolvedValue(undefined)
 }));
 
 const bioLanguage = ref('en');
@@ -27,6 +28,8 @@ const translationApiType = ref('google');
 const translationApiEndpoint = ref('');
 const translationApiModel = ref('');
 const translationApiPrompt = ref('');
+const claudeTranslationConfig = ref({});
+const translationUsage = ref([]);
 
 vi.mock('pinia', () => ({
     storeToRefs: () => ({
@@ -35,7 +38,9 @@ vi.mock('pinia', () => ({
         translationApiType,
         translationApiEndpoint,
         translationApiModel,
-        translationApiPrompt
+        translationApiPrompt,
+        claudeTranslationConfig,
+        translationUsage
     }),
     defineStore: (id, fn) => fn
 }));
@@ -56,7 +61,8 @@ vi.mock('../../../../stores', () => ({
         setTranslationApiType: mocks.setTranslationApiType,
         setTranslationApiEndpoint: mocks.setTranslationApiEndpoint,
         setTranslationApiModel: mocks.setTranslationApiModel,
-        setTranslationApiPrompt: mocks.setTranslationApiPrompt
+        setTranslationApiPrompt: mocks.setTranslationApiPrompt,
+        saveClaudeTranslationConfig: mocks.saveClaudeTranslationConfig
     })
 }));
 
@@ -133,6 +139,7 @@ function mountComponent(propsOverrides = {}) {
                         '<textarea data-testid="textarea" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)"></textarea>'
                 },
                 Select: {
+                    name: 'Select',
                     props: ['modelValue'],
                     emits: ['update:modelValue'],
                     template:
@@ -173,6 +180,8 @@ describe('TranslationApiDialog.vue', () => {
         translationApiEndpoint.value = '';
         translationApiModel.value = '';
         translationApiPrompt.value = '';
+        claudeTranslationConfig.value = {};
+        translationUsage.value = [];
         vi.clearAllMocks();
     });
 
@@ -311,6 +320,39 @@ describe('TranslationApiDialog.vue', () => {
                 'dialog.translation_api.fetch_models'
             );
         });
+    });
+
+    test('switches to Claude without reusing the OpenAI credentials and displays request usage', async () => {
+        translationApiType.value = 'openai';
+        translationApiEndpoint.value = 'https://existing-gateway.test/v1';
+        translationApiKey.value = 'openai-key';
+        const wrapper = mountComponent();
+
+        wrapper.findAllComponents({ name: 'Select' })[1].vm.$emit('update:modelValue', 'claude');
+        await nextTick();
+        const [endpoint, key, model] = wrapper.findAll('[data-testid="input-field"]');
+        expect(endpoint.element.value).toBe('https://api.anthropic.com/v1');
+        expect(key.element.value).toBe('');
+        expect(model.element.value).toBe('claude-haiku-4-5');
+        await key.setValue('claude-key');
+        await wrapper.findAll('button').find((button) => button.text() === 'dialog.translation_api.test').trigger('click');
+        await flushPromises();
+        expect(mocks.testTranslation).toHaveBeenCalledWith('Hello world', 'fr', expect.objectContaining({
+            type: 'claude', key: 'claude-key'
+        }));
+
+        translationUsage.value = [{
+            id: 1, completedAt: 0, provider: 'claude', model: 'claude-haiku-4-5',
+            targetLang: 'fr', isTest: true, tokens: { input: 10, output: 4, total: 14 }
+        }];
+        await nextTick();
+        expect(wrapper.text()).toContain('dialog.translation_api.usage.tokens:{"input":"10","output":"4","total":"14"}');
+
+        await wrapper.findAll('button').find((button) => button.text() === 'dialog.translation_api.save').trigger('click');
+        await flushPromises();
+        expect(mocks.saveClaudeTranslationConfig).toHaveBeenCalledWith(expect.objectContaining({ key: 'claude-key' }));
+        expect(mocks.setTranslationApiKey).not.toHaveBeenCalled();
+        expect(mocks.setTranslationApiType).toHaveBeenCalledWith('claude');
     });
 
     describe('save logic', () => {

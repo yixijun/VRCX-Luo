@@ -2752,6 +2752,15 @@
             "mode": "服務提供者",
             "mode_google": "Google 翻譯",
             "mode_openai": "OpenAI",
+            "mode_claude": "Claude（Anthropic）",
+            "claude_key": "API 金鑰",
+            "msg_claude_key_required": "請輸入 Claude API 金鑰。",
+            "usage": {
+                "heading": "最近請求用量",
+                "empty": "這裡會顯示本次執行期間的翻譯和測試請求。",
+                "tokens": "輸入 {input} · 輸出 {output} · 合計 {total} token",
+                "unavailable": "服務未回傳 token 用量。"
+            },
             "test": "測試",
             "save": "儲存",
             "msg_fill_endpoint_model": "請填寫 API 端點與模型",
