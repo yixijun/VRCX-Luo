@@ -10,10 +10,21 @@ import {
     resolveAnalysisEndpoint
 } from './socialAnalysisAgent';
 import {
+    createAnalysisEntities,
     createSocialAnalysisSnapshot,
     redactAnalysisQuestion
 } from './socialAnalysisSnapshot';
-import { recentAnalysisRange } from './socialAnalysisDates';
+import {
+    analysisDataCatalog,
+    analysisSourceRange,
+    selectAnalysisData
+} from './socialAnalysisData';
+
+const presenceCodes = new Map([
+    ['offline', 0],
+    ['online', 1],
+    ['active', 2]
+]);
 
 export function configuredAnalysisModel(settings) {
     const provider = settings.translationApiType;
@@ -76,93 +87,145 @@ async function sendRequest(config, body, signal) {
 export async function openSocialAnalysisSession({
     account,
     config,
-    friendIds,
+    getFriendIds,
+    getKnownWorlds,
+    getPresence,
     entityName,
     signal,
     archived = null
 }) {
     if (!isAnalysisAccountCurrent(account)) throw new Error('account_changed');
+    signal.throwIfAborted();
     if (archived && archived.mode !== config.mode)
         throw new Error('history_mode_changed');
-    const range = recentAnalysisRange();
-    const enabled = {
-        visits: true,
-        encounters: true,
-        friends: true,
-        favorites: config.mode === 'local'
-    };
-    const source = await readSocialAnalysisSource(
-        account,
-        range,
-        enabled,
-        friendIds,
-        signal
-    );
-    const snapshot = createSocialAnalysisSnapshot(source, {
-        mode: config.mode,
-        accountId: account.userId,
-        range,
-        enabled,
-        friendIds,
-        entityName
-    });
-    signal.throwIfAborted();
-    if (!isAnalysisAccountCurrent(account)) throw new Error('account_changed');
-    if (
-        !archived?.turns.length &&
-        !Object.values(snapshot.catalog).some((entry) => entry.rows > 0)
-    ) {
-        return {
-            empty: true,
-            coverage: snapshot.coverage
-        };
-    }
-    const { id } = decodeAnalysisHostResponse(
-        await AppApi.OpenSocialAnalysisSnapshot(
-            JSON.stringify(snapshot.payload)
-        )
-    );
-    const close = () => AppApi.CloseSocialAnalysisSnapshot(id);
-    if (signal.aborted || !isAnalysisAccountCurrent(account)) {
-        await close();
-        signal.throwIfAborted();
-        throw new Error('account_changed');
-    }
-
-    const assertAccount = () => {
-        if (!isAnalysisAccountCurrent(account))
+    const catalog = analysisDataCatalog(config.mode);
+    const registry = createAnalysisEntities(entityName);
+    let closed = false;
+    const assertAccount = (requestSignal) => {
+        requestSignal.throwIfAborted();
+        if (closed || !isAnalysisAccountCurrent(account))
             throw new Error('account_changed');
     };
     const agent = createSocialAnalysisAgent({
-        snapshot,
+        catalog,
         config,
         priorTurns: archived?.turns,
         transport: (body, requestSignal) => {
-            assertAccount();
+            assertAccount(requestSignal);
             return sendRequest(config, body, requestSignal);
-        },
-        query: async (sql) => {
-            assertAccount();
-            return JSON.parse(
-                await AppApi.QuerySocialAnalysisSnapshot(id, sql)
-            );
         }
     });
+
+    function preview(text, names) {
+        if (closed || !isAnalysisAccountCurrent(account)) return '';
+        for (const id of getFriendIds())
+            registry.referenceAliases.add(registry.entity('person', id));
+        for (const [id, world] of getKnownWorlds()) {
+            if (world?.name)
+                registry.referenceAliases.add(
+                    registry.entity('world', id, world.name)
+                );
+        }
+        return redactAnalysisQuestion(
+            config.key ? text.replaceAll(config.key, '[redacted]') : text,
+            registry,
+            names
+        );
+    }
+
+    async function ask(question, { signal: requestSignal, onEvent }) {
+        const now = Date.now();
+        let snapshot = null;
+        async function releaseSnapshot() {
+            const opened = snapshot;
+            snapshot = null;
+            if (opened) await AppApi.CloseSocialAnalysisSnapshot(opened.id);
+        }
+
+        async function query(sql, request) {
+            assertAccount(requestSignal);
+            const selection = selectAnalysisData(catalog, request, now);
+            if (!selection) return { error: 'invalid_data_selection' };
+            if (snapshot?.key !== selection.key) {
+                await releaseSnapshot();
+                const { enabled, range, key } = selection;
+                const friendIds = new Set(getFriendIds());
+                try {
+                    const sourceRange = analysisSourceRange(
+                        selection,
+                        config.mode,
+                        now
+                    );
+                    const source = await readSocialAnalysisSource(
+                        account,
+                        sourceRange,
+                        enabled,
+                        friendIds,
+                        requestSignal
+                    );
+                    assertAccount(requestSignal);
+                    if (enabled.presence) {
+                        const presence = getPresence(friendIds);
+                        source.presence = {
+                            ready: presence.ready,
+                            states: new Map(
+                                [...presence.states].flatMap(([id, state]) =>
+                                    presenceCodes.has(state)
+                                        ? [[id, presenceCodes.get(state)]]
+                                        : []
+                                )
+                            )
+                        };
+                    }
+                    const rows = createSocialAnalysisSnapshot(source, {
+                        mode: config.mode,
+                        accountId: account.userId,
+                        range,
+                        sourceRange,
+                        enabled,
+                        friendIds,
+                        registry
+                    });
+                    const { id } = decodeAnalysisHostResponse(
+                        await AppApi.OpenSocialAnalysisSnapshot(
+                            JSON.stringify(rows.payload)
+                        )
+                    );
+                    snapshot = { id, key, coverage: rows.coverage };
+                } catch {
+                    assertAccount(requestSignal);
+                    return { error: 'source_unavailable' };
+                }
+            }
+            assertAccount(requestSignal);
+            const result = JSON.parse(
+                await AppApi.QuerySocialAnalysisSnapshot(snapshot.id, sql)
+            );
+            assertAccount(requestSignal);
+            return { ...result, coverage: snapshot.coverage };
+        }
+
+        try {
+            return await agent.ask(question, {
+                signal: requestSignal,
+                onEvent,
+                query
+            });
+        } finally {
+            await releaseSnapshot();
+        }
+    }
     return {
         account,
-        close,
+        close: () => {
+            closed = true;
+        },
         mode: config.mode,
-        coverage: snapshot.coverage,
-        preview: (text, names) =>
-            redactAnalysisQuestion(
-                config.key ? text.replaceAll(config.key, '[redacted]') : text,
-                snapshot,
-                names
-            ),
-        ask: agent.ask,
+        preview,
+        ask,
         entity: (alias) =>
-            snapshot.exposedAliases.has(alias)
-                ? snapshot.entities.get(alias)
+            registry.exposedAliases.has(alias)
+                ? registry.entities.get(alias)
                 : null
     };
 }

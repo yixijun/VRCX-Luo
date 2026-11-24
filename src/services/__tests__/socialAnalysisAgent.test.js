@@ -8,6 +8,7 @@ import {
     createSocialAnalysisSnapshot,
     redactAnalysisQuestion
 } from '../socialAnalysisSnapshot';
+import { analysisDataCatalog, selectAnalysisData } from '../socialAnalysisData';
 
 const friendId = 'usr_demo_friend';
 const worldId = 'wrld_demo_world';
@@ -76,6 +77,61 @@ function buildFixture(mode) {
 }
 
 describe('social analysis snapshot', () => {
+    it('keeps only selected days after evaluating cloud disclosure across the source window', () => {
+        const selectedDay = new Date(2026, 10, 22);
+        const nextDay = new Date(2026, 10, 23);
+        const snapshot = createSocialAnalysisSnapshot(sources, {
+            ...options,
+            mode: 'cloud',
+            range: {
+                from: selectedDay.toISOString(),
+                to: nextDay.toISOString()
+            },
+            sourceRange: range
+        });
+        expect(
+            snapshot.payload.tables.person_activity.map((row) => row[0])
+        ).toEqual(['2026-11-22']);
+        expect(
+            snapshot.payload.tables.shared_activity.map((row) => row[0])
+        ).toEqual(['2026-11-22']);
+    });
+
+    it('validates dataset and date selection without opening the raw database', () => {
+        const catalog = analysisDataCatalog('cloud');
+        const now = new Date(2026, 10, 24, 12).getTime();
+        expect(
+            selectAnalysisData(catalog, { datasets: ['gamelog_location'] }, now)
+        ).toBeNull();
+        expect(
+            selectAnalysisData(catalog, { datasets: ['world_favorites'] }, now)
+        ).toBeNull();
+        expect(
+            selectAnalysisData(
+                catalog,
+                { datasets: ['friend_presence'], from: '2026-11-23' },
+                now
+            )
+        ).toBeNull();
+        expect(
+            selectAnalysisData(
+                catalog,
+                { datasets: ['friend_history'], from: '2026-02-30' },
+                now
+            )
+        ).toBeNull();
+        expect(
+            selectAnalysisData(
+                catalog,
+                {
+                    datasets: ['friend_presence', 'friend_history'],
+                    from: '2026-11-23',
+                    through: '2026-11-23'
+                },
+                now
+            )?.enabled
+        ).toEqual({ friends: true, presence: true });
+    });
     it('preserves natural first-person questions even when a known world has that name', () => {
         const snapshot = createSocialAnalysisSnapshot(
             {
@@ -244,15 +300,15 @@ describe('social analysis model loop', () => {
             choices: [{ message: { content: '测试回复' } }]
         }));
         const agent = createSocialAnalysisAgent({
-            snapshot: buildFixture('cloud'),
+            catalog: analysisDataCatalog('cloud'),
             config: { provider: 'openai', model: 'fixture' },
-            transport,
-            query: vi.fn()
+            transport
         });
         vi.setSystemTime(new Date(2026, 10, 24, 0, 5));
         await agent.ask(question, {
             signal: new AbortController().signal,
-            onEvent: vi.fn()
+            onEvent: vi.fn(),
+            query: vi.fn()
         });
         const [system, user] = JSON.parse(transport.mock.calls[0][0]).messages;
         expect(user.content).toBe(question);
@@ -317,7 +373,11 @@ describe('social analysis model loop', () => {
                 .fn()
                 .mockResolvedValueOnce(calls('describe_database', {}, 'schema'))
                 .mockResolvedValueOnce(
-                    calls('query_database', { sql }, 'query')
+                    calls(
+                        'query_database',
+                        { datasets: ['time_together', 'world_visits'], sql },
+                        'query'
+                    )
                 )
                 .mockResolvedValueOnce(
                     answer(`${alias} was observed in each of the four weeks.`)
@@ -334,13 +394,16 @@ describe('social analysis model loop', () => {
                 };
             });
             const agent = createSocialAnalysisAgent({
-                snapshot,
+                catalog: analysisDataCatalog('cloud'),
                 config: { provider, model: 'fixture' },
-                transport,
-                query
+                transport
             });
             const onEvent = vi.fn();
-            const request = { signal: new AbortController().signal, onEvent };
+            const request = {
+                signal: new AbortController().signal,
+                onEvent,
+                query
+            };
             const first = await agent.ask(
                 'How has the mix of friends changed over four weeks? Does it vary by world?',
                 request
@@ -349,7 +412,11 @@ describe('social analysis model loop', () => {
             expect(
                 await agent.ask('How many minutes in total?', request)
             ).toContain('120 minutes');
-            expect(query).toHaveBeenCalledExactlyOnceWith(sql);
+            expect(query).toHaveBeenCalledExactlyOnceWith(sql, {
+                datasets: ['time_together', 'world_visits'],
+                from: undefined,
+                through: undefined
+            });
             const bodies = transport.mock.calls.map(([body]) => body);
             for (const body of bodies) {
                 expect(body).not.toMatch(
@@ -358,6 +425,7 @@ describe('social analysis model loop', () => {
             }
             const last = JSON.parse(bodies.at(-1));
             expect(last.messages.at(-2)).toMatchObject({ role: 'assistant' });
+            expect(bodies.at(-1)).not.toContain('2026-11-22');
             expect(bodies[2]).toContain(
                 provider === 'claude' ? 'tool_result' : 'tool_call_id'
             );
@@ -394,7 +462,10 @@ describe('social analysis model loop', () => {
                                     id: 'call',
                                     function: {
                                         name: 'query_database',
-                                        arguments: JSON.stringify({ sql })
+                                        arguments: JSON.stringify({
+                                            datasets: ['world_visits'],
+                                            sql
+                                        })
                                     }
                                 }
                             ]
@@ -404,21 +475,24 @@ describe('social analysis model loop', () => {
             })
             .mockRejectedValueOnce(new Error('network'));
         const agent = createSocialAnalysisAgent({
-            snapshot: buildFixture('local'),
+            catalog: analysisDataCatalog('local'),
             config: { provider: 'openai', model: 'fixture' },
-            transport,
-            query
+            transport
         });
         const onEvent = vi.fn();
         await expect(
-            agent.ask('Explain visits', { signal: control.signal, onEvent })
+            agent.ask('Explain visits', {
+                signal: control.signal,
+                onEvent,
+                query
+            })
         ).rejects.toThrow('network');
         expect(onEvent).toHaveBeenCalledWith(
             expect.objectContaining({ type: 'query', sql })
         );
         control.abort();
         await expect(
-            agent.ask('Continue', { signal: control.signal, onEvent })
+            agent.ask('Continue', { signal: control.signal, onEvent, query })
         ).rejects.toMatchObject({ name: 'AbortError' });
         expect(transport).toHaveBeenCalledTimes(2);
     });

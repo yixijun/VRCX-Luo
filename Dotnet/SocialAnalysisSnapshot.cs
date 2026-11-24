@@ -22,6 +22,8 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         ["shared_activity"] = ["day", "person_key", "world_key", "meetings", "minutes"],
         ["person_activity"] = ["day", "person_key", "meetings", "minutes", "incomplete_meetings"],
         ["friend_activity"] = ["day", "person_key", "online_events", "offline_events"],
+        ["friend_presence"] = ["person_key", "state"],
+        ["friend_presence_totals"] = ["state", "friends"],
         ["world_favorites"] = ["world_key", "saved_day"],
         ["room_visits"] = ["visit_key", "world_key", "day", "started_at", "minutes"],
         ["room_encounters"] = ["visit_key", "person_key", "minutes"]
@@ -59,10 +61,12 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
                 foreach (var table in tables.EnumerateObject())
                 {
                     if (!Tables.TryGetValue(table.Name, out var columns) || !allowedTables.Add(table.Name) ||
-                        (mode == "cloud" && !table.Name.EndsWith("_activity", StringComparison.OrdinalIgnoreCase)) ||
+                        (mode == "cloud" && !table.Name.EndsWith("_activity", StringComparison.OrdinalIgnoreCase) &&
+                            !table.Name.Equals("friend_presence", StringComparison.OrdinalIgnoreCase) &&
+                            !table.Name.Equals("friend_presence_totals", StringComparison.OrdinalIgnoreCase)) ||
                         table.Value.GetArrayLength() > 50_000)
                         throw new ArgumentException("invalid_snapshot");
-                    Load(table.Name, columns, table.Value, transaction);
+                    Load(table.Name, columns, table.Value, transaction, mode == "cloud");
                 }
                 transaction.Commit();
             }
@@ -85,7 +89,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         }
     }
 
-    private void Load(string name, string[] columns, JsonElement rows, SQLiteTransaction transaction)
+    private void Load(string name, string[] columns, JsonElement rows, SQLiteTransaction transaction, bool cloud)
     {
         using var command = database.CreateCommand();
         command.Transaction = transaction;
@@ -101,7 +105,13 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
             if (row.GetArrayLength() != columns.Length)
                 throw new ArgumentException("invalid_snapshot");
             for (var i = 0; i < columns.Length; i++)
-                command.Parameters[i].Value = ReadValue(row[i], columns[i]);
+            {
+                var value = ReadValue(row[i], columns[i]);
+                if (columns[i] == "state" && (value is not int state || state > 3 ||
+                    (cloud && name.Equals("friend_presence", StringComparison.OrdinalIgnoreCase) && state is not (1 or 2))))
+                    throw new ArgumentException("invalid_snapshot");
+                command.Parameters[i].Value = value;
+            }
             command.ExecuteNonQuery();
         }
     }

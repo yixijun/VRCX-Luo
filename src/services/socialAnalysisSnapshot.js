@@ -8,6 +8,8 @@ export const analysisSchemas = Object.freeze({
         'day TEXT, person_key TEXT, meetings INTEGER, minutes INTEGER, incomplete_meetings INTEGER',
     friend_activity:
         'day TEXT, person_key TEXT, online_events INTEGER, offline_events INTEGER',
+    friend_presence: 'person_key TEXT, state INTEGER',
+    friend_presence_totals: 'state INTEGER, friends INTEGER',
     world_favorites: 'world_key TEXT, saved_day TEXT',
     room_visits:
         'visit_key TEXT, world_key TEXT, day TEXT, started_at TEXT, minutes INTEGER',
@@ -60,19 +62,11 @@ function addSharedDuration(totals, person, start, end) {
     }
 }
 
-export function createSocialAnalysisSnapshot(
-    source,
-    { mode, accountId, range, enabled, friendIds, entityName }
-) {
+export function createAnalysisEntities(entityName) {
     const entities = new Map();
     const keys = new Map();
-    const visitTotals = new Map();
-    const sharedTotals = new Map();
-    const personTotals = new Map();
-    const friendTotals = new Map();
-    const roomEncounters = [];
-    const local = mode === 'local';
-    let omitted = 0;
+    const exposedAliases = new Set();
+    const referenceAliases = new Set();
     const issued = new Set();
     function newAlias(kind) {
         let token;
@@ -104,6 +98,31 @@ export function createSocialAnalysisSnapshot(
         return token;
     }
 
+    return { entities, exposedAliases, referenceAliases, entity, newAlias };
+}
+
+export function createSocialAnalysisSnapshot(
+    source,
+    {
+        mode,
+        accountId,
+        range,
+        sourceRange = range,
+        enabled,
+        friendIds,
+        entityName = null,
+        registry = createAnalysisEntities(entityName)
+    }
+) {
+    const { entities, exposedAliases, entity, newAlias } = registry;
+    const visitTotals = new Map();
+    const sharedTotals = new Map();
+    const personTotals = new Map();
+    const friendTotals = new Map();
+    const roomEncounters = [];
+    const local = mode === 'local';
+    let omitted = 0;
+
     const visits = source.visits.flatMap(
         ([date, location, worldId, label, duration]) => {
             const start = Date.parse(date);
@@ -124,7 +143,10 @@ export function createSocialAnalysisSnapshot(
             ];
         }
     );
-    const rangeEnd = Date.parse(range.to);
+    const rangeEnd = Date.parse(sourceRange.to);
+    const fromDay = analysisDay(Date.parse(range.from));
+    const throughDay = analysisDay(Date.parse(range.to) - 1);
+    const includesDay = (day) => day >= fromDay && day <= throughDay;
     for (let i = 0; i < visits.length; i++) {
         const visit = visits[i];
         visit.next = Math.min(visits[i + 1]?.start ?? rangeEnd, rangeEnd);
@@ -167,7 +189,7 @@ export function createSocialAnalysisSnapshot(
             at < visit.start ||
             at >= visit.next
         ) {
-            omitted++;
+            if (includesDay(analysisDay(at))) omitted++;
             continue;
         }
         const person = entity('person', id, label);
@@ -206,7 +228,8 @@ export function createSocialAnalysisSnapshot(
                     Number(meeting.duration === null || meeting.joined !== null)
                 ]
             );
-            if (visit.key) roomEncounters.push([visit.key, person, duration]);
+            if (visit.key && includesDay(visit.day))
+                roomEncounters.push([visit.key, person, duration]);
         }
     }
 
@@ -233,21 +256,24 @@ export function createSocialAnalysisSnapshot(
         const included = local
             ? rows
             : repeatedDays(rows, groupIndexes, observed);
-        tables[name] = included;
-        if (!local) suppressedRows[name] = rows.length - included.length;
+        tables[name] = included.filter((row) => includesDay(row[0]));
+        if (!local)
+            suppressedRows[name] =
+                rows.filter((row) => includesDay(row[0])).length -
+                tables[name].length;
     }
     if (enabled.visits) {
         addActivity('world_activity', [...visitTotals.values()], [1]);
         if (local) {
-            tables.room_visits = visits.map(
-                ({ key, world, day, start, minutes: duration }) => [
+            tables.room_visits = visits
+                .filter((visit) => includesDay(visit.day))
+                .map(({ key, world, day, start, minutes: duration }) => [
                     key,
                     world,
                     day,
                     new Date(start).toISOString().slice(0, 16) + 'Z',
                     duration
-                ]
-            );
+                ]);
         }
     }
     if (enabled.encounters) {
@@ -267,11 +293,29 @@ export function createSocialAnalysisSnapshot(
     if (enabled.friends) {
         addActivity('friend_activity', [...friendTotals.values()], [1]);
     }
+    if (enabled.presence) {
+        const counts = [0, 0, 0, 0];
+        const rows = [];
+        const states = source.presence?.states ?? new Map();
+        if (source.presence?.ready) {
+            for (const id of friendIds) {
+                const state = states.get(id) ?? 3;
+                counts[state]++;
+                if (local || state === 1 || state === 2)
+                    rows.push([entity('person', id), state]);
+            }
+        }
+        tables.friend_presence = rows;
+        tables.friend_presence_totals = source.presence?.ready
+            ? counts.map((count, state) => [state, count])
+            : [];
+    }
     if (enabled.favorites && local) {
         tables.world_favorites = source.favorites.flatMap(([id, date]) => {
             const timestamp = Date.parse(date);
-            return id && Number.isFinite(timestamp)
-                ? [[entity('world', id), analysisDay(timestamp)]]
+            const day = analysisDay(timestamp);
+            return id && Number.isFinite(timestamp) && includesDay(day)
+                ? [[entity('world', id), day]]
                 : [];
         });
     }
@@ -283,14 +327,23 @@ export function createSocialAnalysisSnapshot(
         ])
     );
     const coverage = {
-        fromDay: analysisDay(Date.parse(range.from)),
-        throughDay: analysisDay(rangeEnd - 1),
+        ...((enabled.visits ||
+            enabled.encounters ||
+            enabled.friends ||
+            enabled.favorites) && {
+            fromDay,
+            throughDay
+        }),
         timezone: 'device-local calendar days',
         skippedEvents: omitted,
         truncatedSources: source.truncated,
-        suppressedRows
+        suppressedRows,
+        ...(enabled.presence && {
+            presence: source.presence?.ready
+                ? 'synced_local_cache'
+                : 'not_ready'
+        })
     };
-    const exposedAliases = new Set();
     for (const rows of Object.values(tables)) {
         for (const row of rows) {
             for (const cell of row) {
@@ -390,9 +443,11 @@ const closingQuote = {
 export function redactAnalysisQuestion(text, snapshot, additional = []) {
     const labels = new Map();
     for (const [token, entity] of snapshot.entities) {
-        const replacement = snapshot.exposedAliases.has(token)
-            ? token
-            : '[redacted]';
+        const replacement =
+            snapshot.exposedAliases.has(token) ||
+            snapshot.referenceAliases?.has(token)
+                ? token
+                : '[redacted]';
         for (const label of [entity.id, ...entity.labels]) {
             if (label) {
                 const key = label.toLowerCase();

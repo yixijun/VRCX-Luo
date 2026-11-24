@@ -52,6 +52,30 @@ public class SocialAnalysisSnapshotTests
     }
 
     [Theory]
+    [InlineData("cloud", 0)]
+    [InlineData("cloud", 3)]
+    [InlineData("local", 4)]
+    public void RejectsPresenceStatesOutsideTheAllowedDisclosure(string mode, int state)
+    {
+        var payload = $$$"""
+            {"mode":"{{{mode}}}","tables":{"friend_presence":[["person_010203040506",{{{state}}}]]}}
+            """;
+        Assert.Throws<ArgumentException>(() => new SocialAnalysisSnapshot(payload));
+    }
+
+    [Fact]
+    public void CloudPresenceCanQueryAliasesAndAggregateOfflineTotals()
+    {
+        using var snapshot = new SocialAnalysisSnapshot("""
+            {"mode":"cloud","tables":{
+                "friend_presence":[["person_010203040506",1]],
+                "friend_presence_totals":[[0,3],[1,1],[2,0],[3,0]]}}
+            """);
+        using var result = JsonDocument.Parse(snapshot.Query("SELECT friends FROM friend_presence_totals WHERE state = 0"));
+        Assert.Equal(3, result.RootElement.GetProperty("rows")[0][0].GetInt64());
+    }
+
+    [Theory]
     [InlineData("UPDATE world_activity SET visits=0")]
     [InlineData("DELETE FROM world_activity")]
     [InlineData("CREATE TABLE sample (x TEXT)")]

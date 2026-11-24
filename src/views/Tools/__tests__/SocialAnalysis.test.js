@@ -24,6 +24,7 @@ const mock = vi.hoisted(() => ({
 
 let modelSettings;
 let deviceDatabase;
+let friendStates;
 vi.mock('@/stores/settings/advanced', () => ({
     useAdvancedSettingsStore: () => modelSettings
 }));
@@ -59,13 +60,18 @@ vi.mock('@/stores/user', () => ({
             currentUser: {
                 id: mock.userId,
                 displayName: 'Private Self',
-                friends: []
+                friends: ['usr_online', 'usr_offline', 'usr_web']
             },
             cachedUsers: new Map()
         })
 }));
 vi.mock('@/stores/world', () => ({
-    useWorldStore: () => ({ cachedWorlds: new Map() })
+    useWorldStore: () => ({
+        cachedWorlds: new Map([['wrld_fixture', { name: 'Secret World' }]])
+    })
+}));
+vi.mock('@/stores/friend', () => ({
+    useFriendStore: () => ({ friends: friendStates })
 }));
 vi.mock('@/coordinators/worldCoordinator', () => ({
     showWorldDialog: mock.showWorld
@@ -92,6 +98,20 @@ beforeEach(() => {
     deviceDatabase = new DatabaseSync(':memory:');
     vi.setSystemTime(new Date('2026-11-24T12:00:00Z'));
     watchState.isLoggedIn = true;
+    watchState.isFriendsLoaded = true;
+    friendStates = new Map([
+        [
+            'usr_online',
+            {
+                name: 'Hidden Friend',
+                state: 'online',
+                ref: { location: 'private-room' }
+            }
+        ],
+        ['usr_offline', { name: 'Offline Friend', state: 'offline' }],
+        ['usr_web', { name: 'Web Friend', state: 'active' }],
+        ['usr_secondary', { name: 'Another Account Friend', state: 'online' }]
+    ]);
     modelSettings = reactive({
         translationApi: false,
         translationApiType: 'openai',
@@ -124,6 +144,9 @@ beforeEach(() => {
     });
     mock.open.mockResolvedValue(JSON.stringify({ id: 'snapshot-a' }));
     mock.close.mockResolvedValue();
+    mock.query.mockResolvedValue(
+        JSON.stringify({ columns: ['count'], rows: [[2]], truncated: false })
+    );
     vi.stubGlobal('AppApi', {
         OpenSocialAnalysisSnapshot: mock.open,
         QuerySocialAnalysisSnapshot: mock.query,
@@ -135,10 +158,42 @@ beforeEach(() => {
 
 afterEach(() => {
     watchState.isLoggedIn = false;
+    watchState.isFriendsLoaded = false;
     vi.unstubAllGlobals();
     vi.useRealTimers();
     deviceDatabase.close();
 });
+
+const worldQuery = {
+    datasets: ['world_visits'],
+    sql: 'SELECT world_key, COUNT(*) FROM world_activity GROUP BY world_key'
+};
+function openAiTool(selection) {
+    return JSON.stringify({
+        data: JSON.stringify({
+            choices: [
+                {
+                    message: {
+                        tool_calls: [
+                            {
+                                id: 'query-1',
+                                type: 'function',
+                                function: {
+                                    name: 'query_database',
+                                    arguments: JSON.stringify(selection)
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        })
+    });
+}
+
+function activeSnapshot() {
+    return JSON.parse(mock.open.mock.lastCall[0]);
+}
 
 it('opens a conversation with the configured cloud model, sends once, and clears on logout', async () => {
     const wrapper = render();
@@ -146,22 +201,25 @@ it('opens a conversation with the configured cloud model, sends once, and clears
     expect(wrapper.findAll('input, select')).toHaveLength(0);
     expect(wrapper.get('textarea').element.disabled).toBe(false);
 
-    const snapshot = JSON.parse(mock.open.mock.calls[0][0]);
-    const alias = snapshot.tables.world_activity[0][1];
-    expect(mock.open.mock.calls[0][0]).not.toMatch(
-        /Secret World|raw-room|wrld_fixture/
-    );
+    expect(mock.open).not.toHaveBeenCalled();
+    expect(mock.execute).not.toHaveBeenCalled();
     expect(mock.send).not.toHaveBeenCalled();
-    mock.send.mockResolvedValue(
-        JSON.stringify({
-            data: JSON.stringify({
-                usage: { prompt_tokens: 11, completion_tokens: 5 },
-                choices: [
-                    { message: { content: `You visited ${alias} twice.` } }
-                ]
+    mock.send
+        .mockResolvedValueOnce(openAiTool(worldQuery))
+        .mockImplementationOnce(async () =>
+            JSON.stringify({
+                data: JSON.stringify({
+                    usage: { prompt_tokens: 11, completion_tokens: 5 },
+                    choices: [
+                        {
+                            message: {
+                                content: `You visited ${activeSnapshot().tables.world_activity[0][1]} twice.`
+                            }
+                        }
+                    ]
+                })
             })
-        })
-    );
+        );
 
     const form = wrapper.get('form');
     await wrapper
@@ -171,13 +229,18 @@ it('opens a conversation with the configured cloud model, sends once, and clears
     preview.element.open = true;
     await preview.trigger('toggle');
     expect(mock.send).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain(
-        `How often did [redacted] visit ${alias}? [redacted]`
+    expect(wrapper.text()).toMatch(
+        /How often did \[redacted\] visit world_[a-f0-9]{12}\? \[redacted\]/
     );
     await form.trigger('submit');
     await flushPromises();
 
-    expect(mock.send).toHaveBeenCalledTimes(1);
+    expect(mock.send).toHaveBeenCalledTimes(2);
+    const alias = activeSnapshot().tables.world_activity[0][1];
+    expect(Object.keys(activeSnapshot().tables)).toEqual(['world_activity']);
+    expect(mock.open.mock.calls[0][0]).not.toMatch(
+        /Secret World|raw-room|wrld_fixture/
+    );
     const [, endpoint, provider, key, body, local] = mock.send.mock.calls[0];
     expect([endpoint, provider, key, local]).toEqual([
         'https://gateway.example/v1/chat/completions',
@@ -188,6 +251,7 @@ it('opens a conversation with the configured cloud model, sends once, and clears
     expect(body).not.toMatch(
         /Private Self|Secret World|mock-key|raw-room|TRANSLATION ONLY/
     );
+    expect(body).toContain(alias);
     expect(wrapper.text()).toContain(
         'How often did Private Self visit Secret World?'
     );
@@ -203,7 +267,7 @@ it('opens a conversation with the configured cloud model, sends once, and clears
     wrapper.unmount();
 });
 
-it('closes a snapshot that finishes opening after an account change and sends nothing when the source is empty', async () => {
+it('closes a requested snapshot that finishes opening after an account change', async () => {
     let finishOpen;
     mock.open.mockImplementationOnce(
         () =>
@@ -213,18 +277,20 @@ it('closes a snapshot that finishes opening after an account change and sends no
     );
     const wrapper = render();
     await flushPromises();
+    expect(mock.open).not.toHaveBeenCalled();
+    mock.send.mockResolvedValueOnce(openAiTool(worldQuery));
+    await wrapper.get('textarea').setValue('Where did I go?');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
     watchState.isLoggedIn = false;
     finishOpen(JSON.stringify({ id: 'stale-snapshot' }));
     await flushPromises();
     expect(mock.close).toHaveBeenCalledExactlyOnceWith('stale-snapshot');
     expect(wrapper.get('textarea').element.disabled).toBe(true);
 
-    mock.execute.mockImplementation(async () => {});
-    watchState.isLoggedIn = true;
-    await flushPromises();
     expect(mock.open).toHaveBeenCalledTimes(1);
-    expect(mock.send).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain('No usable records');
+    expect(mock.send).toHaveBeenCalledTimes(1);
+    expect(mock.query).not.toHaveBeenCalled();
     wrapper.unmount();
 });
 
@@ -265,7 +331,8 @@ it('uses the Claude profile over loopback and continues the same conversation fr
     await composer.setValue('What about yesterday?');
     await composer.trigger('keydown', { key: 'Enter' });
     await flushPromises();
-    expect(mock.open).toHaveBeenCalledTimes(1);
+    expect(mock.open).not.toHaveBeenCalled();
+    expect(mock.execute).not.toHaveBeenCalled();
     expect(mock.send).toHaveBeenCalledTimes(2);
     const [, endpoint, provider, key, body, local] = mock.send.mock.calls[1];
     expect([endpoint, provider, key, local]).toEqual([
@@ -286,27 +353,28 @@ it('restores de-identified history after reopening, continues with past aliases,
     let wrapper = render();
     await flushPromises();
     expect(wrapper.get('h1').text()).toBe('AI');
-    const alias = JSON.parse(mock.open.mock.calls[0][0]).tables
-        .world_activity[0][1];
-    mock.send.mockResolvedValueOnce(
-        JSON.stringify({
-            data: JSON.stringify({
-                usage: { prompt_tokens: 11, completion_tokens: 5 },
-                choices: [
-                    {
-                        message: {
-                            content: `${alias} had two visits. Private Self mock-key`
+    mock.send
+        .mockResolvedValueOnce(openAiTool(worldQuery))
+        .mockImplementationOnce(async () =>
+            JSON.stringify({
+                data: JSON.stringify({
+                    usage: { prompt_tokens: 11, completion_tokens: 5 },
+                    choices: [
+                        {
+                            message: {
+                                content: `${activeSnapshot().tables.world_activity[0][1]} had two visits. Private Self mock-key`
+                            }
                         }
-                    }
-                ]
+                    ]
+                })
             })
-        })
-    );
+        );
     await wrapper
         .get('textarea')
         .setValue('Tell me about Secret World, Private Self');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
+    const alias = activeSnapshot().tables.world_activity[0][1];
     const stored = JSON.stringify(
         deviceDatabase.prepare('SELECT * FROM ai_conversations').all()
     );
@@ -334,7 +402,7 @@ it('restores de-identified history after reopening, continues with past aliases,
     expect(wrapper.text()).toContain('had two visits');
     expect(wrapper.text()).not.toContain('Total 16 tokens');
     expect(wrapper.find(`button[title="${alias}"]`).exists()).toBe(false);
-    expect(mock.send).toHaveBeenCalledTimes(1);
+    expect(mock.send).toHaveBeenCalledTimes(2);
 
     mock.send.mockResolvedValueOnce(
         JSON.stringify({
@@ -346,7 +414,7 @@ it('restores de-identified history after reopening, continues with past aliases,
     await wrapper.get('textarea').setValue('What did you find earlier?');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
-    const body = JSON.parse(mock.send.mock.calls[1][4]);
+    const body = JSON.parse(mock.send.mock.calls[2][4]);
     expect(body.messages.slice(1)).toEqual([
         { role: 'user', content: `Tell me about past_${alias}, [redacted]` },
         {
@@ -366,7 +434,7 @@ it('restores de-identified history after reopening, continues with past aliases,
     await flushPromises();
     expect(wrapper.get('textarea').element.disabled).toBe(true);
     expect(wrapper.text()).toContain('different processing mode');
-    expect(mock.send).toHaveBeenCalledTimes(2);
+    expect(mock.send).toHaveBeenCalledTimes(3);
 
     mock.confirm.mockResolvedValue({ ok: true });
     history.vm.$emit('remove', item);
@@ -424,5 +492,138 @@ it('allows viewing a saved local chat without carrying its context into the clou
     expect(wrapper.get('textarea').element.disabled).toBe(true);
     await wrapper.get('form').trigger('submit');
     expect(mock.send).not.toHaveBeenCalled();
+    wrapper.unmount();
+});
+
+it('loads only current presence on demand, preserves aliases across turns, and excludes raw presence fields', async () => {
+    const wrapper = render();
+    await flushPromises();
+    const request = {
+        datasets: ['friend_presence'],
+        sql: 'SELECT person_key, state FROM friend_presence'
+    };
+    const answer = () =>
+        JSON.stringify({
+            data: JSON.stringify({
+                choices: [
+                    {
+                        message: {
+                            content: `Status for ${activeSnapshot().tables.friend_presence[0][0]}.`
+                        }
+                    }
+                ]
+            })
+        });
+    mock.query.mockImplementation(async () =>
+        JSON.stringify({
+            columns: ['person_key', 'state'],
+            rows: activeSnapshot().tables.friend_presence
+        })
+    );
+    mock.send
+        .mockResolvedValueOnce(openAiTool(request))
+        .mockImplementationOnce(async () => answer());
+    await wrapper.get('textarea').setValue('Is Hidden Friend online?');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    const first = activeSnapshot();
+    const alias = first.tables.friend_presence[0][0];
+    expect(mock.send.mock.calls[0][4]).toContain(`Is ${alias} online?`);
+    expect(first.tables.friend_presence.map((row) => row[1])).toEqual([1, 2]);
+    expect(first.tables.friend_presence_totals).toEqual([
+        [0, 1],
+        [1, 1],
+        [2, 1],
+        [3, 0]
+    ]);
+    expect(Object.keys(first.tables)).toEqual([
+        'friend_presence',
+        'friend_presence_totals'
+    ]);
+    expect(JSON.stringify(first)).not.toMatch(
+        /usr_|Hidden Friend|private-room/
+    );
+    expect(mock.send.mock.calls[1][4]).not.toMatch(
+        /usr_|Hidden Friend|private-room/
+    );
+    expect(wrapper.get(`button[title="${alias}"]`).text()).toBe(
+        'Hidden Friend'
+    );
+    expect(mock.execute).not.toHaveBeenCalled();
+
+    friendStates.get('usr_online').state = 'active';
+    mock.send
+        .mockResolvedValueOnce(openAiTool(request))
+        .mockImplementationOnce(async () => answer());
+    await wrapper.get('textarea').setValue('Is Hidden Friend still online?');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(activeSnapshot().tables.friend_presence[0]).toEqual([alias, 2]);
+    expect(
+        JSON.parse(mock.send.mock.calls[2][4]).messages.every(
+            ({ role }) => role !== 'tool'
+        )
+    ).toBe(true);
+    expect(mock.open).toHaveBeenCalledTimes(2);
+    expect(mock.close).toHaveBeenCalledTimes(2);
+    expect(mock.execute).not.toHaveBeenCalled();
+    wrapper.unmount();
+});
+
+it('joins live presence with the requested historical day without loading unrelated datasets', async () => {
+    mock.execute.mockImplementation(async (receive, sql) => {
+        if (!sql.includes('feed_online_offline')) return;
+        receive([
+            '2026-11-23T10:00:00.000Z',
+            'usr_online',
+            'Hidden Friend',
+            'Online'
+        ]);
+        receive([
+            '2026-11-21T10:00:00.000Z',
+            'usr_online',
+            'Hidden Friend',
+            'Online'
+        ]);
+    });
+    const wrapper = render();
+    await flushPromises();
+    const sql = `SELECT p.person_key FROM friend_presence p
+        JOIN friend_activity h USING(person_key) WHERE p.state = 1 AND h.online_events > 0`;
+    mock.send
+        .mockResolvedValueOnce(
+            openAiTool({
+                datasets: ['friend_presence', 'friend_history'],
+                from: '2026-11-23',
+                through: '2026-11-23',
+                sql
+            })
+        )
+        .mockResolvedValueOnce(
+            JSON.stringify({
+                data: JSON.stringify({
+                    choices: [
+                        { message: { content: 'There is one recorded match.' } }
+                    ]
+                })
+            })
+        );
+    await wrapper
+        .get('textarea')
+        .setValue('Who is online now and signed in yesterday?');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(mock.execute).toHaveBeenCalledTimes(1);
+    expect(mock.execute.mock.calls[0][1]).toMatch(/feed_online_offline/);
+    const tables = activeSnapshot().tables;
+    expect(Object.keys(tables)).toEqual([
+        'friend_activity',
+        'friend_presence',
+        'friend_presence_totals'
+    ]);
+    expect(tables.friend_activity).toEqual([
+        ['2026-11-23', tables.friend_presence[0][0], 1, 0]
+    ]);
+    expect(mock.query).toHaveBeenCalledWith('snapshot-a', sql);
     wrapper.unmount();
 });

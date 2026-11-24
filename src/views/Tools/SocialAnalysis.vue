@@ -106,14 +106,7 @@
                             type="submit"
                             size="sm"
                             class="ms-auto"
-                            :disabled="
-                                !canUseConfig ||
-                                !account ||
-                                preparing ||
-                                historyOpening ||
-                                !draft.trim() ||
-                                (!session && Boolean(coverage))
-                            ">
+                            :disabled="!canUseConfig || !account || preparing || historyOpening || !draft.trim()">
                             <LoaderCircle v-if="preparing" class="animate-spin" aria-hidden="true" />
                             <Send v-else aria-hidden="true" />{{
                                 t(key(config?.mode === 'cloud' ? 'send_cloud' : 'send'))
@@ -131,8 +124,11 @@
                         <p v-if="config">{{ t(key(config.mode === 'cloud' ? 'cloud_notice' : 'privacy')) }}</p>
                         <p>{{ t(key('history_privacy')) }}</p>
                         <div v-if="coverage" class="flex flex-wrap gap-x-3 gap-y-1">
-                            <span>{{
+                            <span v-if="coverage.fromDay">{{
                                 t(key('coverage'), { from: coverage.fromDay, through: coverage.throughDay })
+                            }}</span>
+                            <span v-if="coverage.presence">{{
+                                t(key(coverage.presence === 'not_ready' ? 'presence_not_ready' : 'presence_source'))
                             }}</span>
                             <span v-if="suppressedRows">{{ t(key('suppressed'), { count: suppressedRows }) }}</span>
                             <span v-if="coverage.truncatedSources.length">{{ t(key('source_limit')) }}</span>
@@ -191,6 +187,8 @@
         isAnalysisAccountCurrent,
         openSocialAnalysisSession
     } from '@/services/socialAnalysisSession';
+    import { watchState } from '@/services/watchState';
+    import { useFriendStore } from '@/stores/friend';
     import { useAdvancedSettingsStore } from '@/stores/settings/advanced';
     import { useModalStore } from '@/stores/modal';
     import { useUserStore } from '@/stores/user';
@@ -206,6 +204,7 @@
     const history = createSocialAnalysisHistory();
     const userStore = useUserStore();
     const worldStore = useWorldStore();
+    const friendStore = useFriendStore();
     const account = computed(activeAnalysisAccount);
     const config = computed(() => configuredAnalysisModel(settings));
     const operation = shallowRef(null);
@@ -412,16 +411,23 @@
         preparing.value = true;
         notice.value = t(key('preparing'));
         const currentAccount = account.value;
-        const sameUser = userStore.currentUser.id === currentAccount.userId;
         try {
             const created = await openSocialAnalysisSession({
                 account: currentAccount,
                 config: config.value,
                 archived: archivedChat,
-                friendIds: new Set(sameUser ? userStore.currentUser.friends : []),
+                getFriendIds: () =>
+                    userStore.currentUser.id === currentAccount.userId
+                        ? (userStore.currentUser.friends ?? []).filter((id) => id !== currentAccount.userId)
+                        : [],
+                getKnownWorlds: () => worldStore.cachedWorlds,
+                getPresence: (ids) => ({
+                    ready: watchState.isFriendsLoaded && userStore.currentUser.id === currentAccount.userId,
+                    states: [...ids].map((id) => [id, friendStore.friends.get(id)?.state])
+                }),
                 entityName: (kind, id) =>
                     kind === 'person'
-                        ? userStore.cachedUsers.get(id)?.displayName
+                        ? (userStore.cachedUsers.get(id)?.displayName ?? friendStore.friends.get(id)?.name)
                         : worldStore.cachedWorlds.get(id)?.name,
                 signal: controller.signal
             });
@@ -429,12 +435,8 @@
                 if (created.close) await created.close();
                 return;
             }
-            coverage.value = created.coverage;
-            if (created.empty) notice.value = t(key('empty'));
-            else {
-                session.value = created;
-                notice.value = '';
-            }
+            session.value = created;
+            notice.value = '';
         } catch (error) {
             if (operation.value === controller) notice.value = errorMessage(error, controller);
         } finally {
@@ -469,7 +471,6 @@
         const question = draft.value.trim();
         if (!question || operation.value || !canUseConfig.value || !account.value || historyOpening.value) return;
         if (!session.value) {
-            if (coverage.value) return;
             await prepare();
         }
         const current = session.value;
@@ -480,6 +481,7 @@
         const controller = new AbortController();
         operation.value = controller;
         historyNotice.value = '';
+        coverage.value = null;
         draft.value = '';
         showPreview.value = false;
         const turn = reactive({ question, answer: '', records: [], pending: true, error: '' });
@@ -489,6 +491,7 @@
             turn.answer = await current.ask(outbound, {
                 signal: controller.signal,
                 onEvent(event) {
+                    if (event.type === 'query' && event.data.coverage) coverage.value = event.data.coverage;
                     if (event.type === 'usage')
                         turn.records.findLast((record) => record.type === 'request').tokens = event.tokens;
                     else turn.records.push(event);
