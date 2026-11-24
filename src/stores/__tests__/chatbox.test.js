@@ -87,4 +87,22 @@ describe('Chatbox', () => {
         await vi.advanceTimersByTimeAsync(9000);
         expect(send).toHaveBeenLastCalledWith('Status', 9000, false);
     });
+
+    it.each([1, 180, 2_147_484])(
+        'rotates after a custom interval of %s seconds',
+        async (interval) => {
+            chatbox.startRotation(['First', 'Second'], interval, '');
+            await vi.advanceTimersByTimeAsync(interval * 1000 - 1);
+            expect(send).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(send).toHaveBeenCalledTimes(2);
+            expect(send).toHaveBeenLastCalledWith('Second', 9000, false);
+        }
+    );
+
+    it('rejects a zero-second interval', () => {
+        chatbox.startRotation(['Status'], 0, '');
+        expect(chatbox.running).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+    });
 });

@@ -988,7 +988,7 @@
                 "interval": "Interval (seconds)",
                 "include_playing": "Include the VRChat world player",
                 "playing_prefix": "Now playing · ",
-                "rotation_hint": "Rotation sends silently every 10–120 seconds and stops when you quit VRChat or sign out."
+                "rotation_hint": "Rotation sends silently and stops when you quit VRChat or sign out."
             },
             "screenshot_album": {
                 "search": "Search file name",

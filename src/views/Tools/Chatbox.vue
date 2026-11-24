@@ -144,8 +144,7 @@
                             id="chatbox-interval"
                             v-model="interval"
                             type="number"
-                            min="10"
-                            max="120"
+                            min="1"
                             step="1"
                             class="w-24"
                             :disabled="chatbox.running"
@@ -180,6 +179,7 @@
         chatboxLineLimit,
         isChatboxTextValid,
         isOscPortValid,
+        isRotationIntervalValid,
         normalizeChatboxText,
         useChatboxStore
     } from '@/stores/chatbox';
@@ -211,9 +211,7 @@
             .filter(Boolean)
     );
     const invalidStatus = computed(() => statuses.value.some((status) => !isChatboxTextValid(status)));
-    const intervalValid = computed(
-        () => Number.isInteger(interval.value) && interval.value >= 10 && interval.value <= 120
-    );
+    const intervalValid = computed(() => isRotationIntervalValid(interval.value));
     const canRotate = computed(
         () =>
             game.isGameRunning &&

@@ -806,7 +806,7 @@
                 "interval": "間隔（秒）",
                 "include_playing": "加入房間播放器標題",
                 "playing_prefix": "正在播放 · ",
-                "rotation_hint": "輪播以 10–120 秒間隔靜音傳送，離開 VRChat 或登出時停止。"
+                "rotation_hint": "輪播靜音傳送，離開 VRChat 或登出時停止。"
             },
             "screenshot_album": {
                 "search": "搜尋檔名",

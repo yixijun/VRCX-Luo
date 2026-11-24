@@ -995,7 +995,7 @@
                 "interval": "间隔（秒）",
                 "include_playing": "加入房间播放器标题",
                 "playing_prefix": "正在播放 · ",
-                "rotation_hint": "轮播以 10–120 秒间隔静音发送，退出 VRChat 或注销时停止。"
+                "rotation_hint": "轮播静音发送，退出 VRChat 或注销时停止。"
             },
             "screenshot_album": {
                 "search": "搜索文件名",

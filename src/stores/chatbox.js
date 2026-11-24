@@ -8,9 +8,14 @@ import { useGameLogStore } from './gameLog';
 export const chatboxLimit = 144;
 export const chatboxLineLimit = 9;
 export const defaultOscPort = 9000;
+const maxTimerSeconds = Math.floor(2_147_483_647 / 1000);
 
 export function isOscPortValid(port) {
     return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+export function isRotationIntervalValid(seconds) {
+    return Number.isSafeInteger(seconds) && seconds > 0;
 }
 
 export function normalizeChatboxText(text) {
@@ -59,13 +64,16 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         clearRotationTimer();
     }
 
-    function scheduleNext(config) {
+    function scheduleNext(config, remaining = config.interval) {
         if (rotation !== config) return;
         clearRotationTimer();
+        const seconds = Math.min(remaining, maxTimerSeconds);
         timer = workerTimers.setTimeout(() => {
             timer = null;
-            void rotate(config);
-        }, config.delay);
+            // Longer intervals span multiple browser timers without wrapping to a short delay.
+            if (remaining > seconds) scheduleNext(config, remaining - seconds);
+            else void rotate(config);
+        }, seconds * 1000);
     }
 
     async function sendPacket(message, sound) {
@@ -129,9 +137,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
             !game.isGameRunning ||
             !watchState.isLoggedIn ||
             !isOscPortValid(port.value) ||
-            !Number.isInteger(interval) ||
-            interval < 10 ||
-            interval > 120 ||
+            !isRotationIntervalValid(interval) ||
             (!messages.length && !titlePrefix) ||
             !messages.every(isChatboxTextValid)
         )
@@ -139,7 +145,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         rotation = {
             messages: [...messages],
             titlePrefix,
-            delay: interval * 1000,
+            interval,
             index: 0
         };
         running.value = true;
