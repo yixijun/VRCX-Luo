@@ -5,7 +5,7 @@
                 variant="outline"
                 class="favorites-item cursor-pointer hover:bg-muted x-hover-list"
                 :style="itemStyle"
-                @click="handleViewDetails">
+                @click="handleCardClick">
                 <ItemMedia variant="image">
                     <Avatar class="rounded-sm size-full">
                         <AvatarImage
@@ -33,7 +33,7 @@
                         {{ authorText }}
                     </ItemDescription>
                 </ItemContent>
-                <ItemActions v-if="editMode && !isLocalFavorite" @click.stop>
+                <ItemActions v-if="canSelect" @click.stop>
                     <Checkbox v-model="isSelected" />
                 </ItemActions>
                 <DropdownMenu v-else-if="!editMode">
@@ -133,6 +133,8 @@
 
     const newInstanceDialogLocationTag = ref('');
 
+    const canSelect = computed(() => props.editMode && !props.isLocalFavorite);
+
     const isSelected = computed({
         get: () => props.selected,
         set: (value) => emit('toggle-select', value)
@@ -169,6 +171,14 @@
         width: '100%',
         fontSize: 'calc(0.875rem * var(--favorites-card-scale, 1))'
     }));
+
+    function handleCardClick() {
+        if (canSelect.value) {
+            isSelected.value = !isSelected.value;
+            return;
+        }
+        handleViewDetails();
+    }
 
     function handleViewDetails() {
         showWorldDialog(props.favorite.id);

@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
     deleteFavorite: vi.fn(),
     removeLocalWorldFavorite: vi.fn(),
     newInstanceSelfInvite: vi.fn(),
-    createNewInstance: vi.fn(),
     showWorldDialog: vi.fn(),
     canOpenInstanceInGame: false
 }));
@@ -107,13 +106,6 @@ vi.mock('@/components/ui/checkbox', () => ({
     }
 }));
 
-vi.mock('lucide-vue-next', () => ({
-    AlertTriangle: { template: '<i />' },
-    Image: { template: '<i />' },
-    Lock: { template: '<i />' },
-    MoreHorizontal: { template: '<i />' }
-}));
-
 vi.mock('../../../../stores', () => ({
     useFavoriteStore: () => ({
         showFavoriteDialog: (...args) => mocks.showFavoriteDialog(...args)
@@ -121,10 +113,19 @@ vi.mock('../../../../stores', () => ({
     useInviteStore: () => ({
         canOpenInstanceInGame: mocks.canOpenInstanceInGame
     }),
-    useInstanceStore: () => ({
-        createNewInstance: (...args) => mocks.createNewInstance(...args)
-    })
+    useLocationStore: () => ({ lastLocation: '' })
 }));
+
+vi.mock(
+    '../../../../components/dialogs/NewInstanceDialog/NewInstanceDialog.vue',
+    () => ({
+        default: {
+            name: 'NewInstanceDialog',
+            props: ['newInstanceDialogLocationTag', 'lastLocation'],
+            template: '<div />'
+        }
+    })
+);
 
 vi.mock('../../../../api', () => ({
     favoriteRequest: {
@@ -191,7 +192,6 @@ describe('FavoritesWorldItem.vue', () => {
         mocks.deleteFavorite.mockReset();
         mocks.removeLocalWorldFavorite.mockReset();
         mocks.newInstanceSelfInvite.mockReset();
-        mocks.createNewInstance.mockReset();
         mocks.showWorldDialog.mockReset();
         mocks.canOpenInstanceInGame = false;
     });
@@ -239,12 +239,28 @@ describe('FavoritesWorldItem.vue', () => {
     it('emits toggle-select in edit mode for remote favorites', async () => {
         const wrapper = mountItem({ editMode: true });
 
-        await wrapper.get('[data-testid="checkbox"]').setValue(true);
+        const checkbox = wrapper.get('[data-testid="checkbox"]');
+        checkbox.element.dispatchEvent(new Event('click', { bubbles: true }));
+        await checkbox.setValue(true);
 
         expect(wrapper.emitted('toggle-select')).toEqual([[true]]);
+        expect(mocks.showWorldDialog).not.toHaveBeenCalled();
     });
 
-    it('does not show checkbox in edit mode for local favorites', () => {
+    it('toggles selection when a remote favorite card is clicked in edit mode', async () => {
+        const wrapper = mountItem({ editMode: true });
+        const card = wrapper.get('[data-testid="item"]');
+
+        await card.trigger('click');
+        expect(wrapper.emitted('toggle-select')).toEqual([[true]]);
+
+        await wrapper.setProps({ selected: true });
+        await card.trigger('click');
+        expect(wrapper.emitted('toggle-select')).toEqual([[true], [false]]);
+        expect(mocks.showWorldDialog).not.toHaveBeenCalled();
+    });
+
+    it('opens local favorite details in edit mode without a checkbox', async () => {
         const wrapper = mountItem({
             editMode: true,
             isLocalFavorite: true,
@@ -255,6 +271,9 @@ describe('FavoritesWorldItem.vue', () => {
         });
 
         expect(wrapper.find('[data-testid="checkbox"]').exists()).toBe(false);
+        await wrapper.get('[data-testid="item"]').trigger('click');
+        expect(mocks.showWorldDialog).toHaveBeenCalledWith('wrld_local_1');
+        expect(wrapper.emitted('toggle-select')).toBeUndefined();
     });
 
     it('renders fallback id when world ref is missing', () => {
@@ -343,7 +362,11 @@ describe('FavoritesWorldItem.vue', () => {
             'dialog.world.actions.new_instance_and_self_invite'
         );
 
-        expect(mocks.createNewInstance).toHaveBeenCalledWith('wrld_default');
+        expect(
+            wrapper
+                .getComponent({ name: 'NewInstanceDialog' })
+                .props('newInstanceDialogLocationTag')
+        ).toBe('wrld_default');
         expect(mocks.newInstanceSelfInvite).toHaveBeenCalledWith(
             'wrld_default'
         );
