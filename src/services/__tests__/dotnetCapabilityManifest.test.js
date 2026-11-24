@@ -41,6 +41,12 @@ describe('dotnet capability manifest', () => {
         ).not.toThrow();
         expect(() => call('GetScreenshotAlbumPreview', ['photo.png', 400])).toThrow();
         expect(() =>
+            call('GetScreenshotAlbumDisplay', ['photo.png', true])
+        ).not.toThrow();
+        expect(() =>
+            call('GetScreenshotAlbumDisplay', ['photo.png', 'true'])
+        ).toThrow();
+        expect(() =>
             call('ExportScreenshotAlbum', ['["photo.png"]', 'C:/export'])
         ).not.toThrow();
         expect(() =>

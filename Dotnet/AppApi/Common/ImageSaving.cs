@@ -244,13 +244,10 @@ namespace VRCX
 
         public bool CropPrint(ref Image image)
         {
-            if (image.Width != 2048 || image.Height != 1440)
+            if (image.Size != ScreenshotPreview.PrintPaperSize)
                 return false;
 
-            var point = new Point(64, 69);
-            var size = new Size(1920, 1080);
-            var rectangle = new Rectangle(point, size);
-            image.Mutate(x => x.Crop(rectangle));
+            image.Mutate(x => x.Crop(ScreenshotPreview.PrintPhotoBounds));
             return true;
         }
 

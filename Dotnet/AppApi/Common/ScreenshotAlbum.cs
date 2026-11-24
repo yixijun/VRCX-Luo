@@ -6,6 +6,8 @@ using Newtonsoft.Json.Serialization;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
 
 namespace VRCX;
 
@@ -27,19 +29,50 @@ public partial class AppApi
         var root = GetVRChatPhotosLocation();
         return Task.Run(() =>
         {
-            var size = enlarged ? 1600 : 400;
-            var options = new DecoderOptions
-            {
-                TargetSize = new Size(size, size),
-                MaxFrames = 1,
-                SkipMetadata = true
-            };
             var path = ScreenshotAlbum.ResolvePhoto(root, photoId);
-            using var image = Image.Load(options, path);
-            using var thumbnail = new MemoryStream();
-            image.Save(thumbnail, new JpegEncoder { Quality = enlarged ? 86 : 76, SkipMetadata = true });
-            return "data:image/jpeg;base64," + Convert.ToBase64String(thumbnail.GetBuffer(), 0, (int)thumbnail.Length);
+            using var image = Image.Load(PreviewOptions(enlarged), path);
+            return EncodePreview(image, enlarged);
         });
+    }
+
+    public Task<string> GetScreenshotAlbumDisplay(string photoId, bool enlarged)
+    {
+        var root = GetVRChatPhotosLocation();
+        return Task.Run(() =>
+        {
+            var path = ScreenshotAlbum.ResolvePhoto(root, photoId);
+            using var image = Image.Load<Rgba32>(PreviewOptions(enlarged), path);
+            Rectangle? photoBounds = null;
+            var paper = ScreenshotPreview.PrintPaperSize;
+            // Only inspect original dimensions when the decoded image has the print aspect ratio.
+            if (Math.Abs(image.Height - image.Width * paper.Height / (double)paper.Width) <= 1 &&
+                Image.Identify(new DecoderOptions { SkipMetadata = true }, path).Size == paper)
+            {
+                photoBounds = ScreenshotPreview.FindPrintPhoto(image);
+            }
+            if (photoBounds.HasValue)
+                image.Mutate(operation => operation.Crop(photoBounds.Value));
+
+            return JsonConvert.SerializeObject(new
+            {
+                url = EncodePreview(image, enlarged),
+                hasPaper = photoBounds.HasValue,
+                portrait = image.Height > image.Width
+            });
+        });
+    }
+
+    private static DecoderOptions PreviewOptions(bool enlarged)
+    {
+        var size = enlarged ? 1600 : 400;
+        return new DecoderOptions { TargetSize = new Size(size, size), MaxFrames = 1, SkipMetadata = true };
+    }
+
+    private static string EncodePreview(Image image, bool enlarged)
+    {
+        using var thumbnail = new MemoryStream();
+        image.Save(thumbnail, new JpegEncoder { Quality = enlarged ? 86 : 76, SkipMetadata = true });
+        return "data:image/jpeg;base64," + Convert.ToBase64String(thumbnail.GetBuffer(), 0, (int)thumbnail.Length);
     }
 
     public Task<string> ExportScreenshotAlbum(string photoIdsJson, string destination)

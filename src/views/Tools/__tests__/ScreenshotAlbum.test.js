@@ -5,6 +5,7 @@ import { ref } from 'vue';
 const mocks = vi.hoisted(() => ({
     list: vi.fn(),
     preview: vi.fn(),
+    display: vi.fn(),
     export: vi.fn(),
     chooseDestination: vi.fn(),
     choosePhoto: vi.fn(),
@@ -110,6 +111,9 @@ describe('ScreenshotAlbum', () => {
         vi.resetAllMocks();
         mocks.list.mockResolvedValue(JSON.stringify([first, second]));
         mocks.preview.mockResolvedValue('data:image/jpeg;base64,YQ==');
+        mocks.display.mockResolvedValue(
+            JSON.stringify({ url: 'data:image/jpeg;base64,Yg==' })
+        );
         mocks.meta.mockResolvedValue(
             JSON.stringify({
                 world: { id: 'wrld_a', name: 'Test world' },
@@ -122,6 +126,7 @@ describe('ScreenshotAlbum', () => {
         vi.stubGlobal('AppApi', {
             ListScreenshotAlbum: mocks.list,
             GetScreenshotAlbumPreview: mocks.preview,
+            GetScreenshotAlbumDisplay: mocks.display,
             ExportScreenshotAlbum: mocks.export,
             FindScreenshotsBySearch: mocks.search,
             GetScreenshotMetadata: mocks.meta,
@@ -143,7 +148,7 @@ describe('ScreenshotAlbum', () => {
         await flushPromises();
         await button(wrapper, first.fileName).trigger('click');
         await flushPromises();
-        expect(mocks.preview).toHaveBeenCalledWith(first.id, true);
+        expect(mocks.display).toHaveBeenCalledWith(first.id, true);
         expect(wrapper.get('img[alt="first.png"]').exists()).toBe(true);
         expect(wrapper.text()).toContain('Test world');
         expect(wrapper.text()).toContain('Test player');
@@ -178,7 +183,7 @@ describe('ScreenshotAlbum', () => {
         await button(wrapper, 'screenshot_album.select').trigger('click');
         await button(wrapper, first.fileName).trigger('click');
         await button(wrapper, second.fileName).trigger('click');
-        expect(mocks.preview).not.toHaveBeenCalledWith(first.id, true);
+        expect(mocks.display).not.toHaveBeenCalledWith(first.id, true);
 
         await button(wrapper, 'screenshot_album.export').trigger('click');
         await flushPromises();
@@ -237,6 +242,43 @@ describe('ScreenshotAlbum', () => {
             wrapper.get('img[alt="outside.jpg"]').attributes('src')
         ).toContain('data:image/jpeg;base64,');
         expect(mocks.info).toHaveBeenCalledWith('D:/Other/outside.jpg', true);
+        wrapper.unmount();
+    });
+
+    it('fits portraits in the thumbnail row and switches a print between photo and paper', async () => {
+        const photoUrl = 'data:image/jpeg;base64,Yg==';
+        const paperUrl = 'data:image/jpeg;base64,YQ==';
+        mocks.display.mockImplementation((id) =>
+            Promise.resolve(
+                JSON.stringify({
+                    url: photoUrl,
+                    hasPaper: id === first.id,
+                    portrait: id === second.id
+                })
+            )
+        );
+        const wrapper = mountAlbum();
+        await flushPromises();
+        expect(button(wrapper, second.fileName).get('img').classes()).toContain(
+            'object-contain'
+        );
+        expect(button(wrapper, second.fileName).get('img').classes()).toContain(
+            'absolute'
+        );
+        await button(wrapper, first.fileName).trigger('click');
+        await flushPromises();
+        const image = () => wrapper.get('img[alt="first.png"]');
+        expect(image().attributes('src')).toBe(photoUrl);
+        await button(wrapper, 'screenshot_album.show_full_paper').trigger(
+            'click'
+        );
+        await flushPromises();
+        expect(image().attributes('src')).toBe(paperUrl);
+        expect(mocks.preview).toHaveBeenCalledWith(first.id, true);
+        await button(wrapper, 'screenshot_album.show_photo_only').trigger(
+            'click'
+        );
+        expect(image().attributes('src')).toBe(photoUrl);
         wrapper.unmount();
     });
 

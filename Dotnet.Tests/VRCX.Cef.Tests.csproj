@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
     <PackageReference Include="SourceGear.sqlite3" Version="3.50.4.5" />
     <PackageReference Include="System.Data.SQLite" Version="2.0.3" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -20,6 +21,7 @@
     <Compile Include="..\Dotnet\GameLogOwnership.cs" Link="GameLogOwnership.cs" />
     <Compile Include="..\Dotnet\GameLogLaunchMode.cs" Link="GameLogLaunchMode.cs" />
     <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotAlbum.cs" Link="ScreenshotAlbum.cs" />
+    <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotPreview.cs" Link="ScreenshotPreview.cs" />
     <Compile Include="..\Dotnet\AppApi\Cef\LocalSecrets.cs" Link="LocalSecrets.cs" />
     <Compile Include="..\Dotnet\Cef\CloseToTrayDecision.cs" Link="CloseToTrayDecision.cs" />
     <Compile Include="..\Dotnet\Cef\VrWorkspaceFileFilters.cs" Link="VrWorkspaceFileFilters.cs" />

@@ -805,6 +805,8 @@
                 "no_matches": "找不到符合的檔名。",
                 "load_failed": "無法讀取截圖資料夾。",
                 "preview_failed": "無法顯示這張截圖的預覽。",
+                "show_full_paper": "檢視完整相紙",
+                "show_photo_only": "只看照片",
                 "export_failed": "無法匯出所選截圖。",
                 "previous": "上一頁",
                 "next": "下一頁"

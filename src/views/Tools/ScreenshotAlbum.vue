@@ -112,13 +112,14 @@
                 :aria-pressed="selecting ? selected.has(photo.id) : undefined"
                 :disabled="exporting"
                 @click="selecting ? togglePhoto(photo.id) : (preview = photo)">
-                <div class="grid aspect-video place-items-center bg-muted">
+                <div class="relative grid aspect-video w-full place-items-center overflow-hidden bg-muted">
                     <img
                         v-if="thumbnails.get(photo.id)"
-                        :src="thumbnails.get(photo.id)"
+                        :src="thumbnails.get(photo.id).url"
                         alt=""
                         decoding="async"
-                        class="size-full object-cover" />
+                        class="absolute inset-0 size-full"
+                        :class="thumbnails.get(photo.id).portrait ? 'object-contain' : 'object-cover'" />
                     <Image v-else class="size-6 text-muted-foreground/55" />
                 </div>
                 <span
@@ -292,8 +293,8 @@
             while (current && index < items.length) {
                 const { id } = items[index++];
                 try {
-                    const url = await AppApi.GetScreenshotAlbumPreview(id, false);
-                    if (current) thumbnails.set(id, url);
+                    const image = JSON.parse(await AppApi.GetScreenshotAlbumDisplay(id, false));
+                    if (current && image?.url) thumbnails.set(id, image);
                 } catch {
                     // Keep the placeholder when a photo is unreadable.
                 }

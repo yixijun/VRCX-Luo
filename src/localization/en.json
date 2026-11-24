@@ -987,6 +987,8 @@
                 "no_matches": "No file names match your search.",
                 "load_failed": "Could not load the screenshot folder.",
                 "preview_failed": "Could not load this preview.",
+                "show_full_paper": "Show full print",
+                "show_photo_only": "Show photo only",
                 "export_failed": "Could not export the selected screenshots.",
                 "previous": "Previous page",
                 "next": "Next page"

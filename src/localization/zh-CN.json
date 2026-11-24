@@ -994,6 +994,8 @@
                 "no_matches": "没有匹配的文件名。",
                 "load_failed": "无法读取截图文件夹。",
                 "preview_failed": "无法显示这张截图的预览。",
+                "show_full_paper": "查看完整相纸",
+                "show_photo_only": "只看照片",
                 "export_failed": "无法导出所选截图。",
                 "previous": "上一页",
                 "next": "下一页"

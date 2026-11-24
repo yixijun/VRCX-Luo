@@ -10,20 +10,21 @@
                 <DialogDescription>{{ photoDate || t(key('section_file_info')) }}</DialogDescription>
             </DialogHeader>
 
-            <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
                 <div class="min-w-0 space-y-2">
-                    <img
-                        v-if="previewUrl"
-                        :src="previewUrl"
-                        :alt="photo.fileName"
-                        class="max-h-[64vh] w-full rounded-md bg-muted object-contain" />
-                    <div v-else class="grid min-h-44 place-items-center rounded-md bg-muted">
+                    <div
+                        class="relative grid h-[clamp(12rem,64dvh,52rem)] place-items-center overflow-hidden rounded-lg bg-muted">
+                        <img
+                            v-if="previewUrl"
+                            :src="previewUrl"
+                            :alt="photo.fileName"
+                            class="absolute inset-0 size-full object-contain" />
                         <span v-if="previewFailed" role="status" class="text-sm text-muted-foreground">{{
                             t('view.tools.screenshot_album.preview_failed')
                         }}</span>
-                        <Spinner v-else :aria-label="t('view.tools.screenshot_album.loading')" />
+                        <Spinner v-else-if="!previewUrl" :aria-label="t('view.tools.screenshot_album.loading')" />
                     </div>
-                    <div class="flex items-center justify-center gap-2">
+                    <div class="relative flex flex-wrap items-center justify-center gap-2">
                         <Button
                             variant="outline"
                             size="icon-sm"
@@ -42,6 +43,22 @@
                             :aria-label="t('view.tools.screenshot_album.next_photo')"
                             @click="navigate(1)">
                             <ChevronRight />
+                        </Button>
+                        <Button
+                            v-if="hasPaper"
+                            class="basis-full sm:absolute sm:right-0 sm:w-auto"
+                            variant="ghost"
+                            size="sm"
+                            :disabled="paperLoading"
+                            @click="togglePaper">
+                            <Scan />
+                            {{
+                                t(
+                                    showingPaper
+                                        ? 'view.tools.screenshot_album.show_photo_only'
+                                        : 'view.tools.screenshot_album.show_full_paper'
+                                )
+                            }}
                         </Button>
                     </div>
                 </div>
@@ -119,7 +136,7 @@
 </template>
 
 <script setup>
-    import { ChevronLeft, ChevronRight, Copy, FolderOpen, Trash2, Upload } from 'lucide-vue-next';
+    import { ChevronLeft, ChevronRight, Copy, FolderOpen, Scan, Trash2, Upload } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
     import { computed, ref, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
@@ -147,7 +164,13 @@
     const { handleGalleryImageAdd } = useGalleryStore();
     const modal = useModalStore();
     const { isLocalUserVrcPlusSupporter } = storeToRefs(useUserStore());
-    const previewUrl = ref('');
+    const photoUrl = ref('');
+    const paperUrl = ref('');
+    const hasPaper = ref(false);
+    const showingPaper = ref(false);
+    const paperLoading = ref(false);
+    const previewUrl = computed(() => (showingPaper.value ? paperUrl.value : photoUrl.value));
+    let previewGeneration = 0;
     const previewFailed = ref(false);
     const detailsLoading = ref(false);
     const metadata = ref(null);
@@ -176,20 +199,28 @@
     watch(
         () => props.photo,
         async (photo, _oldPhoto, onCleanup) => {
+            previewGeneration++;
             let current = true;
             onCleanup(() => (current = false));
-            previewUrl.value = '';
+            photoUrl.value = '';
+            paperUrl.value = '';
+            hasPaper.value = false;
+            showingPaper.value = false;
+            paperLoading.value = false;
             previewFailed.value = false;
             if (!photo) return;
             try {
                 if (photo.id) {
-                    const url = await AppApi.GetScreenshotAlbumPreview(photo.id, true);
-                    if (current) previewUrl.value = url;
+                    const image = JSON.parse(await AppApi.GetScreenshotAlbumDisplay(photo.id, true));
+                    if (current) {
+                        photoUrl.value = image?.url || '';
+                        hasPaper.value = Boolean(image?.hasPaper && photoUrl.value);
+                    }
                 } else {
                     const encoded = await AppApi.GetFileBase64(photo.sourceFile);
                     if (current && encoded) {
                         const mime = /\.png$/i.test(photo.fileName) ? 'image/png' : 'image/jpeg';
-                        previewUrl.value = `data:${mime};base64,${encoded}`;
+                        photoUrl.value = `data:${mime};base64,${encoded}`;
                     }
                 }
             } catch {
@@ -199,6 +230,29 @@
         },
         { immediate: true }
     );
+
+    async function togglePaper() {
+        if (!hasPaper.value || paperLoading.value) return;
+        if (showingPaper.value || paperUrl.value) {
+            showingPaper.value = !showingPaper.value;
+            return;
+        }
+
+        const photo = props.photo;
+        const generation = previewGeneration;
+        paperLoading.value = true;
+        try {
+            const url = await AppApi.GetScreenshotAlbumPreview(photo.id, true);
+            if (generation !== previewGeneration) return;
+            if (!url) throw new Error('Screenshot paper preview unavailable');
+            paperUrl.value = url;
+            showingPaper.value = true;
+        } catch {
+            if (generation === previewGeneration) toast.error(t('view.tools.screenshot_album.preview_failed'));
+        } finally {
+            if (generation === previewGeneration) paperLoading.value = false;
+        }
+    }
 
     watch(
         [() => props.photo, revision],

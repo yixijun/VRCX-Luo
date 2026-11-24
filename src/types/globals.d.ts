@@ -372,6 +372,10 @@ declare global {
             photoId: string,
             enlarged: boolean
         ): Promise<string>;
+        GetScreenshotAlbumDisplay(
+            photoId: string,
+            enlarged: boolean
+        ): Promise<string>;
         ExportScreenshotAlbum(
             photoIdsJson: string,
             destination: string
