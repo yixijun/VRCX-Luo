@@ -985,15 +985,40 @@
                 "export_own_avatars": "导出自己创建的模型 ID 列表"
             },
             "redirect_message": "此类功能现在将在本页面提供",
-            "chatbox": {
             "floating_windows": {
                 "title": "悬浮窗功能",
                 "description": "管理游戏内使用的悬浮窗",
-                "quick_chat": "游戏内快捷聊天（Y）",
-                "quick_chat_hint": "VRChat 桌面窗口位于前台时，按 Y 打开浮窗。翻译沿用已配置的目标语言，确认后通过 OSC 发送。",
+                "quick_chat": "游戏内快捷聊天",
+                "quick_chat_hint": "VRChat 桌面窗口位于前台时，按 {shortcut} 打开浮窗。确认后通过 OSC 发送。",
                 "quick_chat_failed": "无法启用快捷聊天。",
-                "quick_chat_unavailable": "快捷聊天可在 Windows CEF 版使用。"
+                "quick_chat_unavailable": "快捷聊天可在 Windows CEF 版使用。",
+                "settings": "快捷聊天设置",
+                "shortcut": "打开浮窗的快捷键",
+                "shortcut_hint": "支持字母、数字和 F1–F11，可搭配 Ctrl、Alt、Shift。",
+                "record_shortcut": "请按下快捷键",
+                "reset_shortcut": "恢复默认",
+                "invalid_shortcut": "这个按键组合不可用，请换一个。",
+                "translation": "翻译设置",
+                "translation_hint": "使用主程序的 Google 翻译或 OpenAI 兼容服务。点「翻译」后才会将草稿发给该服务。",
+                "configure_provider": "配置翻译服务",
+                "enable_translation_service": "启用主程序的翻译服务",
+                "target_language": "浮窗翻译目标语言",
+                "inherit_language": "跟随主程序",
+                "output_format": "翻译后的输出格式",
+                "formats": {
+                    "translation": "仅译文",
+                    "original-first": "原文在前，译文在后",
+                    "translation-first": "译文在前，原文在后",
+                    "custom": "自定义模板"
+                },
+                "template": "输出模板",
+                "template_hint": "用 {original} 插入原文，{translation} 插入译文。模板需包含译文占位符。",
+                "apply_template": "保存模板",
+                "auto_size": "自动调整浮窗大小",
+                "auto_size_hint": "根据内容增减高度，窗口会留在屏幕可用范围内。",
+                "settings_save_failed": "快捷聊天设置保存失败。"
             },
+            "chatbox": {
                 "title": "Chatbox",
                 "description": "向 VRChat 发送聊天气泡和轮播状态",
                 "game_running": "VRChat 正在运行",

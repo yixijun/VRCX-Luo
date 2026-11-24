@@ -1,0 +1,185 @@
+<template>
+    <section class="grid w-full max-w-3xl gap-4 rounded-xl border bg-card p-4">
+        <h2 class="text-sm font-semibold">{{ t(key('settings')) }}</h2>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <p id="quick-chat-shortcut-label" class="text-sm font-medium">{{ t(key('shortcut')) }}</p>
+                <p class="text-xs text-muted-foreground">{{ t(key('shortcut_hint')) }}</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :aria-pressed="recording"
+                    aria-labelledby="quick-chat-shortcut-label quick-chat-shortcut-value"
+                    :disabled="!chatbox.ready"
+                    @click="recording = !recording"
+                    @keydown="recordShortcut"
+                    @blur="recording = false">
+                    <span id="quick-chat-shortcut-value">{{
+                        recording ? t(key('record_shortcut')) : shortcutLabel
+                    }}</span>
+                </Button>
+                <Button size="sm" variant="ghost" :disabled="!chatbox.ready" @click="resetShortcut">
+                    {{ t(key('reset_shortcut')) }}
+                </Button>
+            </div>
+            <p v-if="invalidShortcut" role="status" class="basis-full text-xs text-destructive">
+                {{ t(key('invalid_shortcut')) }}
+            </p>
+        </div>
+
+        <div class="grid gap-3 border-t pt-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 class="text-sm font-medium">{{ t(key('translation')) }}</h3>
+                    <p class="text-xs text-muted-foreground">{{ t(key('translation_hint')) }}</p>
+                </div>
+                <Button size="sm" variant="outline" @click="translationDialog = true">
+                    {{ t(key('configure_provider')) }}
+                </Button>
+            </div>
+            <label class="flex items-center gap-2 text-sm">
+                <Switch :model-value="advanced.translationApi" @update:model-value="advanced.setTranslationApi()" />
+                {{ t(key('enable_translation_service')) }}
+            </label>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <div class="grid gap-1.5">
+                    <label for="quick-chat-target" class="text-xs font-medium">{{ t(key('target_language')) }}</label>
+                    <Select
+                        :model-value="chatbox.settings.target"
+                        :disabled="!chatbox.ready"
+                        @update:model-value="chatbox.updateSettings({ target: $event })">
+                        <SelectTrigger id="quick-chat-target" class="w-full">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="inherit">{{ t(key('inherit_language')) }}</SelectItem>
+                            <SelectItem v-for="language in languageCodes" :key="language" :value="language">
+                                {{ getLanguageName(language) }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+                <div class="grid gap-1.5">
+                    <label for="quick-chat-format" class="text-xs font-medium">{{ t(key('output_format')) }}</label>
+                    <Select
+                        :model-value="chatbox.settings.format"
+                        :disabled="!chatbox.ready"
+                        @update:model-value="chatbox.updateSettings({ format: $event })">
+                        <SelectTrigger id="quick-chat-format" class="w-full">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem v-for="format in desktopChatboxFormats" :key="format" :value="format">
+                                {{ t(key(`formats.${format}`)) }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+            </div>
+            <div v-if="chatbox.settings.format === 'custom'" class="grid gap-2">
+                <label for="quick-chat-template" class="text-xs font-medium">{{ t(key('template')) }}</label>
+                <Textarea
+                    id="quick-chat-template"
+                    v-model="template"
+                    rows="3"
+                    maxlength="500"
+                    aria-describedby="quick-chat-template-hint" />
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p id="quick-chat-template-hint" class="text-xs text-muted-foreground">
+                        {{ t(key('template_hint'), { original: '{original}', translation: '{translation}' }) }}
+                    </p>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        :disabled="
+                            !chatbox.ready ||
+                            !template.includes('{translation}') ||
+                            template === chatbox.settings.template
+                        "
+                        @click="chatbox.updateSettings({ template })">
+                        {{ t(key('apply_template')) }}
+                    </Button>
+                </div>
+            </div>
+        </div>
+
+        <label class="flex items-start justify-between gap-3 border-t pt-4 text-sm">
+            <span>
+                <span class="block font-medium">{{ t(key('auto_size')) }}</span>
+                <span class="block text-xs text-muted-foreground">{{ t(key('auto_size_hint')) }}</span>
+            </span>
+            <Switch
+                :model-value="chatbox.settings.autoSize"
+                :disabled="!chatbox.ready"
+                @update:model-value="chatbox.updateSettings({ autoSize: $event })" />
+        </label>
+        <p v-if="chatbox.settingsSaveFailed" role="status" class="text-xs text-destructive">
+            {{ t(key('settings_save_failed')) }}
+        </p>
+
+        <TranslationApiDialog v-if="translationDialog" v-model:isTranslationApiDialogVisible="translationDialog" />
+    </section>
+</template>
+
+<script setup>
+    import { computed, defineAsyncComponent, ref, watch } from 'vue';
+    import { useI18n } from 'vue-i18n';
+    import { Button } from '@/components/ui/button';
+    import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+    import { Switch } from '@/components/ui/switch';
+    import { Textarea } from '@/components/ui/textarea';
+    import { getLanguageName, languageCodes } from '@/localization';
+    import { useAdvancedSettingsStore } from '@/stores';
+    import { useDesktopChatboxStore } from '@/stores/desktopChatbox';
+    import {
+        desktopChatboxDefaults,
+        desktopChatboxFormats,
+        formatDesktopChatboxShortcut,
+        readDesktopChatboxShortcut
+    } from '@/stores/desktopChatboxSettings';
+
+    const TranslationApiDialog = defineAsyncComponent(() => import('../../Settings/dialogs/TranslationApiDialog.vue'));
+    const { t } = useI18n();
+    const key = (label) => `view.tools.floating_windows.${label}`;
+    const chatbox = useDesktopChatboxStore();
+    const advanced = useAdvancedSettingsStore();
+    const recording = ref(false);
+    const invalidShortcut = ref(false);
+    const translationDialog = ref(false);
+    const template = ref('');
+    const shortcutLabel = computed(() => formatDesktopChatboxShortcut(chatbox.settings.shortcut));
+    watch(
+        () => chatbox.settings.template,
+        (value) => {
+            template.value = value;
+        },
+        { immediate: true }
+    );
+
+    function recordShortcut(event) {
+        if (!recording.value || event.key === 'Tab') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+            recording.value = false;
+            invalidShortcut.value = false;
+            return;
+        }
+        if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key) || event.isComposing || event.repeat) return;
+        const shortcut = readDesktopChatboxShortcut(event);
+        invalidShortcut.value = !shortcut;
+        if (shortcut) {
+            recording.value = false;
+            void chatbox.updateSettings({ shortcut });
+        }
+    }
+
+    function resetShortcut() {
+        recording.value = false;
+        invalidShortcut.value = false;
+        void chatbox.updateSettings({ shortcut: desktopChatboxDefaults.shortcut });
+    }
+</script>

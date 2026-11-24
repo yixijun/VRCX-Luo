@@ -7,6 +7,8 @@ import { useDesktopChatboxStore } from '../desktopChatbox';
 const mocks = vi.hoisted(() => ({
     getBool: vi.fn(),
     setBool: vi.fn(),
+    getString: vi.fn(),
+    setString: vi.fn(),
     configureHost: vi.fn(),
     readColors: vi.fn(),
     translate: vi.fn(),
@@ -14,7 +16,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../services/config', () => ({
-    default: { getBool: mocks.getBool, setBool: mocks.setBool }
+    default: {
+        getBool: mocks.getBool,
+        setBool: mocks.setBool,
+        getString: mocks.getString,
+        setString: mocks.setString
+    }
 }));
 vi.mock('../../services/nativeThemeColors', () => ({
     readNativeThemeColors: mocks.readColors
@@ -42,6 +49,7 @@ describe('desktop Chatbox', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mocks.getBool.mockResolvedValue(false);
+        mocks.getString.mockResolvedValue('{}');
         mocks.configureHost.mockResolvedValue(true);
         mocks.readColors.mockReturnValue({
             surface: '#ffffff',
@@ -70,7 +78,10 @@ describe('desktop Chatbox', () => {
             true,
             true,
             'zh-CN',
-            expect.any(String)
+            expect.any(String),
+            89,
+            0,
+            true
         );
 
         await store.setEnabled(true);
@@ -83,7 +94,10 @@ describe('desktop Chatbox', () => {
             true,
             true,
             'zh-CN',
-            '{"surface":"#ffffff","primary":"#1948ea"}'
+            '{"surface":"#ffffff","primary":"#1948ea"}',
+            89,
+            0,
+            true
         );
 
         watchState.isLoggedIn = false;
@@ -93,7 +107,10 @@ describe('desktop Chatbox', () => {
             false,
             true,
             'zh-CN',
-            ''
+            '',
+            89,
+            0,
+            true
         );
     });
 
@@ -111,7 +128,10 @@ describe('desktop Chatbox', () => {
                 true,
                 true,
                 'zh-CN',
-                '{"surface":"#18181b","primary":"#1948ea"}'
+                '{"surface":"#18181b","primary":"#1948ea"}',
+                89,
+                0,
+                true
             )
         );
 
@@ -129,7 +149,10 @@ describe('desktop Chatbox', () => {
                     true,
                     true,
                     'zh-CN',
-                    '{"surface":"#18181b","primary":"#4670f0"}'
+                    '{"surface":"#18181b","primary":"#4670f0"}',
+                    89,
+                    0,
+                    true
                 )
             );
         } finally {
@@ -152,6 +175,68 @@ describe('desktop Chatbox', () => {
         await expect(store.run('send', ' こんにちは ')).resolves.toBe('sent');
         expect(mocks.send).toHaveBeenCalledExactlyOnceWith('こんにちは');
     });
+
+    it('loads the saved shortcut and replaces the native registration when options change', async () => {
+        watchState.isLoggedIn = true;
+        mocks.getBool.mockResolvedValue(true);
+        mocks.getString.mockResolvedValue(
+            '{"shortcut":{"key":75,"modifiers":3},"autoSize":false}'
+        );
+        await store.init();
+        await vi.waitFor(() =>
+            expect(mocks.configureHost).toHaveBeenLastCalledWith(
+                true,
+                true,
+                'zh-CN',
+                expect.any(String),
+                75,
+                3,
+                false
+            )
+        );
+        await Promise.all([
+            store.updateSettings({ shortcut: { key: 112, modifiers: 4 } }),
+            store.updateSettings({ autoSize: true })
+        ]);
+        expect(JSON.parse(mocks.setString.mock.lastCall[1])).toMatchObject({
+            shortcut: { key: 112, modifiers: 4 },
+            autoSize: true
+        });
+        await vi.waitFor(() =>
+            expect(mocks.configureHost).toHaveBeenLastCalledWith(
+                true,
+                true,
+                'zh-CN',
+                expect.any(String),
+                112,
+                4,
+                true
+            )
+        );
+    });
+
+    it.each([
+        ['original-first', '你好\nHello'],
+        ['translation-first', 'Hello\n你好'],
+        ['custom', 'EN: Hello / 你好']
+    ])(
+        'previews %s output using the popup language without sending it',
+        async (format, expected) => {
+            watchState.isLoggedIn = true;
+            await store.setEnabled(true);
+            await store.updateSettings({
+                target: 'en',
+                format,
+                template: 'EN: {translation} / {original}'
+            });
+            mocks.translate.mockResolvedValue('Hello');
+            await expect(store.run('translate', '你好')).resolves.toBe(
+                expected
+            );
+            expect(mocks.translate).toHaveBeenCalledWith('你好', 'en');
+            expect(mocks.send).not.toHaveBeenCalled();
+        }
+    );
 
     it('ignores requests when disabled or logged out', async () => {
         watchState.isLoggedIn = true;

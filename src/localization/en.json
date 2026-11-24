@@ -978,15 +978,40 @@
                 "export_own_avatars": "Export Own Avatars"
             },
             "redirect_message": "This feature is now available on this page.",
-            "chatbox": {
             "floating_windows": {
                 "title": "Floating Windows",
                 "description": "Manage floating windows for use in-game",
-                "quick_chat": "In-game quick chat (Y)",
-                "quick_chat_hint": "Press Y while the VRChat desktop window is focused. The popup uses your configured translation language and sends through OSC when you confirm.",
+                "quick_chat": "In-game quick chat",
+                "quick_chat_hint": "Press {shortcut} while the VRChat desktop window is focused. Confirm to send through OSC.",
                 "quick_chat_failed": "Could not enable the quick chat shortcut.",
-                "quick_chat_unavailable": "Quick chat is available in the Windows CEF version."
+                "quick_chat_unavailable": "Quick chat is available in the Windows CEF version.",
+                "settings": "Quick chat settings",
+                "shortcut": "Open popup shortcut",
+                "shortcut_hint": "Use a letter, number, or F1–F11, with optional Ctrl, Alt, and Shift.",
+                "record_shortcut": "Press a shortcut",
+                "reset_shortcut": "Reset to default",
+                "invalid_shortcut": "This key combination is unavailable. Choose another.",
+                "translation": "Translation settings",
+                "translation_hint": "Uses the main app’s Google or OpenAI-compatible service. Only pressing Translate sends your draft to that service.",
+                "configure_provider": "Configure translation service",
+                "enable_translation_service": "Enable the main app’s translation service",
+                "target_language": "Popup target language",
+                "inherit_language": "Follow app setting",
+                "output_format": "Translation output format",
+                "formats": {
+                    "translation": "Translation only",
+                    "original-first": "Original, then translation",
+                    "translation-first": "Translation, then original",
+                    "custom": "Custom template"
+                },
+                "template": "Output template",
+                "template_hint": "Use {original} for the source and {translation} for the translation. Include the translation placeholder.",
+                "apply_template": "Save template",
+                "auto_size": "Resize popup automatically",
+                "auto_size_hint": "Adjusts the height to the draft and keeps the popup within the available screen area.",
+                "settings_save_failed": "Could not save quick chat settings."
             },
+            "chatbox": {
                 "title": "Chatbox",
                 "description": "Send messages and rotate status updates in VRChat",
                 "game_running": "VRChat is running",

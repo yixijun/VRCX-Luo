@@ -21,17 +21,22 @@ internal sealed class DesktopChatboxWindow : Form
     private readonly Label status;
     private readonly Label counter;
     private readonly DesktopChatboxText text;
+    private bool autoSize;
+    private bool positioned;
     private bool busy;
     private bool draftOverLimit;
     private bool statusError;
+    private string lastTranslationSource;
+    private string lastTranslationOutput;
 
     internal DesktopChatboxWindow(
         string language, bool canTranslate, Func<string, string, Task<string>> runInRenderer,
-        Rectangle workArea, DesktopChatboxPalette palette)
+        Rectangle workArea, DesktopChatboxPalette palette, bool autoSize)
     {
         this.runInRenderer = runInRenderer;
         text = DesktopChatboxText.ForLanguage(language);
         this.palette = palette;
+        this.autoSize = autoSize;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = SystemFonts.MessageBoxFont;
@@ -45,10 +50,14 @@ internal sealed class DesktopChatboxWindow : Form
         ClientSize = new Size(520, 230);
         Load += (_, _) =>
         {
+            FitToDraft(workArea);
             Location = new Point(
                 workArea.Left + Math.Max(0, (workArea.Width - Width) / 2),
                 Math.Max(workArea.Top, workArea.Bottom - Height - ScalePixels(52)));
+            positioned = true;
         };
+        Shown += (_, _) => FitToDraft();
+        DpiChanged += (_, _) => BeginInvoke(new Action(FitToDraft));
         Resize += (_, _) => UpdateWindowRegion();
         UpdateWindowRegion();
         Deactivate += (_, _) => TopMost = false;
@@ -109,7 +118,11 @@ internal sealed class DesktopChatboxWindow : Form
             AcceptsReturn = true,
             MaxLength = 4096
         };
-        message.TextChanged += (_, _) => UpdateState();
+        message.TextChanged += (_, _) =>
+        {
+            UpdateState();
+            FitToDraft();
+        };
         message.GotFocus += (_, _) => editor.Invalidate();
         message.LostFocus += (_, _) => editor.Invalidate();
         editor.Controls.Add(message);
@@ -152,6 +165,46 @@ internal sealed class DesktopChatboxWindow : Form
         UpdateStatusColors();
         editor.Invalidate();
         Invalidate();
+    }
+
+    internal void ApplyOptions(DesktopChatboxPalette next, bool canTranslate, bool resizeToText)
+    {
+        ApplyPalette(next);
+        translate.Visible = canTranslate;
+        if (autoSize != resizeToText)
+        {
+            autoSize = resizeToText;
+            FitToDraft();
+        }
+    }
+
+    private void FitToDraft()
+    {
+        if (positioned && !IsDisposed)
+            FitToDraft(Screen.FromControl(this).WorkingArea);
+    }
+
+    private void FitToDraft(Rectangle area)
+    {
+        var bottom = Bottom;
+        var width = Math.Min(ScalePixels(520), Math.Max(1, area.Width - ScalePixels(24)));
+        if (ClientSize.Width != width)
+            ClientSize = new Size(width, ClientSize.Height);
+        var height = ScalePixels(230);
+        if (autoSize)
+        {
+            var lines = message.IsHandleCreated ? message.GetLineFromCharIndex(message.TextLength) + 1 : 1;
+            var chrome = Math.Max(ScalePixels(124), ClientSize.Height - message.Height);
+            var lineHeight = (int)Math.Ceiling(message.Font.GetHeight(DeviceDpi));
+            height = chrome + Math.Clamp(lines, 2, 9) * lineHeight + ScalePixels(5);
+        }
+        height = Math.Min(height, Math.Max(1, area.Height - ScalePixels(24)));
+        if (ClientSize.Height != height)
+            ClientSize = new Size(width, height);
+        if (positioned)
+            Location = new Point(
+                Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width)),
+                Math.Clamp(bottom - Height, area.Top, Math.Max(area.Top, area.Bottom - Height)));
     }
 
     private static TableLayoutPanel CreateBar(Padding margin, int columns)
@@ -340,13 +393,14 @@ internal sealed class DesktopChatboxWindow : Form
             return;
 
         var sending = operation == "send";
+        var source = !sending && message.Text == lastTranslationOutput ? lastTranslationSource : message.Text;
         busy = true;
         message.ReadOnly = true;
         UpdateState(sending ? text.Sending : text.Translating);
         string result;
         try
         {
-            result = await runInRenderer(operation, message.Text);
+            result = await runInRenderer(operation, source);
         }
         catch
         {
@@ -366,6 +420,8 @@ internal sealed class DesktopChatboxWindow : Form
         if (!sending && !string.IsNullOrWhiteSpace(result))
         {
             message.Text = result;
+            lastTranslationSource = source;
+            lastTranslationOutput = message.Text;
             message.SelectionStart = message.TextLength;
             UpdateState(text.Translated);
         }

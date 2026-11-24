@@ -6,7 +6,8 @@ public partial class MainForm
 {
     private DesktopChatboxHotkey desktopChatboxHotkey;
 
-    internal bool ConfigureDesktopChatbox(bool enabled, bool translationAvailable, string language, string palette)
+    internal bool ConfigureDesktopChatbox(
+        bool enabled, bool translationAvailable, string language, string palette, int key, int modifiers, bool autoSize)
     {
         if (desktopChatboxHotkey is null)
         {
@@ -19,7 +20,7 @@ public partial class MainForm
                 desktopChatboxHotkey = null;
             };
         }
-        return desktopChatboxHotkey.Configure(enabled, translationAvailable, language, palette);
+        return desktopChatboxHotkey.Configure(enabled, translationAvailable, language, palette, key, modifiers, autoSize);
     }
 
     protected override void WndProc(ref Message message)

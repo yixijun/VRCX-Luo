@@ -16,7 +16,15 @@ const desktopChatbox = reactive({
     enabled: false,
     ready: true,
     setupFailed: false,
-    setEnabled: vi.fn()
+    setEnabled: vi.fn(),
+    updateSettings: vi.fn(),
+    settings: {
+        shortcut: { key: 89, modifiers: 0 },
+        target: 'inherit',
+        format: 'translation',
+        template: '{original}\n{translation}',
+        autoSize: true
+    }
 });
 let routeName = 'not-tools';
 
@@ -49,7 +57,7 @@ vi.mock('../../../stores', () => ({
     useFriendStore: () => ({ friends }),
     useGalleryStore: () => ({ showGalleryPage }),
     useToolsStore: () => ({ openDialog }),
-    useAdvancedSettingsStore: () => ({ showVRChatConfig }),
+    useAdvancedSettingsStore: () => ({ showVRChatConfig, translationApi: false, setTranslationApi: vi.fn() }),
     useLaunchStore: () => ({ showLaunchOptions }),
     useVrcxStore: () => ({ showRegistryBackupDialog })
 }));
@@ -225,6 +233,16 @@ describe('FloatingWindows.vue', () => {
         const wrapper = mount(FloatingWindows);
         expect(wrapper.get('[role="switch"]').attributes('disabled')).toBeDefined();
         expect(wrapper.text()).toContain('view.tools.floating_windows.quick_chat_unavailable');
+        wrapper.unmount();
+    });
+
+    test('records a replacement shortcut without changing the enable switch', async () => {
+        const wrapper = mount(FloatingWindows);
+        const record = wrapper.get('button[aria-labelledby="quick-chat-shortcut-label quick-chat-shortcut-value"]');
+        await record.trigger('click');
+        await record.trigger('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true });
+        expect(desktopChatbox.updateSettings).toHaveBeenCalledExactlyOnceWith({ shortcut: { key: 75, modifiers: 3 } });
+        expect(desktopChatbox.setEnabled).not.toHaveBeenCalled();
         wrapper.unmount();
     });
 });

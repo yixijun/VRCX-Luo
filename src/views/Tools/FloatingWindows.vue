@@ -17,7 +17,7 @@
                     {{ t('view.tools.floating_windows.quick_chat') }}
                 </h2>
                 <p id="desktop-chatbox-hint" class="mt-1 text-sm text-muted-foreground">
-                    {{ t('view.tools.floating_windows.quick_chat_hint') }}
+                    {{ t('view.tools.floating_windows.quick_chat_hint', { shortcut: shortcutLabel }) }}
                 </p>
                 <p
                     v-if="!desktopChatbox.supported"
@@ -41,18 +41,23 @@
                 "
                 @update:model-value="desktopChatbox.setEnabled" />
         </section>
+        <FloatingQuickChatSettings v-if="desktopChatbox.supported" />
     </div>
 </template>
 
 <script setup>
     import { ArrowLeft, Keyboard } from 'lucide-vue-next';
+    import { computed } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useRouter } from 'vue-router';
     import { Button } from '@/components/ui/button';
     import { Switch } from '@/components/ui/switch';
     import { useDesktopChatboxStore } from '@/stores/desktopChatbox';
+    import { formatDesktopChatboxShortcut } from '@/stores/desktopChatboxSettings';
+    import FloatingQuickChatSettings from './components/FloatingQuickChatSettings.vue';
 
     const { t } = useI18n();
     const router = useRouter();
     const desktopChatbox = useDesktopChatboxStore();
+    const shortcutLabel = computed(() => formatDesktopChatboxShortcut(desktopChatbox.settings.shortcut));
 </script>

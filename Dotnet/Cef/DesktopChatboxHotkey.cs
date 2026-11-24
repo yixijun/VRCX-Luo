@@ -19,11 +19,16 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
     private IntPtr foregroundHook;
     private bool registered;
     private bool canTranslate;
+    private bool autoSize;
+    private int key;
+    private int modifiers;
     private string language;
     private DesktopChatboxPalette palette;
     private DesktopChatboxWindow composer;
 
-    internal bool Configure(bool enabled, bool translationAvailable, string appLanguage, string paletteJson)
+    internal bool Configure(
+        bool enabled, bool translationAvailable, string appLanguage, string paletteJson,
+        int virtualKey, int modifierKeys, bool resizeToText)
     {
         if (!enabled)
         {
@@ -31,12 +36,19 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             return true;
         }
 
+        if (!ValidShortcut(virtualKey, modifierKeys))
+            return false;
+        if (key != virtualKey || modifiers != modifierKeys)
+            Unregister();
+        key = virtualKey;
+        modifiers = modifierKeys;
+        autoSize = resizeToText;
         canTranslate = translationAvailable;
         language = appLanguage;
         palette = DesktopChatboxPalette.FromJson(paletteJson);
-        composer?.ApplyPalette(palette);
+        composer?.ApplyOptions(palette, canTranslate, autoSize);
         if (foregroundHook != IntPtr.Zero)
-            return true;
+            return UpdateRegistration();
 
         foregroundChanged = (_, _, _, _, _, _, _) => UpdateRegistration();
         // Observe foreground changes out of process. Only the single chatbox shortcut is registered.
@@ -47,19 +59,24 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             return false;
         }
 
-        UpdateRegistration();
-        return true;
+        return UpdateRegistration();
     }
 
-    private void UpdateRegistration()
+    internal static bool ValidShortcut(int virtualKey, int modifierKeys) =>
+        virtualKey is (>= 48 and <= 57) or (>= 65 and <= 90) or (>= 112 and <= 122) &&
+        modifierKeys is >= 0 and <= 7 &&
+        (virtualKey != 115 || (modifierKeys & 1) == 0);
+
+    private bool UpdateRegistration()
     {
         if (foregroundHook == IntPtr.Zero)
-            return;
+            return false;
         var shouldRegister = IsVrchatMainWindow(GetForegroundWindow());
         if (shouldRegister && !registered)
-            registered = RegisterHotKey(ownerHandle, HotkeyId, NoRepeat, (uint)Keys.Y);
+            registered = RegisterHotKey(ownerHandle, HotkeyId, NoRepeat | (uint)modifiers, (uint)key);
         else if (!shouldRegister)
             Unregister();
+        return !shouldRegister || registered;
     }
 
     internal bool HandleMessage(Message message)
@@ -68,7 +85,9 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             return false;
 
         var gameWindow = GetForegroundWindow();
-        if (!registered || !IsVrchatMainWindow(gameWindow) ||
+        var pressed = message.LParam.ToInt64();
+        if (!registered || ((pressed >> 16) & 0xffff) != key || (pressed & 7) != modifiers ||
+            !IsVrchatMainWindow(gameWindow) ||
             owner.Browser?.CanExecuteJavascriptInMainFrame != true || owner.Browser.IsLoading)
             return true;
 
@@ -84,7 +103,8 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             canTranslate,
             RunInRenderer,
             Screen.FromHandle(gameWindow).WorkingArea,
-            palette);
+            palette,
+            autoSize);
         composer = window;
         var returnToGame = false;
         window.FormClosing += (_, _) => returnToGame = GetForegroundWindow() == window.Handle;
