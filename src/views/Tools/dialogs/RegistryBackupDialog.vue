@@ -1,47 +1,38 @@
 <template>
-    <Dialog :open="isRegistryBackupDialogVisible" @update:open="(open) => !open && closeAndClearDialog()">
-        <DialogContent>
-            <DialogHeader>
-                <DialogTitle>{{ t('dialog.registry_backup.header') }}</DialogTitle>
-            </DialogHeader>
-            <div class="mt-2">
-                <div class="flex items-center justify-between text-xs">
-                    <span class="name mr-6">{{ t('dialog.registry_backup.auto_backup') }}</span>
-                    <Switch :model-value="vrcRegistryAutoBackup" @update:modelValue="setVrcRegistryAutoBackup" />
-                </div>
-                <div class="mt-1.5 flex items-center justify-between text-xs">
-                    <span class="name mr-6">{{ t('dialog.registry_backup.ask_to_restore') }}</span>
-                    <Switch :model-value="vrcRegistryAskRestore" @update:modelValue="setVrcRegistryAskRestore" />
-                </div>
-                <DataTableLayout
-                    class="min-w-0 w-full mt-2"
-                    :table="table"
-                    :loading="false"
-                    :table-style="tableStyle"
-                    :show-pagination="false" />
-                <div class="mt-2" style="display: flex; align-items: center; justify-content: space-between">
-                    <Button size="sm" variant="destructive" @click="deleteVrcRegistry">{{
-                        t('dialog.registry_backup.reset')
-                    }}</Button>
-                    <div class="flex gap-2">
-                        <Button size="sm" variant="outline" @click="promptVrcRegistryBackupName">{{
-                            t('dialog.registry_backup.backup')
-                        }}</Button>
-                        <Button size="sm" variant="outline" @click="restoreVrcRegistryFromFile">{{
-                            t('dialog.registry_backup.restore_from_file')
-                        }}</Button>
-                    </div>
-                </div>
+    <BackupManagerDialog
+        :open="isRegistryBackupDialogVisible"
+        :title="t('dialog.registry_backup.header')"
+        :table="table"
+        @update:open="(open) => !open && closeAndClearDialog()">
+        <template #settings>
+            <div class="flex items-center justify-between text-xs">
+                <span class="name mr-6">{{ t('dialog.registry_backup.auto_backup') }}</span>
+                <Switch :model-value="vrcRegistryAutoBackup" @update:modelValue="setVrcRegistryAutoBackup" />
             </div>
-        </DialogContent>
-    </Dialog>
+            <div class="mt-1.5 flex items-center justify-between text-xs">
+                <span class="name mr-6">{{ t('dialog.registry_backup.ask_to_restore') }}</span>
+                <Switch :model-value="vrcRegistryAskRestore" @update:modelValue="setVrcRegistryAskRestore" />
+            </div>
+        </template>
+        <template #secondary-actions>
+            <Button size="sm" variant="destructive" @click="deleteVrcRegistry">
+                {{ t('dialog.registry_backup.reset') }}
+            </Button>
+        </template>
+        <template #actions>
+            <Button size="sm" variant="outline" @click="promptVrcRegistryBackupName">
+                {{ t('dialog.registry_backup.backup') }}
+            </Button>
+            <Button size="sm" variant="outline" @click="restoreVrcRegistryFromFile">
+                {{ t('dialog.registry_backup.restore_from_file') }}
+            </Button>
+        </template>
+    </BackupManagerDialog>
 </template>
 
 <script setup>
-    import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { computed, ref, watch } from 'vue';
     import { Button } from '@/components/ui/button';
-    import { DataTableLayout } from '@/components/ui/data-table';
     import { storeToRefs } from 'pinia';
     import { toast } from 'vue-sonner';
     import { useI18n } from 'vue-i18n';
@@ -50,6 +41,7 @@
     import { downloadAndSaveJson, removeFromArray } from '../../../shared/utils';
     import { Switch } from '../../../components/ui/switch';
     import { createColumns } from '../../Settings/dialogs/registryBackupColumns.jsx';
+    import BackupManagerDialog from '../../Settings/dialogs/BackupManagerDialog.vue';
     import { useVrcxVueTable } from '../../../lib/table/useVrcxVueTable';
 
     import configRepository from '../../../services/config';
@@ -68,8 +60,6 @@
         data: [],
         layout: 'table'
     });
-
-    const tableStyle = { maxHeight: '320px' };
 
     const rows = computed(() =>
         Array.isArray(registryBackupTable.value?.data) ? registryBackupTable.value.data.slice() : []

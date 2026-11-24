@@ -83,6 +83,21 @@ namespace VRCX
             return AccountDatabaseStorage.CreateAccountBackup(sourcePath, name);
         });
 
+        public Task<string> ListAccountDatabaseBackups(string scope) => Task.Run(() =>
+        {
+            string sourcePath;
+            (string UserId, string Endpoint) owner;
+            m_ConnectionLock.EnterReadLock();
+            try
+            {
+                sourcePath = m_Accounts.GetAccountBackupSource(scope);
+                owner = m_Accounts.GetAccountBackupOwner(scope);
+            }
+            finally { m_ConnectionLock.ExitReadLock(); }
+
+            return JsonSerializer.Serialize(AccountDatabaseStorage.ListAccountBackups(sourcePath, owner.UserId, owner.Endpoint));
+        });
+
         internal void ArchiveGameLogs(IEnumerable<ArchivedGameLog> entries)
         {
             m_ConnectionLock.EnterWriteLock();

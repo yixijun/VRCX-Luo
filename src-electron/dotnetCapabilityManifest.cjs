@@ -177,6 +177,7 @@ const DOTNET_CAPABILITIES = Object.freeze({
     ]),
     SQLite: Object.freeze([
         'BackupAccountDatabase',
+        'ListAccountDatabaseBackups',
         'OpenAccount',
         'MigrateAccount',
         'GetLegacyBackupPath',
@@ -420,6 +421,7 @@ defineSchemas('SQLite', {
     MigrateAccount: range(1, 2, [string, boolean]),
     GetLegacyBackupPath: exact(),
     BackupAccountDatabase: exact(string, string),
+    ListAccountDatabaseBackups: exact(string),
     Execute: range(1, 3, [string, optional(object), string]),
     ExecuteJson: range(1, 3, [string, optional(object), string]),
     ExecuteNonQuery: range(1, 3, [string, optional(object), string]),

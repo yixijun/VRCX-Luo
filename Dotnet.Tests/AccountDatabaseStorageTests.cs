@@ -1,6 +1,7 @@
 using System;
 using System.Data.SQLite;
 using System.IO;
+using System.Linq;
 using Xunit;
 
 namespace VRCX.Tests;
@@ -94,6 +95,20 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         Assert.Equal(0L, Scalar(secondCopy, "SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('other_account', 'device_secret')"));
         Assert.Throws<ArgumentException>(() => storage.GetAccountBackupSource(AccountDatabaseStorage.UnassignedScope));
         Assert.Throws<ArgumentException>(() => AccountDatabaseStorage.CreateAccountBackup(sourcePath, "../unsafe"));
+
+        var bPath = storage.GetAccountBackupSource(b);
+        var bBackup = AccountDatabaseStorage.CreateAccountBackup(bPath, "其他账号");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(first)!, "account-20261124-210000-Invalid-00000000.sqlite3"), "not a database");
+        var ownerA = storage.GetAccountBackupOwner(a);
+        var entries = AccountDatabaseStorage.ListAccountBackups(sourcePath, ownerA.UserId, ownerA.Endpoint);
+        Assert.Equal(new[] { first, second }.OrderBy(path => path), entries.Select(entry => entry.Path).OrderBy(path => path));
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal("资料备份", entry.Name);
+            Assert.Equal(DateTimeKind.Utc, entry.Date.Kind);
+        });
+        var ownerB = storage.GetAccountBackupOwner(b);
+        Assert.Equal(bBackup, Assert.Single(AccountDatabaseStorage.ListAccountBackups(bPath, ownerB.UserId, ownerB.Endpoint)).Path);
     }
 
     [Fact]
