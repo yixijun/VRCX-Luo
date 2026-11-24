@@ -145,10 +145,18 @@
                                 v-if="translationApi && dialogBio"
                                 class="h-5 w-5"
                                 size="icon-sm"
+                                :class="bioTranslationActive ? 'bg-primary/15 text-primary ring-1 ring-primary/40 hover:bg-primary/20' : ''"
                                 variant="ghost"
+                                :aria-label="translateBioLabel"
+                                :title="translateBioLabel"
+                                :aria-busy="translateLoading"
+                                :aria-pressed="bioTranslationActive"
                                 @click="translateBio">
                                 <Spinner v-if="translateLoading" class="size-3" />
-                                <Languages v-else class="h-3 w-3" :style="{ color: userDialog.theme.iconColor }" />
+                                <Languages
+                                    v-else
+                                    class="h-3 w-3"
+                                    :style="bioTranslationActive ? undefined : { color: userDialog.theme.iconColor }" />
                             </Button>
                             <Button
                                 v-if="userDialog.id"
@@ -163,7 +171,8 @@
                                 v-if="currentUser.id !== userDialog.id"
                                 class="h-5 w-5"
                                 size="icon-sm"
-                                :variant="bioDiffEnabled ? 'secondary' : 'ghost'"
+                                :variant="showBioDiff ? 'secondary' : 'ghost'"
+                                :disabled="bioTranslationActive"
                                 :aria-label="t('dialog.user.info.bio_diff_toggle')"
                                 @click="toggleBioDiff">
                                 <History class="h-3 w-3" :style="{ color: userDialog.theme.iconColor }" />
@@ -179,7 +188,7 @@
                         </div>
                     </div>
                     <pre
-                        v-if="bioDiffEnabled && bioDiffHtml"
+                        v-if="showBioDiff && bioDiffHtml"
                         class="text-xs leading-5.5 font-[inherit]"
                         style="white-space: pre-wrap; max-height: 210px; overflow-y: auto"
                         v-html="bioDiffHtml"></pre>
@@ -187,8 +196,11 @@
                         v-else
                         class="text-xs font-[inherit]"
                         style="white-space: pre-wrap; max-height: 210px; overflow-y: auto"
-                        >{{ bioCache.translated || dialogBio || '—' }}</pre
+                        >{{ translatedBio || dialogBio || '—' }}</pre
                     >
+                    <p v-if="translateFailed" class="mt-2 text-xs text-destructive" role="status">
+                        {{ t('dialog.user.info.bio_translation_failed') }}
+                    </p>
                     <div v-if="dialogBioLinks.length" class="flex flex-wrap items-center gap-1.5 mt-2">
                         <TooltipWrapper v-for="(link, index) in dialogBioLinks" :key="index">
                             <template #content>
@@ -727,7 +739,6 @@
         isFriendOnline,
         isRealInstance,
         openExternalLink,
-        replaceBioSymbols,
         timeToText,
         userOnlineForTimestamp,
         timeAgo
@@ -760,7 +771,7 @@
     const instanceStore = useInstanceStore();
 
     const { hideUserNotes, hideUserMemos } = storeToRefs(useAppearanceSettingsStore());
-    const { bioLanguage, translationApi, translationApiType } = storeToRefs(useAdvancedSettingsStore());
+    const { bioLanguage, translationApi } = storeToRefs(useAdvancedSettingsStore());
     const { translateText } = useAdvancedSettingsStore();
     const { userDialog, currentUser } = storeToRefs(useUserStore());
     const { toggleSharedConnectionsOptOut, toggleDiscordFriendsOptOut } = useUserStore();
@@ -769,13 +780,9 @@
     const { lastLocation } = storeToRefs(useLocationStore());
     const { userImage, userStatusClass } = useUserDisplay();
 
-    const bioCache = ref({
-        userId: null,
-        translated: null
-    });
     const dialogBio = computed(() => {
         const publicBio = userDialog.value.publicProfileRef?.bio;
-        return typeof publicBio === 'string' ? publicBio : userDialog.value.ref?.bio || '';
+        return typeof publicBio === 'string' && publicBio.trim() ? publicBio : userDialog.value.ref?.bio || '';
     });
     const dialogBioLinks = computed(() => {
         const publicLinks = userDialog.value.publicProfileRef?.bioLinks;
@@ -783,8 +790,15 @@
     });
 
     const isEditNoteAndMemoDialogVisible = ref(false);
+    const translatedBio = ref('');
     const translateLoading = ref(false);
+    const translateFailed = ref(false);
+    const bioTranslationActive = computed(() => translateLoading.value || Boolean(translatedBio.value));
+    const translateBioLabel = computed(() =>
+        t(bioTranslationActive.value ? 'dialog.user.info.bio_show_original' : 'dialog.user.info.bio_translate')
+    );
     const bioDiffEnabled = ref(true);
+    const showBioDiff = computed(() => bioDiffEnabled.value && !bioTranslationActive.value);
     const bioDiffHtml = ref('');
     const bioArchiveVisible = ref(false);
     const bioArchiveLoading = ref(false);
@@ -811,6 +825,7 @@
         bioArchiveComparisonDiffHtml.value.replace(/<span class="x-text-removed">[\s\S]*?<\/span>/g, '')
     );
     let bioDiffRequestId = 0;
+    let bioTranslationRequestId = 0;
 
     async function loadBioDiff() {
         const requestId = ++bioDiffRequestId;
@@ -839,6 +854,7 @@
     }
 
     function toggleBioDiff() {
+        if (bioTranslationActive.value) return;
         bioDiffEnabled.value = !bioDiffEnabled.value;
         if (bioDiffEnabled.value) {
             loadBioDiff();
@@ -923,16 +939,12 @@
             bio: dialogBio.value,
             bioSnapshotVersion: userDialog.value.bioSnapshotVersion
         }),
-        ({ visible, id }) => {
+        ({ visible, id }, previous) => {
             if (!visible || !id) {
                 bioDiffHtml.value = '';
                 return;
             }
-            if (id !== bioCache.value.userId) {
-                bioCache.value = {
-                    userId: null,
-                    translated: null
-                };
+            if (id !== previous?.id) {
                 bioDiffHtml.value = '';
             }
             if (bioDiffEnabled.value) {
@@ -940,6 +952,11 @@
             }
         },
         { immediate: true }
+    );
+
+    watch(
+        [() => userDialog.value.id, () => userDialog.value.visible, dialogBio, bioLanguage, translationApi],
+        resetBioTranslation
     );
 
     function onTabActivated() {
@@ -952,40 +969,32 @@
         isEditNoteAndMemoDialogVisible.value = true;
     }
 
+    function resetBioTranslation() {
+        bioTranslationRequestId++;
+        translatedBio.value = '';
+        translateLoading.value = false;
+        translateFailed.value = false;
+    }
+
     async function translateBio() {
-        if (translateLoading.value) {
+        if (bioTranslationActive.value) {
+            resetBioTranslation();
             return;
         }
-        const bio = dialogBio.value;
-        if (!bio) {
-            return;
-        }
+        if (!dialogBio.value) return;
 
-        const targetLang = bioLanguage.value;
-
-        if (bioCache.value.userId !== userDialog.value.id) {
-            bioCache.value.userId = userDialog.value.id;
-            bioCache.value.translated = null;
-        }
-
-        if (bioCache.value.translated) {
-            bioCache.value.translated = null;
-            return;
-        }
-
+        const requestId = ++bioTranslationRequestId;
         translateLoading.value = true;
+        translateFailed.value = false;
         try {
-            const providerLabel = translationApiType.value === 'openai' ? 'OpenAI' : 'Google';
-            const translated = await translateText(`${bio}\n\nTranslated by ${providerLabel}`, targetLang);
-            if (!translated) {
-                throw new Error('No translation returned');
-            }
-
-            bioCache.value.translated = translated;
-        } catch (err) {
-            console.error('Translation failed:', err);
+            const translation = await translateText(dialogBio.value, bioLanguage.value);
+            if (requestId !== bioTranslationRequestId) return;
+            translatedBio.value = translation?.trim() || '';
+            translateFailed.value = !translatedBio.value;
+        } catch {
+            if (requestId === bioTranslationRequestId) translateFailed.value = true;
         } finally {
-            translateLoading.value = false;
+            if (requestId === bioTranslationRequestId) translateLoading.value = false;
         }
     }
 

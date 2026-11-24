@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, shallowMount } from '@vue/test-utils';
 
+const getRecentBioChangesForUser = vi.hoisted(() => vi.fn());
+
 vi.mock('vue-i18n', () => ({
     useI18n: () => {
         const { ref } = require('vue');
@@ -51,6 +53,7 @@ vi.mock('../../../../services/database', () => ({
         {
             get: (_target, prop) => {
                 if (prop === '__esModule') return false;
+                if (prop === 'getRecentBioChangesForUser') return getRecentBioChangesForUser;
                 return vi.fn().mockResolvedValue(null);
             }
         }
@@ -122,7 +125,7 @@ function mountComponent(overrides = {}) {
         translationApiType: 'google'
     });
     const advancedSettings = advancedSettingsStore;
-    advancedSettings.translateText = vi.fn().mockResolvedValue('');
+    advancedSettings.translateText = overrides.translateText || vi.fn().mockResolvedValue('');
 
     const userStore = useUserStore(pinia);
     userStore.$patch({
@@ -221,6 +224,7 @@ function mountComponent(overrides = {}) {
 describe('UserDialogInfoTab.vue', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        getRecentBioChangesForUser.mockResolvedValue(null);
     });
 
     describe('unit behavior', () => {
@@ -306,6 +310,97 @@ describe('UserDialogInfoTab.vue', () => {
 
             expect(wrapper.find('[aria-label="dialog.user.info.bio_archive"]').exists()).toBe(true);
             expect(wrapper.find('[aria-label="dialog.user.info.bio_diff_toggle"]').exists()).toBe(true);
+        });
+
+        test('shows a successful translation over the active bio diff and restores it when toggled', async () => {
+            const bio = 'Learning Japanese.';
+            getRecentBioChangesForUser.mockResolvedValue([{ bio, previousBio: 'Learning guitar.' }]);
+            let finish;
+            const translateText = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+            const wrapper = mountComponent({
+                userDialog: { visible: true, ref: { bio } },
+                translateText
+            });
+            await flushPromises();
+            useAdvancedSettingsStore().$patch({ translationApi: true, bioLanguage: 'zh-CN' });
+            await flushPromises();
+            expect(wrapper.find('pre .x-text-added').exists()).toBe(true);
+            const button = wrapper.get('[aria-label="dialog.user.info.bio_translate"]');
+            await button.trigger('click');
+            expect(button.attributes('aria-pressed')).toBe('true');
+            expect(button.classes()).toContain('bg-primary/15');
+            const diff = wrapper.getComponent('[aria-label="dialog.user.info.bio_diff_toggle"]');
+            expect(diff.props('disabled')).toBe(true);
+            expect(wrapper.find('pre .x-text-added').exists()).toBe(false);
+            finish('正在学日语。');
+            await flushPromises();
+            expect(translateText).toHaveBeenCalledExactlyOnceWith(bio, 'zh-CN');
+            expect(wrapper.find('pre').text()).toBe('正在学日语。');
+            await wrapper.get('[aria-label="dialog.user.info.bio_show_original"]').trigger('click');
+            expect(wrapper.find('pre .x-text-added').exists()).toBe(true);
+            expect(button.attributes('aria-pressed')).toBe('false');
+            expect(diff.props('disabled')).toBe(false);
+            expect(translateText).toHaveBeenCalledOnce();
+        });
+
+        test('leaves a previously disabled bio diff off after cancelling a pending translation', async () => {
+            const bio = 'Learning Japanese.';
+            getRecentBioChangesForUser.mockResolvedValue([{ bio, previousBio: 'Learning guitar.' }]);
+            let finish;
+            const translateText = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+            const wrapper = mountComponent({ userDialog: { visible: true, ref: { bio } }, translateText });
+            await flushPromises();
+            useAdvancedSettingsStore().$patch({ translationApi: true, bioLanguage: 'zh-CN' });
+            await flushPromises();
+            const diff = wrapper.getComponent('[aria-label="dialog.user.info.bio_diff_toggle"]');
+            await diff.trigger('click');
+            expect(wrapper.find('pre .x-text-added').exists()).toBe(false);
+            await wrapper.get('[aria-label="dialog.user.info.bio_translate"]').trigger('click');
+            await wrapper.get('[aria-label="dialog.user.info.bio_show_original"]').trigger('click');
+            finish('正在学日语。');
+            await flushPromises();
+            expect(wrapper.find('pre').text()).toBe(bio);
+            expect(wrapper.find('pre .x-text-added').exists()).toBe(false);
+            expect(diff.props('variant')).toBe('ghost');
+        });
+
+        test('keeps the original visible and offers another try when translation returns empty', async () => {
+            const bio = 'Learning Japanese.';
+            const translateText = vi.fn().mockResolvedValueOnce(null).mockResolvedValue('正在学日语。');
+            const wrapper = mountComponent({ userDialog: { visible: true, ref: { bio } }, translateText });
+            await flushPromises();
+            useAdvancedSettingsStore().$patch({ translationApi: true, bioLanguage: 'zh-CN' });
+            await flushPromises();
+            const button = wrapper.get('[aria-label="dialog.user.info.bio_translate"]');
+            await button.trigger('click');
+            await flushPromises();
+            expect(wrapper.find('pre').text()).toBe(bio);
+            expect(wrapper.get('[role="status"]').text()).toBe('dialog.user.info.bio_translation_failed');
+            await button.trigger('click');
+            await flushPromises();
+            expect(wrapper.find('pre').text()).toBe('正在学日语。');
+            expect(wrapper.find('[role="status"]').exists()).toBe(false);
+        });
+
+        test('ignores a previous profile translation that finishes after switching users', async () => {
+            let finish;
+            const translateText = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+            const wrapper = mountComponent({
+                userDialog: { visible: true, ref: { bio: 'First bio' } },
+                translateText
+            });
+            await flushPromises();
+            useAdvancedSettingsStore().$patch({ translationApi: true, bioLanguage: 'zh-CN' });
+            await flushPromises();
+            const button = wrapper.get('[aria-label="dialog.user.info.bio_translate"]');
+            await button.trigger('click');
+            expect(button.attributes('aria-busy')).toBe('true');
+            useUserStore().$patch({ userDialog: { id: 'usr_second', ref: { bio: 'Second bio' } } });
+            await flushPromises();
+            finish('第一份简介');
+            await flushPromises();
+            expect(wrapper.find('pre').text()).toBe('Second bio');
+            expect(button.attributes('aria-busy')).toBe('false');
         });
 
         test('keeps a valid legacy bio when the public profile response is empty', () => {
