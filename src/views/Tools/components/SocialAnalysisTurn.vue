@@ -29,7 +29,12 @@
                 <p v-if="turn.pending" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                     <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />{{ t(key('working')) }}
                 </p>
-                <p v-if="turn.error" class="text-sm text-destructive" role="status">{{ turn.error }}</p>
+                <div v-if="turn.error" class="flex flex-wrap items-center gap-2">
+                    <p class="text-sm text-destructive" role="status">{{ turn.error }}</p>
+                    <Button v-if="canRetry" type="button" size="sm" variant="outline" @click="emit('retry')">
+                        <RefreshCw aria-hidden="true" />{{ t(key('retry')) }}
+                    </Button>
+                </div>
                 <details v-if="turn.records.length" class="rounded-md border bg-muted/30 px-3 py-2 text-sm">
                     <summary class="cursor-pointer font-medium">{{ t(key('activity')) }}</summary>
                     <div class="mt-2 space-y-2">
@@ -122,12 +127,17 @@
 </template>
 
 <script setup>
-    import { Bot, LoaderCircle } from 'lucide-vue-next';
+    import { Bot, LoaderCircle, RefreshCw } from 'lucide-vue-next';
     import { computed } from 'vue';
     import { useI18n } from 'vue-i18n';
+    import { Button } from '@/components/ui/button';
 
-    const props = defineProps({ turn: { type: Object, required: true }, entity: { type: Function, required: true } });
-    const emit = defineEmits(['open-entity']);
+    const props = defineProps({
+        turn: { type: Object, required: true },
+        entity: { type: Function, required: true },
+        canRetry: Boolean
+    });
+    const emit = defineEmits(['open-entity', 'retry']);
     const { t, locale } = useI18n();
     const eventTime = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }));
     const key = (name) => `view.tools.social_analysis.${name}`;

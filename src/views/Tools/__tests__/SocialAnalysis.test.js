@@ -215,6 +215,69 @@ function openAiTool(selection) {
     });
 }
 
+it.each(['继续。', 'Retry button'])(
+    'reruns the interrupted calendar question when the user selects %s',
+    async (action) => {
+        const question = '群组未来有没有什么活动';
+        const calendarQuery = openAiTool({
+            datasets: ['group_calendar'],
+            from: '2026-11-24',
+            through: '2026-11-30',
+            sql: 'SELECT COUNT(*) FROM group_calendar_events'
+        });
+        const timedOutAfterQuery = action === 'Retry button';
+        const failedRequestCount = timedOutAfterQuery ? 2 : 1;
+        if (timedOutAfterQuery) mock.send.mockResolvedValueOnce(calendarQuery);
+        mock.send
+            .mockResolvedValueOnce(JSON.stringify({ error: 'request_cancelled' }))
+            .mockResolvedValueOnce(calendarQuery)
+            .mockResolvedValueOnce(
+                JSON.stringify({
+                    data: JSON.stringify({
+                        choices: [{ message: { content: 'Upcoming activities checked.' } }]
+                    })
+                })
+            );
+        const wrapper = render();
+        await flushPromises();
+        const composer = wrapper.get('textarea');
+        const form = wrapper.get('form');
+        await composer.setValue(question);
+        await form.trigger('submit');
+        await flushPromises();
+        expect(wrapper.text()).toContain('The model request timed out or was cancelled.');
+        expect(mock.send).toHaveBeenCalledTimes(failedRequestCount);
+        expect(wrapper.getComponent(SocialAnalysisHistory).props('items')).toEqual([]);
+
+        if (timedOutAfterQuery) {
+            await composer.setValue('Unsent draft');
+            const retry = wrapper.get('article button');
+            expect(retry.text()).toBe('Retry');
+            await retry.trigger('click');
+            expect(composer.element.value).toBe('Unsent draft');
+        } else {
+            await composer.setValue(action);
+            await form.trigger('submit');
+            expect(composer.element.value).toBe('');
+        }
+        await flushPromises();
+
+        const { messages } = JSON.parse(mock.send.mock.calls[failedRequestCount][4]);
+        expect(messages).toEqual([
+            expect.objectContaining({ role: 'system' }),
+            { role: 'user', content: question }
+        ]);
+        expect(mock.calendar).toHaveBeenCalledTimes(failedRequestCount);
+        expect(wrapper.findAll('article')).toHaveLength(1);
+        expect(wrapper.text()).toContain('Upcoming activities checked.');
+        expect(wrapper.text()).not.toContain('The model request timed out or was cancelled.');
+        const [chat] = wrapper.getComponent(SocialAnalysisHistory).props('items');
+        const archived = await createSocialAnalysisHistory().load('account-scope', chat.id);
+        expect(archived.turns).toEqual([{ question, answer: 'Upcoming activities checked.' }]);
+        wrapper.unmount();
+    }
+);
+
 function activeSnapshot() {
     return JSON.parse(mock.open.mock.lastCall[0]);
 }

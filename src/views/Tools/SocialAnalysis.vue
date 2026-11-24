@@ -72,6 +72,8 @@
                         :key="index"
                         :turn="turn"
                         :entity="turn.archived ? noEntity : (session?.entity ?? noEntity)"
+                        :can-retry="canSendQuestion && turn === retryableTurn"
+                        @retry="retryLastQuestion"
                         @open-entity="openEntity" />
                 </div>
             </div>
@@ -248,7 +250,17 @@
     const suppressedRows = computed(() =>
         Object.values(coverage.value?.suppressedRows ?? {}).reduce((sum, count) => sum + count, 0)
     );
-    const outboundPreview = computed(() => session.value && sanitizeQuestion(session.value, draft.value.trim()));
+    const retryableTurn = computed(() => {
+        const latest = turns.at(-1);
+        return latest?.error && !latest.pending ? latest : null;
+    });
+    const canSendQuestion = computed(() =>
+        Boolean(session.value && canUseConfig.value && !operation.value && isAnalysisAccountCurrent(session.value.account))
+    );
+    const outboundPreview = computed(() => {
+        const question = draft.value.trim();
+        return session.value && sanitizeQuestion(session.value, draftRetryTurn(question)?.question ?? question);
+    });
     const noEntity = () => null;
     let active = false;
     let archivedChat = null;
@@ -484,30 +496,49 @@
         viewport.scrollTop = viewport.scrollHeight;
     }
 
+    function draftRetryTurn(question) {
+        const command =
+            /^(?:继续(?:一下|查)?|繼續(?:一下|查)?|接[着著]查|重[试試]|continue|retry|try again)[.!?。！？]*$/i;
+        return command.test(question) ? retryableTurn.value : null;
+    }
+
     async function submitQuestion() {
         const question = draft.value.trim();
         if (!question || operation.value || !canUseConfig.value || !account.value || historyOpening.value) return;
+        const revision = selectionRevision;
         if (!session.value) {
             await prepare();
         }
         const current = session.value;
-        if (!current || draft.value.trim() !== question || operation.value) return;
-        const outbound = sanitizeQuestion(current, question);
+        if (!canSendQuestion.value || revision !== selectionRevision || draft.value.trim() !== question) return;
+        const retry = draftRetryTurn(question);
+        const turn = retry ?? reactive({ question, answer: '', records: [], pending: true, error: '' });
+        if (!retry) turns.push(turn);
+        draft.value = '';
+        await runQuestion(current, turn);
+    }
+
+    function retryLastQuestion() {
+        if (canSendQuestion.value && retryableTurn.value) return runQuestion(session.value, retryableTurn.value);
+    }
+
+    async function runQuestion(current, turn) {
+        const outbound = sanitizeQuestion(current, turn.question);
         const chat = currentChat.value ?? { id: crypto.randomUUID(), mode: current.mode, saved: false };
         currentChat.value = chat;
         const controller = new AbortController();
         operation.value = controller;
         historyNotice.value = '';
         coverage.value = null;
-        draft.value = '';
         showPreview.value = false;
-        const turn = reactive({ question, answer: '', records: [], pending: true, error: '' });
-        turns.push(turn);
+        turn.error = '';
+        turn.pending = true;
         void scrollToLatest(true);
         try {
             turn.answer = await current.ask(outbound, {
                 signal: controller.signal,
                 onEvent(event) {
+                    if (operation.value !== controller) return;
                     if (event.type === 'query' && event.data.coverage) coverage.value = event.data.coverage;
                     if (event.type === 'usage')
                         turn.records.findLast((record) => record.type === 'request').tokens = event.tokens;

@@ -1000,6 +1000,7 @@
                 "preview": "Preview what will be sent",
                 "send": "Send",
                 "stop": "Stop",
+                "retry": "Retry",
                 "working": "Analyzing…",
                 "activity": "Requests and query results",
                 "request": "Model request",

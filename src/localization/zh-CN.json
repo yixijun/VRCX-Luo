@@ -1007,6 +1007,7 @@
                 "preview": "预览将发送的提问",
                 "send": "发送",
                 "stop": "停止",
+                "retry": "重试",
                 "working": "正在分析…",
                 "activity": "请求与查询结果",
                 "request": "模型请求",

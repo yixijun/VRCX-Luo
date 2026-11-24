@@ -818,6 +818,7 @@
                 "preview": "預覽將傳送的提問",
                 "send": "傳送",
                 "stop": "停止",
+                "retry": "重試",
                 "working": "分析中…",
                 "activity": "請求與查詢結果",
                 "request": "模型請求",
