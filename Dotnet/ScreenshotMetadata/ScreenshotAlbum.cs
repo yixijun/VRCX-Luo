@@ -7,7 +7,7 @@ namespace VRCX;
 
 internal static class ScreenshotAlbum
 {
-    internal sealed record Photo(string Id, string FileName, DateTime ModifiedUtc);
+    internal sealed record Photo(string Id, string FileName, DateTime ModifiedUtc, string SourceFile);
     internal sealed record ExportResult(int Exported, string[] FailedIds);
 
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -42,7 +42,8 @@ internal static class ScreenshotAlbum
                 foreach (var file in Directory.EnumerateFiles(folder, "*", DirectoryOptions))
                 {
                     if (ImageExtensions.Contains(Path.GetExtension(file)))
-                        photos.Add(new Photo(Path.GetRelativePath(root, file), Path.GetFileName(file), File.GetLastWriteTimeUtc(file)));
+                        photos.Add(new Photo(Path.GetRelativePath(root, file), Path.GetFileName(file),
+                            File.GetLastWriteTimeUtc(file), Path.GetFullPath(file)));
                 }
 
                 foreach (var child in Directory.EnumerateDirectories(folder, "*", DirectoryOptions))

@@ -15,7 +15,9 @@ namespace VRCX
     {
         private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
         private static readonly ScreenshotMetadataDatabase CacheDatabase = new(Path.Join(Program.AppDataDirectory, "metadataCache.db"));
-        private static readonly ConcurrentDictionary<string, ScreenshotMetadata?> MetadataCache = new();
+        private static readonly ConcurrentDictionary<string, ScreenshotMetadata?> MetadataCache =
+            new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        private static readonly object SearchCacheLock = new();
 
         public enum ScreenshotSearchType
         {
@@ -44,8 +46,17 @@ namespace VRCX
 
         public static List<ScreenshotMetadata> FindScreenshots(string query, string directory, ScreenshotSearchType searchType)
         {
+            lock (SearchCacheLock)
+                return FindScreenshotsInAlbum(query, directory, searchType);
+        }
+
+        private static List<ScreenshotMetadata> FindScreenshotsInAlbum(string query, string directory, ScreenshotSearchType searchType)
+        {
             var result = new List<ScreenshotMetadata>();
-            var files = Directory.GetFiles(directory, "*.png", SearchOption.AllDirectories);
+            var files = ScreenshotAlbum.List(directory)
+                .Where(photo => photo.FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                .Select(photo => photo.SourceFile)
+                .ToArray();
             var addToCache = new List<MetadataCache>();
             var amtFromCache = 0;
             foreach (var file in files)
@@ -57,7 +68,14 @@ namespace VRCX
                 }
                 else
                 {
-                    metadata = GetScreenshotMetadata(file, false);
+                    try
+                    {
+                        metadata = GetScreenshotMetadata(file, false);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
                     var dbEntry = new MetadataCache()
                     {
                         FilePath = file,
@@ -93,7 +111,7 @@ namespace VRCX
 
                         break;
                     case ScreenshotSearchType.WorldName:
-                        if (metadata.World.Name == null)
+                        if (metadata.World?.Name == null)
                             continue;
 
                         if (metadata.World.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
@@ -101,7 +119,7 @@ namespace VRCX
 
                         break;
                     case ScreenshotSearchType.WorldID:
-                        if (metadata.World.Id == query)
+                        if (metadata.World?.Id == query)
                             result.Add(metadata);
 
                         break;
@@ -119,7 +137,7 @@ namespace VRCX
         public static ScreenshotMetadata? GetScreenshotMetadata(string path, bool includeJSON = false)
         {
             // Early return if file doesn't exist, or isn't a PNG(Check both extension and file header)
-            if (!File.Exists(path) || !path.EndsWith(".png"))
+            if (!File.Exists(path) || !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                 return null;
 
             List<string> metadata = ReadTextMetadata(path);
@@ -222,19 +240,35 @@ namespace VRCX
 
         public static void DeleteTextMetadata(string path, bool deleteVRChatMetadata = false)
         {
-            using var pngFile = new PNGFile(path, 128 * 1024);
-            if (deleteVRChatMetadata)
-                PNGHelper.DeleteTextChunk("XML:com.adobe.xmp", pngFile);
+            lock (SearchCacheLock)
+            {
+                using var pngFile = new PNGFile(path, 128 * 1024);
+                if (deleteVRChatMetadata)
+                    PNGHelper.DeleteTextChunk("XML:com.adobe.xmp", pngFile);
 
-            PNGHelper.DeleteTextChunk("Description", pngFile);
+                PNGHelper.DeleteTextChunk("Description", pngFile);
+                InvalidateSearchMetadata(path);
+            }
         }
 
         public static bool WriteVRCXMetadata(string text, string path)
         {
-            using var pngFile = new PNGFile(path, true);
-            var chunk = PNGHelper.GenerateTextChunk("Description", text);
+            lock (SearchCacheLock)
+            {
+                using var pngFile = new PNGFile(path, true);
+                if (!pngFile.WriteChunk(PNGHelper.GenerateTextChunk("Description", text)))
+                    return false;
 
-            return pngFile.WriteChunk(chunk); ;
+                InvalidateSearchMetadata(path);
+                return true;
+            }
+        }
+
+        private static void InvalidateSearchMetadata(string path)
+        {
+            var fullPath = Path.GetFullPath(path);
+            MetadataCache.TryRemove(fullPath, out _);
+            CacheDatabase.RemoveMetadata(fullPath);
         }
 
         public static ScreenshotMetadata ParseVRCImage(string xmlString)

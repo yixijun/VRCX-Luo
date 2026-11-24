@@ -1,5 +1,5 @@
 <template>
-    <div class="x-container flex flex-col gap-4">
+    <div class="x-container flex flex-col gap-4" @dragover.prevent @drop.prevent="openDroppedPhoto">
         <header class="flex flex-wrap items-center gap-3">
             <Button variant="ghost" size="sm" @click="router.push({ name: 'tools' })">
                 <ArrowLeft />
@@ -12,8 +12,19 @@
             <div class="relative min-w-40 sm:w-64">
                 <Search
                     class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input v-model="search" class="pl-9" :placeholder="t(key('search'))" :aria-label="t(key('search'))" />
+                <Input v-model="search" class="pl-9" :placeholder="searchPlaceholder" :aria-label="searchPlaceholder" />
             </div>
+            <Select v-model="searchMode">
+                <SelectTrigger :aria-label="t('dialog.screenshot_metadata.search_type_placeholder')">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="file">{{ t(key('file_name')) }}</SelectItem>
+                    <SelectItem v-for="mode in metadataSearchModes" :key="mode" :value="mode">
+                        {{ t(`dialog.screenshot_metadata.search_types.${mode}`) }}
+                    </SelectItem>
+                </SelectContent>
+            </Select>
             <Button variant="outline" size="sm" :disabled="loading || exporting" @click="loadPhotos">
                 <RefreshCw />
                 {{ t(key('refresh')) }}
@@ -21,6 +32,14 @@
             <Button variant="outline" size="sm" @click="openSource">
                 <FolderOpen />
                 {{ t(key('source')) }}
+            </Button>
+            <Button variant="outline" size="sm" @click="browsePhoto">
+                <FolderSearch />
+                {{ t('dialog.screenshot_metadata.browse') }}
+            </Button>
+            <Button variant="outline" size="sm" :disabled="!photos.length || exporting" @click="preview = photos[0]">
+                <Image />
+                {{ t('dialog.screenshot_metadata.last_screenshot') }}
             </Button>
             <Button
                 class="sm:ml-auto"
@@ -70,14 +89,18 @@
         </div>
 
         <p v-if="loadFailed" role="alert" class="text-sm text-destructive">{{ t(key('load_failed')) }}</p>
-        <div v-if="loading" role="status" class="flex items-center gap-2 px-2 py-4 text-sm text-muted-foreground">
+        <p v-if="searchFailed" role="alert" class="text-sm text-destructive">{{ t(key('search_failed')) }}</p>
+        <div
+            v-if="loading || searching"
+            role="status"
+            class="flex items-center gap-2 px-2 py-4 text-sm text-muted-foreground">
             <Spinner />
-            {{ t(key('loading')) }}
+            {{ t(key(searching ? 'searching' : 'loading')) }}
         </div>
         <p
-            v-else-if="!pagePhotos.length && !loadFailed"
+            v-else-if="!pagePhotos.length && !loadFailed && !searchFailed"
             class="rounded-lg border py-10 text-center text-sm text-muted-foreground">
-            {{ t(key(search.trim() ? 'no_matches' : 'empty')) }}
+            {{ t(key(metadataPrompt ? 'search_min_length' : search.trim() ? 'no_matches' : 'empty')) }}
         </p>
         <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,190px),1fr))] gap-3">
             <button
@@ -134,27 +157,16 @@
             </Button>
         </nav>
 
-        <Dialog :open="Boolean(preview)" @update:open="!$event && (preview = null)">
-            <DialogContent class="sm:max-w-4xl">
-                <DialogHeader>
-                    <DialogTitle class="break-all pr-8">{{ preview?.fileName }}</DialogTitle>
-                    <DialogDescription v-if="preview">
-                        {{ dateFormatter.format(new Date(preview.modifiedUtc)) }}
-                    </DialogDescription>
-                </DialogHeader>
-                <img
-                    v-if="previewUrl"
-                    :src="previewUrl"
-                    :alt="preview?.fileName"
-                    class="max-h-[70vh] w-full rounded-md bg-muted object-contain" />
-                <div v-else class="grid min-h-44 place-items-center rounded-md bg-muted">
-                    <span v-if="previewFailed" role="status" class="text-sm text-muted-foreground">{{
-                        t(key('preview_failed'))
-                    }}</span>
-                    <Spinner v-else :aria-label="t(key('loading'))" />
-                </div>
-            </DialogContent>
-        </Dialog>
+        <ScreenshotAlbumDetails
+            v-if="preview"
+            :photo="preview"
+            :previous="previousPhoto"
+            :next="nextPhoto"
+            :position="previewIndex + 1"
+            :total="previewPhotos.length"
+            @close="preview = null"
+            @navigate="navigatePreview"
+            @metadata-changed="searchRevision++" />
     </div>
 </template>
 
@@ -166,28 +178,41 @@
         ChevronRight,
         Download,
         FolderOpen,
+        FolderSearch,
         Image,
         ListChecks,
         RefreshCw,
         Search
     } from 'lucide-vue-next';
+    import { storeToRefs } from 'pinia';
     import { computed, onActivated, onMounted, ref, shallowReactive, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useRouter } from 'vue-router';
     import { toast } from 'vue-sonner';
 
     import { Button } from '@/components/ui/button';
-    import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { Input } from '@/components/ui/input';
+    import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Spinner } from '@/components/ui/spinner';
-    import { openDirectoryDialog } from '@/services/fileDialogAdapter';
+    import { openDirectoryDialog, openFileDialog } from '@/services/fileDialogAdapter';
+    import { useVrcxStore } from '@/stores';
+
+    import ScreenshotAlbumDetails from './components/ScreenshotAlbumDetails.vue';
 
     const { t, locale } = useI18n();
     const router = useRouter();
     const key = (name) => `view.tools.screenshot_album.${name}`;
+    const { currentlyDroppingFile } = storeToRefs(useVrcxStore());
     const pageSize = 36;
+    const metadataSearchModes = ['player_name', 'player_id', 'world_name', 'world_id'];
     const photos = ref([]);
     const search = ref('');
+    const searchMode = ref('file');
+    const searchRevision = ref(0);
+    const searchMatches = ref(new Set());
+    const searching = ref(false);
+    const searchFailed = ref(false);
+    let searchQueue = Promise.resolve();
     const page = ref(1);
     const loading = ref(false);
     const loadFailed = ref(false);
@@ -196,23 +221,66 @@
     const exporting = ref(false);
     const exportResult = ref(null);
     const preview = ref(null);
-    const previewUrl = ref('');
-    const previewFailed = ref(false);
     const thumbnails = shallowReactive(new Map());
     const dateFormatter = computed(
         () => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
     );
 
+    const query = computed(() => search.value.trim());
+    const metadataPrompt = computed(
+        () => searchMode.value !== 'file' && query.value.length > 0 && query.value.length < 3
+    );
+    const searchPlaceholder = computed(() =>
+        searchMode.value === 'file'
+            ? t(key('search'))
+            : t(`dialog.screenshot_metadata.search_types.${searchMode.value}`)
+    );
     const filtered = computed(() => {
-        const query = search.value.trim().toLowerCase();
-        return query ? photos.value.filter((photo) => photo.fileName.toLowerCase().includes(query)) : photos.value;
+        if (!query.value) return photos.value;
+        if (searchMode.value !== 'file') {
+            return photos.value.filter((photo) => searchMatches.value.has(photo.sourceFile));
+        }
+        const normalized = query.value.toLowerCase();
+        return photos.value.filter((photo) => photo.fileName.toLowerCase().includes(normalized));
     });
     const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)));
     const pagePhotos = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize));
     const pageSelected = computed(() => pagePhotos.value.every((photo) => selected.has(photo.id)));
     const resultsSelected = computed(() => filtered.value.every((photo) => selected.has(photo.id)));
+    const previewPhotos = computed(() =>
+        filtered.value.some((photo) => photo.id === preview.value?.id) ? filtered.value : photos.value
+    );
+    const previewIndex = computed(() => previewPhotos.value.findIndex((photo) => photo.id === preview.value?.id));
+    const previousPhoto = computed(() => (previewIndex.value > 0 ? previewPhotos.value[previewIndex.value - 1] : null));
+    const nextPhoto = computed(() => (previewIndex.value >= 0 ? previewPhotos.value[previewIndex.value + 1] : null));
 
-    watch(search, () => (page.value = 1));
+    watch([query, searchMode], () => (page.value = 1));
+    watch([query, searchMode, searchRevision, photos], ([term, mode], _previous, onCleanup) => {
+        searchMatches.value = new Set();
+        searchFailed.value = false;
+        const modeIndex = metadataSearchModes.indexOf(mode);
+        searching.value = modeIndex !== -1 && term.length >= 3;
+        if (!searching.value) return;
+
+        let current = true;
+        const timer = setTimeout(() => {
+            searchQueue = searchQueue.then(async () => {
+                if (!current) return;
+                try {
+                    const matches = JSON.parse(await AppApi.FindScreenshotsBySearch(term, modeIndex));
+                    if (current) searchMatches.value = new Set(matches);
+                } catch {
+                    if (current) searchFailed.value = true;
+                } finally {
+                    if (current) searching.value = false;
+                }
+            });
+        }, 350);
+        onCleanup(() => {
+            current = false;
+            clearTimeout(timer);
+        });
+    });
     watch(pageCount, (count) => (page.value = Math.min(page.value, count)));
     watch(pagePhotos, (items, _previous, onCleanup) => {
         let current = true;
@@ -235,20 +303,6 @@
         void loadThumbnails();
     });
 
-    watch(preview, async (photo, _previous, onCleanup) => {
-        let current = true;
-        onCleanup(() => (current = false));
-        previewUrl.value = '';
-        previewFailed.value = false;
-        if (!photo) return;
-        try {
-            const url = await AppApi.GetScreenshotAlbumPreview(photo.id, true);
-            if (current) previewUrl.value = url;
-        } catch {
-            if (current) previewFailed.value = true;
-        }
-    });
-
     onMounted(loadPhotos);
     onActivated(loadPhotos);
 
@@ -266,6 +320,43 @@
             loadFailed.value = true;
         } finally {
             loading.value = false;
+        }
+    }
+
+    async function browsePhoto() {
+        try {
+            const path = await openFileDialog({
+                defaultPath: await AppApi.GetVRChatPhotosLocation(),
+                defaultFilter: 'PNG/JPEG (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg',
+                filters: [{ name: 'PNG/JPEG', extensions: ['png', 'jpg', 'jpeg'] }]
+            });
+            if (path) openPhotoPath(path);
+        } catch {
+            toast.error(t('dialog.screenshot_metadata.invalid_file'));
+        }
+    }
+
+    function openDroppedPhoto(event) {
+        const file = event.dataTransfer?.files?.[0];
+        if (!file || event.dataTransfer.files.length !== 1) return;
+        const path = currentlyDroppingFile.value;
+        if (path?.split(/[\\/]/).at(-1) === file.name) openPhotoPath(path);
+    }
+
+    function openPhotoPath(sourceFile) {
+        const fileName = sourceFile.split(/[\\/]/).at(-1);
+        if (!/\.(png|jpe?g)$/i.test(fileName)) {
+            toast.error(t('dialog.screenshot_metadata.invalid_file'));
+            return;
+        }
+        preview.value = photos.value.find((photo) => photo.sourceFile === sourceFile) || { sourceFile, fileName };
+    }
+
+    function navigatePreview(target) {
+        if (typeof target === 'string') {
+            openPhotoPath(target);
+        } else {
+            preview.value = target;
         }
     }
 

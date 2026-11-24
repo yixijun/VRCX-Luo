@@ -3,9 +3,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
+using SixLabors.ImageSharp;
 
 namespace VRCX;
 
@@ -19,27 +21,30 @@ public partial class AppApi
         var fileName = Path.GetFileNameWithoutExtension(path);
         var metadata = new JObject();
 
-        if (!File.Exists(path) || !path.EndsWith(".png"))
+        if (!File.Exists(path))
             return null;
-
-        var files = Directory.GetFiles(Path.GetDirectoryName(path), "*.png");
 
         // Add previous/next file paths to metadata so the screenshot viewer carousel can request metadata for next/previous images in directory
         if (carouselCache)
         {
-            var index = Array.IndexOf(files, path);
+            var files = Directory.GetFiles(Path.GetDirectoryName(path))
+                .Where(file => string.Equals(Path.GetExtension(file), Path.GetExtension(path), StringComparison.OrdinalIgnoreCase))
+                .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            var index = Array.FindIndex(files, file => string.Equals(file, path,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
             if (index > 0)
             {
                 metadata.Add("previousFilePath", files[index - 1]);
             }
-            if (index < files.Length - 1)
+            if (index >= 0 && index < files.Length - 1)
             {
                 metadata.Add("nextFilePath", files[index + 1]);
             }
         }
 
-        using var png = new PNGFile(path, false);
-        metadata.Add("fileResolution", PNGHelper.ReadResolution(png));
+        var dimensions = Image.Identify(path);
+        metadata.Add("fileResolution", $"{dimensions.Width}x{dimensions.Height}");
 
         var creationDate = File.GetCreationTime(path);
         metadata.Add("creationDate", creationDate.ToString("yyyy-MM-dd HH:mm:ss"));
@@ -93,26 +98,16 @@ public partial class AppApi
         });
     }
 
-    public string FindScreenshotsBySearch(string searchQuery, int searchType = 0)
+    public Task<string> FindScreenshotsBySearch(string searchQuery, int searchType = 0)
     {
-        var stopwatch = new Stopwatch();
-        stopwatch.Start();
-
         var searchPath = GetVRChatPhotosLocation();
-        var screenshots = ScreenshotHelper.FindScreenshots(searchQuery, searchPath, (ScreenshotHelper.ScreenshotSearchType)searchType);
-
-        JArray json = new JArray();
-
-        foreach (var screenshot in screenshots)
+        return Task.Run(() =>
         {
-            json.Add(screenshot.SourceFile);
-        }
-
-        stopwatch.Stop();
-
-        logger.Info($"FindScreenshotsBySearch took {stopwatch.ElapsedMilliseconds}ms to complete.");
-
-        return json.ToString();
+            var stopwatch = Stopwatch.StartNew();
+            var screenshots = ScreenshotHelper.FindScreenshots(searchQuery, searchPath, (ScreenshotHelper.ScreenshotSearchType)searchType);
+            logger.Info($"FindScreenshotsBySearch took {stopwatch.ElapsedMilliseconds}ms to complete.");
+            return new JArray(screenshots.Select(screenshot => screenshot.SourceFile)).ToString(Formatting.None);
+        });
     }
 
     public string GetLastScreenshot()
@@ -132,7 +127,7 @@ public partial class AppApi
 
     public bool DeleteScreenshotMetadata(string path)
     {
-        if (string.IsNullOrEmpty(path) || !File.Exists(path) || !path.EndsWith(".png"))
+        if (string.IsNullOrEmpty(path) || !File.Exists(path) || !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
             return false;
 
         try

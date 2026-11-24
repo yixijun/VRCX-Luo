@@ -95,22 +95,22 @@ describe('Tools.vue', () => {
         getString.mockResolvedValue('{}');
     });
 
-    test.each([
-        ['screenshot', 'screenshot-metadata'],
-        ['screenshot_album', 'screenshot-album']
-    ])('clicking %s opens %s', async (tool, route) => {
+    test('opens the single screenshot album tool', async () => {
         const wrapper = mount(Tools);
         await flushPromises();
 
         const screenshotItem = findToolItemByTitle(
             wrapper,
-            `view.tools.pictures.${tool}`
+            'view.tools.pictures.screenshot_album'
         );
 
         expect(screenshotItem).toBeTruthy();
         await screenshotItem.trigger('click');
 
-        expect(push).toHaveBeenCalledWith({ name: route });
+        expect(push).toHaveBeenCalledWith({ name: 'screenshot-album' });
+        expect(
+            findToolItemByTitle(wrapper, 'view.tools.pictures.screenshot')
+        ).toBeUndefined();
     });
 
     test('clicking gallery tool calls showGalleryPage', async () => {

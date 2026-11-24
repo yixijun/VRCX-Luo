@@ -5,6 +5,10 @@ import { collectLayoutKeys } from './navLayoutHelpers';
 
 export const NAV_CONFIG_KEY = 'VRCX_customNavMenuLayoutList';
 
+function currentNavKey(key) {
+    return key === 'tool-screenshot-metadata' ? 'tool-screenshot-album' : key;
+}
+
 export function generateNavFolderId() {
     if (
         typeof crypto !== 'undefined' &&
@@ -72,9 +76,18 @@ export async function loadStoredNavConfig(
         } else if (Array.isArray(parsed?.layout)) {
             layout = parsed.layout;
             hiddenKeys = Array.isArray(parsed.hiddenKeys)
-                ? parsed.hiddenKeys.filter(filterHiddenKey)
+                ? parsed.hiddenKeys.map(currentNavKey).filter(filterHiddenKey)
                 : [];
         }
+        layout = layout.map((entry) => {
+            if (entry?.type === 'item') {
+                return { ...entry, key: currentNavKey(entry.key) };
+            }
+            if (entry?.type === 'folder' && Array.isArray(entry.items)) {
+                return { ...entry, items: entry.items.map(currentNavKey) };
+            }
+            return entry;
+        });
     } catch {
         // keep defaults
     }

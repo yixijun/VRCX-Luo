@@ -1,11 +1,19 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ref } from 'vue';
 
 const mocks = vi.hoisted(() => ({
     list: vi.fn(),
     preview: vi.fn(),
     export: vi.fn(),
-    chooseDestination: vi.fn()
+    chooseDestination: vi.fn(),
+    choosePhoto: vi.fn(),
+    search: vi.fn(),
+    meta: vi.fn(),
+    info: vi.fn(),
+    copy: vi.fn(),
+    confirm: vi.fn(),
+    remove: vi.fn()
 }));
 
 vi.mock('vue-i18n', () => ({
@@ -17,7 +25,31 @@ vi.mock('vue-i18n', () => ({
 }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/services/fileDialogAdapter', () => ({
-    openDirectoryDialog: mocks.chooseDestination
+    openDirectoryDialog: mocks.chooseDestination,
+    openFileDialog: mocks.choosePhoto
+}));
+vi.mock('@/api', () => ({ vrcPlusImageRequest: {} }));
+vi.mock('@/services/accountHub', () => ({ accountHub: {} }));
+vi.mock('@/coordinators/userCoordinator', () => ({ lookupUser: vi.fn() }));
+vi.mock('@/stores', () => ({
+    useVrcxStore: () => ({ currentlyDroppingFile: ref(null) }),
+    useGalleryStore: () => ({ handleGalleryImageAdd: vi.fn() }),
+    useModalStore: () => ({ confirm: mocks.confirm }),
+    useUserStore: () => ({ isLocalUserVrcPlusSupporter: ref(false) })
+}));
+vi.mock('@/components/ui/select', () => ({
+    Select: {
+        props: ['modelValue'],
+        emits: ['update:modelValue'],
+        template: `<select :value="modelValue" @change="$emit('update:modelValue', $event.target.value)"><slot /></select>`
+    },
+    SelectItem: {
+        props: ['value'],
+        template: '<option :value="value"><slot /></option>'
+    },
+    SelectContent: { template: '<slot />' },
+    SelectTrigger: { template: '<template />' },
+    SelectValue: { template: '<template />' }
 }));
 vi.mock('@/components/ui/dialog', () => {
     const container = { template: '<div><slot /></div>' };
@@ -38,11 +70,13 @@ import ScreenshotAlbum from '../ScreenshotAlbum.vue';
 const first = {
     id: '2026-11/first.png',
     fileName: 'first.png',
+    sourceFile: 'C:/Photos/2026-11/first.png',
     modifiedUtc: '2026-11-24T00:00:00Z'
 };
 const second = {
     id: '2026-11/second.png',
     fileName: 'second.png',
+    sourceFile: 'C:/Photos/2026-11/second.png',
     modifiedUtc: '2026-11-23T00:00:00Z'
 };
 
@@ -54,27 +88,75 @@ function button(wrapper, text) {
     return match;
 }
 
+function mountAlbum() {
+    return mount(ScreenshotAlbum, {
+        global: {
+            stubs: {
+                Location: {
+                    props: ['hint'],
+                    template: '<span>{{ hint }}</span>'
+                },
+                DisplayName: {
+                    props: ['hint'],
+                    template: '<span>{{ hint }}</span>'
+                }
+            }
+        }
+    });
+}
+
 describe('ScreenshotAlbum', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mocks.list.mockResolvedValue(JSON.stringify([first, second]));
         mocks.preview.mockResolvedValue('data:image/jpeg;base64,YQ==');
+        mocks.meta.mockResolvedValue(
+            JSON.stringify({
+                world: { id: 'wrld_a', name: 'Test world' },
+                players: [{ id: 'usr_a', displayName: 'Test player' }]
+            })
+        );
+        mocks.info.mockResolvedValue(
+            JSON.stringify({ fileResolution: '1920x1080' })
+        );
         vi.stubGlobal('AppApi', {
             ListScreenshotAlbum: mocks.list,
             GetScreenshotAlbumPreview: mocks.preview,
-            ExportScreenshotAlbum: mocks.export
+            ExportScreenshotAlbum: mocks.export,
+            FindScreenshotsBySearch: mocks.search,
+            GetScreenshotMetadata: mocks.meta,
+            GetExtraScreenshotData: mocks.info,
+            CopyImageToClipboard: mocks.copy,
+            GetVRChatPhotosLocation: () => Promise.resolve('C:/Photos'),
+            GetFileBase64: () => Promise.resolve('YQ=='),
+            DeleteScreenshotMetadata: mocks.remove
         });
     });
 
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
 
     it('opens a larger preview in browse mode and filters by file name', async () => {
-        const wrapper = mount(ScreenshotAlbum);
+        const wrapper = mountAlbum();
         await flushPromises();
         await button(wrapper, first.fileName).trigger('click');
         await flushPromises();
         expect(mocks.preview).toHaveBeenCalledWith(first.id, true);
         expect(wrapper.get('img[alt="first.png"]').exists()).toBe(true);
+        expect(wrapper.text()).toContain('Test world');
+        expect(wrapper.text()).toContain('Test player');
+        expect(wrapper.text()).toContain('1920x1080');
+        await button(wrapper, 'screenshot_metadata.copy_image').trigger(
+            'click'
+        );
+        expect(mocks.copy).toHaveBeenCalledWith(first.sourceFile);
+        await wrapper
+            .get('[aria-label="view.tools.screenshot_album.next_photo"]')
+            .trigger('click');
+        await flushPromises();
+        expect(wrapper.get('img[alt="second.png"]').exists()).toBe(true);
 
         await wrapper.get('input').setValue('SECOND');
         expect(
@@ -91,7 +173,7 @@ describe('ScreenshotAlbum', () => {
         mocks.export.mockResolvedValue(
             JSON.stringify({ exported: 1, failedIds: [second.id] })
         );
-        const wrapper = mount(ScreenshotAlbum);
+        const wrapper = mountAlbum();
         await flushPromises();
         await button(wrapper, 'screenshot_album.select').trigger('click');
         await button(wrapper, first.fileName).trigger('click');
@@ -112,6 +194,70 @@ describe('ScreenshotAlbum', () => {
             button(wrapper, second.fileName).attributes('aria-pressed')
         ).toBe('true');
         expect(wrapper.text()).toContain('screenshot_album.export_result 1 1');
+        wrapper.unmount();
+    });
+
+    it('uses metadata results as selectable album cards for exporting', async () => {
+        vi.useFakeTimers();
+        mocks.search.mockResolvedValue(JSON.stringify([second.sourceFile]));
+        mocks.chooseDestination.mockResolvedValue('C:/export');
+        mocks.export.mockResolvedValue(
+            JSON.stringify({ exported: 1, failedIds: [] })
+        );
+        const wrapper = mountAlbum();
+        await flushPromises();
+        await wrapper.get('select').setValue('world_name');
+        await wrapper.get('input').setValue('Test world');
+        await vi.advanceTimersByTimeAsync(350);
+
+        expect(mocks.search).toHaveBeenCalledWith('Test world', 2);
+        expect(
+            wrapper
+                .findAll('button')
+                .some((item) => item.text().includes(first.fileName))
+        ).toBe(false);
+        await button(wrapper, 'screenshot_album.select').trigger('click');
+        await button(wrapper, 'screenshot_album.select_page').trigger('click');
+        await button(wrapper, 'screenshot_album.export').trigger('click');
+        await flushPromises();
+        expect(mocks.export).toHaveBeenCalledWith(
+            JSON.stringify([second.id]),
+            'C:/export'
+        );
+        wrapper.unmount();
+    });
+
+    it('opens a manually selected image outside the album', async () => {
+        mocks.choosePhoto.mockResolvedValue('D:/Other/outside.jpg');
+        const wrapper = mountAlbum();
+        await flushPromises();
+        await button(wrapper, 'screenshot_metadata.browse').trigger('click');
+        await flushPromises();
+        expect(
+            wrapper.get('img[alt="outside.jpg"]').attributes('src')
+        ).toContain('data:image/jpeg;base64,');
+        expect(mocks.info).toHaveBeenCalledWith('D:/Other/outside.jpg', true);
+        wrapper.unmount();
+    });
+
+    it('confirms metadata removal and reloads the open details', async () => {
+        mocks.confirm.mockResolvedValue({ ok: true });
+        mocks.remove.mockResolvedValue(true);
+        const wrapper = mountAlbum();
+        await flushPromises();
+        await button(wrapper, first.fileName).trigger('click');
+        await flushPromises();
+        mocks.meta.mockResolvedValue(JSON.stringify({ error: 'No metadata' }));
+        await button(wrapper, 'screenshot_metadata.delete_metadata').trigger(
+            'click'
+        );
+        await flushPromises();
+        expect(mocks.confirm).toHaveBeenCalledWith(
+            expect.objectContaining({ destructive: true })
+        );
+        expect(mocks.remove).toHaveBeenCalledWith(first.sourceFile);
+        expect(wrapper.text()).toContain('screenshot_album.no_metadata');
+        expect(wrapper.get('img[alt="first.png"]').exists()).toBe(true);
         wrapper.unmount();
     });
 });

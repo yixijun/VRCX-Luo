@@ -23,7 +23,11 @@ public sealed class ScreenshotAlbumTests : IDisposable
         var photos = ScreenshotAlbum.List(Source);
 
         Assert.Collection(photos,
-            photo => Assert.Equal(Path.Combine("2026-11", "newer.jpg"), photo.Id),
+            photo =>
+            {
+                Assert.Equal(Path.Combine("2026-11", "newer.jpg"), photo.Id);
+                Assert.Equal(newer, photo.SourceFile);
+            },
             photo => Assert.Equal(Path.Combine("2026-10", "older.PNG"), photo.Id));
     }
 

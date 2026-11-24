@@ -19,16 +19,6 @@ const toolDefinitions = [
         action: { type: 'route', routeName: 'screenshot-album' }
     },
     {
-        key: 'screenshot-metadata',
-        category: 'image',
-        iconKey: 'camera',
-        navIcon: 'ri-camera-line',
-        titleKey: 'view.tools.pictures.screenshot',
-        descriptionKey: 'view.tools.pictures.screenshot_description',
-        navEligible: true,
-        action: { type: 'route', routeName: 'screenshot-metadata' }
-    },
-    {
         key: 'gallery',
         category: 'image',
         iconKey: 'image',

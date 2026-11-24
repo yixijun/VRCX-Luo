@@ -142,6 +142,13 @@ namespace VRCX
             return null;
         }
 
+        public void RemoveMetadata(string filePath)
+        {
+            using var command = new SQLiteCommand("DELETE FROM cache WHERE file_path = @FilePath", _sqlite);
+            command.Parameters.AddWithValue("@FilePath", filePath);
+            command.ExecuteNonQuery();
+        }
+
         public void Close()
         {
             _sqlite.Close();
