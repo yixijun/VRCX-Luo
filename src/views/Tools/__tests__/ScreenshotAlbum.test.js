@@ -240,7 +240,7 @@ describe('ScreenshotAlbum', () => {
         wrapper.unmount();
     });
 
-    it('uses metadata results as selectable album cards for exporting', async () => {
+    it('uses single-character metadata matches as selectable album cards for exporting', async () => {
         vi.useFakeTimers();
         mocks.search.mockResolvedValue(JSON.stringify([second.sourceFile]));
         mocks.chooseDestination.mockResolvedValue('C:/export');
@@ -250,10 +250,12 @@ describe('ScreenshotAlbum', () => {
         const wrapper = mountAlbum();
         await flushPromises();
         await wrapper.get('select').setValue('world_name');
-        await wrapper.get('input').setValue('Test world');
+        await vi.advanceTimersByTimeAsync(350);
+        expect(mocks.search).not.toHaveBeenCalled();
+        await wrapper.get('input').setValue(' 界 ');
         await vi.advanceTimersByTimeAsync(350);
 
-        expect(mocks.search).toHaveBeenCalledWith('Test world', 2);
+        expect(mocks.search).toHaveBeenCalledWith('界', 2);
         expect(
             wrapper
                 .findAll('button')

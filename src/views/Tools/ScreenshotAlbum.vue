@@ -216,19 +216,7 @@
         <p
             v-else-if="!pagePhotos.length && !loadFailed && !searchFailed"
             class="rounded-lg border py-10 text-center text-sm text-muted-foreground">
-            {{
-                t(
-                    key(
-                        metadataPrompt
-                            ? 'search_min_length'
-                            : search.trim()
-                              ? 'no_matches'
-                              : starredOnly
-                                ? 'no_starred'
-                                : 'empty'
-                    )
-                )
-            }}
+            {{ t(key(query ? 'no_matches' : starredOnly ? 'no_starred' : 'empty')) }}
         </p>
         <section v-for="group in photoGroups" :key="group.day" :data-album-day="group.day" class="space-y-2">
             <h2 v-if="viewMode === 'timeline'" class="border-b pb-1.5 text-sm font-semibold">
@@ -423,9 +411,6 @@
     );
 
     const query = computed(() => search.value.trim());
-    const metadataPrompt = computed(
-        () => searchMode.value !== 'file' && query.value.length > 0 && query.value.length < 3
-    );
     const searchPlaceholder = computed(() =>
         searchMode.value === 'file'
             ? t(key('search'))
@@ -475,7 +460,7 @@
         searchMatches.value = new Set();
         searchFailed.value = false;
         const modeIndex = metadataSearchModes.indexOf(mode);
-        searching.value = modeIndex !== -1 && term.length >= 3;
+        searching.value = modeIndex !== -1 && term !== '';
         if (!searching.value) return;
 
         let current = true;
