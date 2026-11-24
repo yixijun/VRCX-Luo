@@ -72,8 +72,8 @@ function openDiscordProfile(discordId) {
 
 // #region | App: Random unsorted app methods, data structs, API functions, and an API feedback/file analysis event
 
-function openFolderGeneric(path) {
-    AppApi.OpenFolderAndSelectItem(path, true);
+function openFolderGeneric(path, isFolder = true) {
+    AppApi.OpenFolderAndSelectItem(path, isFolder);
 }
 
 export {

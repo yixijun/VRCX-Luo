@@ -39,10 +39,12 @@ describe('updateCheckTask', () => {
     test('always backs up but skips update checks when mode is Off', () => {
         const checkForVRCXUpdate = vi.fn();
         const tryAutoBackupVrcRegistry = vi.fn();
+        const tryAutoBackupAccountDatabase = vi.fn();
         const task = createUpdateCheckTask({
             getAutoUpdateMode: () => 'Off',
             checkForVRCXUpdate,
             tryAutoBackupVrcRegistry,
+            tryAutoBackupAccountDatabase,
             interval: APP_UPDATE_CHECK_SECONDS
         });
 
@@ -52,5 +54,6 @@ describe('updateCheckTask', () => {
 
         expect(checkForVRCXUpdate).not.toHaveBeenCalled();
         expect(tryAutoBackupVrcRegistry).toHaveBeenCalledTimes(1);
+        expect(tryAutoBackupAccountDatabase).toHaveBeenCalledTimes(1);
     });
 });

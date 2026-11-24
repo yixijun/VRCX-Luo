@@ -1,6 +1,14 @@
 <template>
     <BackupManagerDialog v-model:open="open" :title="t(key('account_backup'))" :table="table" :loading="loading">
         <template #settings>
+            <div class="mb-2 flex items-center justify-between gap-6 text-xs">
+                <label for="account-database-auto-backup">{{ t(key('account_backup_auto')) }}</label>
+                <Switch
+                    id="account-database-auto-backup"
+                    :model-value="autoBackupEnabled"
+                    :disabled="!autoBackupReady || savingAutoBackup"
+                    @update:modelValue="updateAutoBackup" />
+            </div>
             <p class="text-sm text-muted-foreground">{{ t(key('account_backup_description')) }}</p>
         </template>
         <template #secondary-actions>
@@ -23,7 +31,14 @@
     import { useI18n } from 'vue-i18n';
     import { toast } from 'vue-sonner';
     import { Button } from '@/components/ui/button';
+    import { Switch } from '@/components/ui/switch';
     import { useVrcxVueTable } from '@/lib/table/useVrcxVueTable';
+    import {
+        accountDatabaseBackupRevision,
+        getAccountDatabaseAutoBackup,
+        setAccountDatabaseAutoBackup,
+        tryAutomaticAccountDatabaseBackup
+    } from '@/services/accountDatabaseAutoBackup';
     import sqliteService from '@/services/sqlite';
     import { watchState } from '@/services/watchState';
     import { openFolderGeneric } from '@/shared/utils';
@@ -39,6 +54,9 @@
     const rows = ref([]);
     const loading = ref(false);
     const busy = ref(false);
+    const autoBackupEnabled = ref(false);
+    const autoBackupReady = ref(false);
+    const savingAutoBackup = ref(false);
     let listRevision = 0;
 
     const { table } = useVrcxVueTable({
@@ -46,7 +64,7 @@
         get data() {
             return rows.value;
         },
-        columns: createColumns({ onShowFile: (row) => openFolderGeneric(row.path) }),
+        columns: createColumns({ onShowFile: (row) => openFolderGeneric(row.path, false) }),
         getRowId: (row) => row.path,
         enablePagination: false,
         initialSorting: [{ id: 'date', desc: true }]
@@ -64,7 +82,11 @@
         try {
             const result = await SQLite.ListAccountDatabaseBackups(scope);
             if (revision === listRevision && open.value && isCurrentAccount(scope)) {
-                rows.value = JSON.parse(result).map(({ Name, Date, Path }) => ({ name: Name, date: Date, path: Path }));
+                rows.value = JSON.parse(result).map(({ Name, Date, Path, Automatic }) => ({
+                    name: Automatic ? t(key('account_backup_auto_name')) : Name,
+                    date: Date,
+                    path: Path
+                }));
             }
         } catch (error) {
             if (revision === listRevision && open.value) {
@@ -78,8 +100,23 @@
 
     watch(
         open,
-        (visible) => {
+        (visible, _previous, onCleanup) => {
+            autoBackupReady.value = false;
             if (visible) {
+                const scope = sqliteService.scope;
+                if (!isCurrentAccount(scope)) return;
+                let cancelled = false;
+                onCleanup(() => { cancelled = true; });
+                void getAccountDatabaseAutoBackup(scope)
+                    .then((enabled) => {
+                        if (cancelled || !isCurrentAccount(scope)) return;
+                        autoBackupEnabled.value = enabled;
+                        autoBackupReady.value = true;
+                    })
+                    .catch((error) => {
+                        console.error('[AccountDatabase] Could not load automatic backup setting', error);
+                        if (!cancelled && isCurrentAccount(scope)) toast.error(t(key('account_backup_auto_load_failed')));
+                    });
                 void loadBackups();
             } else {
                 listRevision++;
@@ -90,12 +127,32 @@
         { immediate: true }
     );
 
+    watch(accountDatabaseBackupRevision, loadBackups);
+
     watch(
         () => watchState.isLoggedIn,
         (loggedIn) => {
             if (!loggedIn) open.value = false;
         }
     );
+
+    async function updateAutoBackup(enabled) {
+        const scope = sqliteService.scope;
+        if (!isCurrentAccount(scope) || !autoBackupReady.value || savingAutoBackup.value) return;
+        savingAutoBackup.value = true;
+        try {
+            await setAccountDatabaseAutoBackup(scope, enabled);
+            if (isCurrentAccount(scope)) {
+                autoBackupEnabled.value = enabled;
+                if (enabled) void tryAutomaticAccountDatabaseBackup();
+            }
+        } catch (error) {
+            console.error('[AccountDatabase] Could not save automatic backup setting', error);
+            toast.error(t(key('account_backup_auto_save_failed')));
+        } finally {
+            savingAutoBackup.value = false;
+        }
+    }
 
     async function createBackup() {
         const scope = sqliteService.scope;
@@ -116,7 +173,7 @@
             }
             const path = await SQLite.BackupAccountDatabase(scope, value.trim());
             toast.success(t(key('account_backup_success')), {
-                action: { label: t(key('account_backup_show')), onClick: () => openFolderGeneric(path) }
+                action: { label: t(key('account_backup_show')), onClick: () => openFolderGeneric(path, false) }
             });
             await loadBackups();
         } catch (error) {

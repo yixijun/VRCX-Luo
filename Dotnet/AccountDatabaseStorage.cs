@@ -33,6 +33,9 @@ namespace VRCX
         private static readonly Regex AccountBackupFile = new(
             @"\Aaccount-(?<date>[0-9]{8}-[0-9]{6})-(?<name>[\p{L}\p{M}\p{N} _.()-]{1,80})-[a-f0-9]{8}\.sqlite3\z",
             RegexOptions.Compiled);
+        private static readonly Regex AutomaticBackupFile = new(
+            @"\Aaccount-auto-[a-f0-9]{64}-(?<date>[0-9]{8}-[0-9]{6})-[a-f0-9]{8}\.sqlite3\z",
+            RegexOptions.Compiled);
         private static readonly string[] OwnedTables =
         {
             "feed_gps", "feed_status", "feed_bio", "feed_avatar", "feed_online_offline",
@@ -60,6 +63,12 @@ namespace VRCX
         {
             EnsureBackup();
             return BackupPath;
+        }
+
+        internal string GetArchiveDirectory()
+        {
+            Directory.CreateDirectory(root);
+            return root;
         }
 
         internal string GetAccountBackupSource(string scope)
@@ -97,10 +106,48 @@ namespace VRCX
             var folder = Path.Combine(Path.GetDirectoryName(sourcePath), "backups");
             if (!Directory.Exists(folder)) return [];
 
-            var backups = new List<AccountBackupEntry>();
-            foreach (var path in Directory.EnumerateFiles(folder, "account-*.sqlite3"))
+            return ReadAccountBackups(folder, "account-*.sqlite3", AccountBackupFile, userId, endpoint)
+                .Concat(ReadAutomaticBackups(folder, userId, endpoint))
+                .OrderByDescending(entry => entry.Date).ThenBy(entry => entry.Path, StringComparer.Ordinal).ToArray();
+        }
+
+        internal static string RunAutomaticAccountBackup(string sourcePath, string userId, string endpoint, DateTime now)
+        {
+            var folder = Path.Combine(Path.GetDirectoryName(sourcePath), "backups");
+            var previous = Directory.Exists(folder) ? ReadAutomaticBackups(folder, userId, endpoint).ToArray() : [];
+            string created = null;
+            if (!previous.Any(entry => entry.Date <= now && entry.Date > now.AddDays(-3)))
             {
-                var match = AccountBackupFile.Match(Path.GetFileName(path));
+                Directory.CreateDirectory(folder);
+                var timestamp = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                var backupId = Guid.NewGuid().ToString("N")[..8];
+                created = Path.Combine(folder, $"account-auto-{AccountKey(userId, endpoint)}-{timestamp}-{backupId}.sqlite3");
+                using var source = OpenDatabase(sourcePath, true);
+                WriteVerifiedBackup(source, created);
+            }
+
+            foreach (var entry in previous.Where(entry => entry.Date < now.AddDays(-14)))
+            {
+                try { File.Delete(entry.Path); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // The next scheduled pass can retry cleanup.
+                }
+            }
+            return created;
+        }
+
+        private static IEnumerable<AccountBackupEntry> ReadAutomaticBackups(string folder, string userId, string endpoint) =>
+            ReadAccountBackups(folder, $"account-auto-{AccountKey(userId, endpoint)}-*.sqlite3",
+                AutomaticBackupFile, userId, endpoint, automatic: true);
+
+        private static IEnumerable<AccountBackupEntry> ReadAccountBackups(
+            string folder, string searchPattern, Regex pattern, string userId, string endpoint, bool automatic = false)
+        {
+            var backups = new List<AccountBackupEntry>();
+            foreach (var path in Directory.EnumerateFiles(folder, searchPattern))
+            {
+                var match = pattern.Match(Path.GetFileName(path));
                 if (!match.Success || !DateTime.TryParseExact(match.Groups["date"].Value, "yyyyMMdd-HHmmss",
                         CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date))
                     continue;
@@ -112,17 +159,18 @@ namespace VRCX
                     if (Convert.ToInt64(Scalar(backup,
                             "SELECT COUNT(*) FROM account_storage_owner WHERE id = 1 AND user_id = @user AND endpoint = @endpoint",
                             ("@user", userId), ("@endpoint", endpoint))) == 1)
-                        backups.Add(new AccountBackupEntry(match.Groups["name"].Value, date, path));
+                        backups.Add(new AccountBackupEntry(automatic ? "Auto Backup" : match.Groups["name"].Value,
+                            date, path, automatic));
                 }
                 catch (Exception error) when (error is SQLiteException or IOException or UnauthorizedAccessException)
                 {
                     // A backup might have been moved, removed, or replaced outside the app.
                 }
             }
-            return backups.OrderByDescending(entry => entry.Date).ThenBy(entry => entry.Path, StringComparer.Ordinal).ToArray();
+            return backups;
         }
 
-        internal sealed record AccountBackupEntry(string Name, DateTime Date, string Path);
+        internal sealed record AccountBackupEntry(string Name, DateTime Date, string Path, bool Automatic);
 
         private static void WriteVerifiedBackup(SQLiteConnection source, string path)
         {

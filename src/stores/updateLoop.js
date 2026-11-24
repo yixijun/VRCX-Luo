@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { watch } from 'vue';
+import { tryAutomaticAccountDatabaseBackup } from '../services/accountDatabaseAutoBackup';
 import { database } from '../services/database';
 import { groupRequest } from '../api';
 import { runRefreshFriendsListFlow } from '../coordinators/friendSyncCoordinator';
@@ -76,7 +77,8 @@ export const useUpdateLoopStore = defineStore('UpdateLoop', () => {
     const updateCheckTask = createUpdateCheckTask({
         getAutoUpdateMode: () => vrcxUpdaterStore.autoUpdateVRCX,
         checkForVRCXUpdate: () => vrcxUpdaterStore.checkForVRCXUpdate(),
-        tryAutoBackupVrcRegistry: () => vrcxStore.tryAutoBackupVrcRegistry()
+        tryAutoBackupVrcRegistry: () => vrcxStore.tryAutoBackupVrcRegistry(),
+        tryAutoBackupAccountDatabase: tryAutomaticAccountDatabaseBackup
     });
     const discordTask = createDiscordTask({
         isActive: () => discordPresenceSettingsStore.discordActive,
@@ -126,12 +128,13 @@ export const useUpdateLoopStore = defineStore('UpdateLoop', () => {
 
     watch(
         () => watchState.isLoggedIn,
-        () => {
+        (loggedIn) => {
             currentUserTask.reset();
             friendSyncTask.reset();
             nonFriendSyncTask.reset();
             groupInstanceTask.reset();
             inventoryNotificationTask.reset();
+            if (loggedIn) void tryAutomaticAccountDatabaseBackup();
         },
         { flush: 'sync' }
     );

@@ -222,51 +222,28 @@ namespace VRCX
         public override void OpenFolderAndSelectItem(string path, bool isFolder = false)
         {
             path = Path.GetFullPath(path);
-            // I don't think it's quite meant for it, but SHOpenFolderAndSelectItems can open folders by passing the folder path as the item to select, as a child to itself, somehow. So we'll check to see if 'path' is a folder as well.
-            if (!File.Exists(path) && !Directory.Exists(path))
-                return;
-
-            var folderPath = isFolder ? path : Path.GetDirectoryName(path);
-            IntPtr pidlFolder;
-            IntPtr pidlFile;
-            uint psfgaoOut;
-
-            // Convert our managed strings to PIDLs. PIDLs are essentially pointers to the actual file system objects, separate from the "display name", which is the human-readable path to the file/folder. We're parsing the display name into a PIDL here.
-            // The windows shell uses PIDLs to identify objects in winapi calls, so we'll need to use them to open the folder and select the file. Cool stuff!
-            var result = WinApi.SHParseDisplayName(folderPath, IntPtr.Zero, out pidlFolder, 0, out psfgaoOut);
-            if (result != 0)
+            if (Directory.Exists(path))
             {
                 OpenFolderAndSelectItemFallback(path);
                 return;
             }
-
-            result = WinApi.SHParseDisplayName(path, IntPtr.Zero, out pidlFile, 0, out psfgaoOut);
-            if (result != 0)
+            if (!File.Exists(path)) return;
+            if (isFolder)
             {
-                // Free the PIDL we allocated earlier if we failed to parse the display name of the file.
-                Marshal.FreeCoTaskMem(pidlFolder);
-                OpenFolderAndSelectItemFallback(path);
+                OpenFolderAndSelectItemFallback(Path.GetDirectoryName(path));
                 return;
             }
 
-            IntPtr[] files = { pidlFile };
-
-            try
+            if (WinApi.SHParseDisplayName(path, IntPtr.Zero, out var item, 0, out _) == 0)
             {
-                // Open the containing folder and select our file. SHOpenFolderAndSelectItems will respect existing explorer instances, open a new one if none exist, will properly handle paths > 120 chars, and work with third-party filesystem viewers that hook into winapi calls.
-                // It can select multiple items, but we only need to select one. 
-                WinApi.SHOpenFolderAndSelectItems(pidlFolder, (uint)files.Length, files, 0);
+                try
+                {
+                    // With an empty selection array, Explorer reveals the item identified by the full PIDL.
+                    if (WinApi.SHOpenFolderAndSelectItems(item, 0, null, 0) == 0) return;
+                }
+                finally { Marshal.FreeCoTaskMem(item); }
             }
-            catch
-            {
-                OpenFolderAndSelectItemFallback(path);
-            }
-            finally
-            {
-                // Free the PIDLs we allocated earlier
-                Marshal.FreeCoTaskMem(pidlFolder);
-                Marshal.FreeCoTaskMem(pidlFile);
-            }
+            OpenFolderAndSelectItemFallback(path);
         }
 
         private void OpenFolderAndSelectItemFallback(string path)
@@ -276,7 +253,7 @@ namespace VRCX
 
             if (Directory.Exists(path))
             {
-                Process.Start("explorer.exe", path);
+                Process.Start("explorer.exe", $"\"{path}\"");
             }
             else
             {

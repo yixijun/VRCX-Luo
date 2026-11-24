@@ -11,6 +11,7 @@ namespace VRCX
     {
         public static SQLite Instance;
         private readonly ReaderWriterLockSlim m_ConnectionLock;
+        private readonly object m_AutomaticBackupLock = new();
         private SQLiteConnection m_LegacyConnection;
         private AccountDatabaseStorage m_Accounts;
 
@@ -73,6 +74,13 @@ namespace VRCX
             finally { m_ConnectionLock.ExitWriteLock(); }
         }
 
+        public string GetAccountArchiveDirectory()
+        {
+            m_ConnectionLock.EnterReadLock();
+            try { return m_Accounts.GetArchiveDirectory(); }
+            finally { m_ConnectionLock.ExitReadLock(); }
+        }
+
         public Task<string> BackupAccountDatabase(string scope, string name) => Task.Run(() =>
         {
             string sourcePath;
@@ -96,6 +104,24 @@ namespace VRCX
             finally { m_ConnectionLock.ExitReadLock(); }
 
             return JsonSerializer.Serialize(AccountDatabaseStorage.ListAccountBackups(sourcePath, owner.UserId, owner.Endpoint));
+        });
+
+        public Task<string?> RunAutomaticAccountDatabaseBackup(string scope) => Task.Run(() =>
+        {
+            lock (m_AutomaticBackupLock)
+            {
+                string sourcePath;
+                (string UserId, string Endpoint) owner;
+                m_ConnectionLock.EnterReadLock();
+                try
+                {
+                    sourcePath = m_Accounts.GetAccountBackupSource(scope);
+                    owner = m_Accounts.GetAccountBackupOwner(scope);
+                }
+                finally { m_ConnectionLock.ExitReadLock(); }
+
+                return AccountDatabaseStorage.RunAutomaticAccountBackup(sourcePath, owner.UserId, owner.Endpoint, DateTime.UtcNow);
+            }
         });
 
         internal void ArchiveGameLogs(IEnumerable<ArchivedGameLog> entries)

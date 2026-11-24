@@ -112,6 +112,38 @@ public sealed class AccountDatabaseStorageTests : IDisposable
     }
 
     [Fact]
+    public void AutomaticBackupsRunEveryThreeDaysAndOnlyExpireTheCurrentAccountsAutomaticBackups()
+    {
+        using var storage = new AccountDatabaseStorage(Path.Combine(folder, "missing.sqlite3"), null);
+        var endpoint = AccountDatabaseStorage.OfficialEndpoint;
+        var a = storage.GetAccountBackupSource(storage.OpenAccount(AccountA, endpoint));
+        var b = storage.GetAccountBackupSource(storage.OpenAccount(AccountB, endpoint));
+        var now = new DateTime(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
+
+        var expired = AccountDatabaseStorage.RunAutomaticAccountBackup(a, AccountA, endpoint, now.AddDays(-15));
+        var otherAccount = AccountDatabaseStorage.RunAutomaticAccountBackup(b, AccountB, endpoint, now.AddDays(-15));
+        var manualBackup = AccountDatabaseStorage.CreateAccountBackup(a, "Auto Backup");
+        Assert.Null(AccountDatabaseStorage.RunAutomaticAccountBackup(a, AccountA, endpoint, now.AddDays(-14)));
+
+        var retained = AccountDatabaseStorage.RunAutomaticAccountBackup(a, AccountA, endpoint, now.AddDays(-12));
+        var latest = AccountDatabaseStorage.RunAutomaticAccountBackup(a, AccountA, endpoint, now);
+        Assert.False(File.Exists(expired));
+        Assert.True(File.Exists(retained));
+        Assert.True(File.Exists(otherAccount));
+        Assert.Null(AccountDatabaseStorage.RunAutomaticAccountBackup(a, AccountA, endpoint, now.AddDays(2)));
+        Assert.True(File.Exists(retained));
+
+        var backups = AccountDatabaseStorage.ListAccountBackups(a, AccountA, endpoint);
+        Assert.Equal(new[] { latest, retained }, backups.Where(backup => backup.Automatic).Select(backup => backup.Path));
+        Assert.Equal(manualBackup, Assert.Single(backups, backup => !backup.Automatic).Path);
+        Assert.Null(AccountDatabaseStorage.RunAutomaticAccountBackup(a, AccountA, endpoint, now.AddDays(3).AddSeconds(-1)));
+        Assert.False(File.Exists(retained));
+        Assert.NotNull(AccountDatabaseStorage.RunAutomaticAccountBackup(a, AccountA, endpoint, now.AddDays(3)));
+        Assert.True(File.Exists(manualBackup));
+        Assert.Equal(Path.GetDirectoryName(storage.BackupPath), storage.GetArchiveDirectory());
+    }
+
+    [Fact]
     public void BacksUpWalAndMigratesOnlyProvenRowsIntoSeparateFiles()
     {
         var path = Path.Combine(folder, "old.sqlite3");

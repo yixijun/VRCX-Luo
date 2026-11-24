@@ -146,4 +146,12 @@ describe('appActions utils', () => {
             true
         );
     });
+
+    test('selects a file in its folder when requested', () => {
+        openFolderGeneric('C:/archive/backups/example.sqlite3', false);
+        expect(AppApi.OpenFolderAndSelectItem).toHaveBeenCalledWith(
+            'C:/archive/backups/example.sqlite3',
+            false
+        );
+    });
 });

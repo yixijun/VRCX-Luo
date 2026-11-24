@@ -494,7 +494,7 @@
 
     async function openAccountArchive() {
         try {
-            openFolderGeneric(await SQLite.GetLegacyBackupPath());
+            openFolderGeneric(await SQLite.GetAccountArchiveDirectory());
         } catch (error) {
             console.error('[AccountDatabase] Could not open the account archive', error);
             toast.error(t('message.database.upgrade_failed_title'));

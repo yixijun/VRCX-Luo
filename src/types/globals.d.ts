@@ -170,7 +170,9 @@ declare global {
         MigrateAccount: (scope: string, primary?: boolean) => Promise<void>;
         GetLegacyBackupPath: () => Promise<string>;
         BackupAccountDatabase(scope: string, name: string): Promise<string>;
+        GetAccountArchiveDirectory(): Promise<string>;
         ListAccountDatabaseBackups(scope: string): Promise<string>;
+        RunAutomaticAccountDatabaseBackup(scope: string): Promise<string | null>;
         Execute: (sql: string, args?: object | null, scope?: string) => Promise<any[]>;
         ExecuteJson: (sql: string, args?: object | null, scope?: string) => Promise<string>;
         ExecuteNonQuery: (sql: string, args?: object | null, scope?: string) => Promise<number>;

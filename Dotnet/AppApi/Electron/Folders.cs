@@ -264,21 +264,25 @@ namespace VRCX
 
         public override void OpenFolderAndSelectItem(string path, bool isFolder = false)
         {
-            if (!File.Exists(path) && !Directory.Exists(path))
+            path = Path.GetFullPath(path);
+            var isDirectory = Directory.Exists(path);
+            if (!isDirectory && !File.Exists(path))
                 return;
 
-            string directoryPath = isFolder ? path : Path.GetDirectoryName(path);
+            string directoryPath = isDirectory ? path : Path.GetDirectoryName(path);
+            var openDirectory = $"\"{directoryPath}\"";
+            var showItem = isFolder || isDirectory ? openDirectory : $"--select \"{path}\"";
             var commandAttempt = new Dictionary<string, string>
             {
-                { "nautilus", $"\"{path}\"" },
-                { "nemo", $"\"{path}\"" },
-                { "thunar", $"\"{path}\"" },
-                { "caja", $"--select \"{path}\"" },
-                { "pcmanfm-qt", $"\"{directoryPath}\"" },
-                { "pcmanfm", $"\"{directoryPath}\"" },
-                { "dolphin", $"--select \"{path}\"" },
-                { "konqueror", $"--select \"{path}\"" },
-                { "xdg-open", $"\"{directoryPath}\"" }
+                { "nautilus", openDirectory },
+                { "nemo", openDirectory },
+                { "thunar", openDirectory },
+                { "caja", showItem },
+                { "pcmanfm-qt", openDirectory },
+                { "pcmanfm", openDirectory },
+                { "dolphin", showItem },
+                { "konqueror", showItem },
+                { "xdg-open", openDirectory }
             };
 
             foreach (var command in commandAttempt)
