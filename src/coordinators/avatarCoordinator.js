@@ -107,6 +107,9 @@ export function showAvatarDialog(avatarId, options = {}) {
     D.cacheLocked = false;
     D.cachePath = '';
     D.fileAnalysis = {};
+    D.analysisLoading = true;
+    const analysis = D.fileAnalysis;
+    const isCurrent = () => D.fileAnalysis === analysis && D.id === avatarId;
     D.isQuestFallback = false;
     D.isPC = false;
     D.isQuest = false;
@@ -125,7 +128,9 @@ export function showAvatarDialog(avatarId, options = {}) {
     if (typeof ref2 !== 'undefined') {
         D.ref = ref2;
         uiStore.setDialogCrumbLabel('avatar', D.id, D.ref?.name || D.id);
-        nextTick(() => (D.loading = false));
+        nextTick(() => {
+            if (isCurrent()) D.loading = false;
+        });
     }
     const loadAvatarRequest = forceRefresh
         ? avatarRequest.getAvatar({ avatarId })
@@ -133,6 +138,7 @@ export function showAvatarDialog(avatarId, options = {}) {
     loadAvatarRequest
         .then((args) => {
             const ref = applyAvatar(args.json);
+            if (!isCurrent()) return;
             D.ref = ref;
             uiStore.setDialogCrumbLabel('avatar', D.id, D.ref?.name || D.id);
             avatarStore.getAvatarGallery(avatarId);
@@ -155,12 +161,16 @@ export function showAvatarDialog(avatarId, options = {}) {
                     break;
                 }
             }
-            if (Object.keys(D.fileAnalysis).length === 0) {
-                getBundleDateSize(ref);
-            }
+            void getBundleDateSize(ref)
+                .catch(() => {})
+                .finally(() => {
+                    if (isCurrent()) D.analysisLoading = false;
+                });
         })
         .catch((err) => {
+            if (!isCurrent()) return;
             D.loading = false;
+            D.analysisLoading = false;
             D.id = null;
             D.visible = false;
             uiStore.jumpBackDialogCrumb();
@@ -168,7 +178,9 @@ export function showAvatarDialog(avatarId, options = {}) {
             throw err;
         })
         .finally(() => {
-            nextTick(() => (D.loading = false));
+            nextTick(() => {
+                if (isCurrent()) D.loading = false;
+            });
         });
 }
 

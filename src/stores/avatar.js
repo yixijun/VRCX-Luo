@@ -38,6 +38,7 @@ export const useAvatarStore = defineStore('Avatar', () => {
         cacheLocked: false,
         cachePath: '',
         fileAnalysis: {},
+        analysisLoading: false,
         timeSpent: 0
     });
     const avatarHistory = ref([]);

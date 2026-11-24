@@ -586,6 +586,13 @@
                         </div>
                     </div>
                 </template>
+                <template #Performance>
+                    <AvatarPerformanceTab
+                        :key="avatarDialog.id"
+                        :analysis="avatarDialog.fileAnalysis"
+                        :platform-info="avatarDialog.platformInfo"
+                        :loading="avatarDialog.loading || avatarDialog.analysisLoading" />
+                </template>
                 <template #JSON>
                     <DialogJsonTab
                         :tree-data="treeData"
@@ -702,6 +709,7 @@
     import DialogJsonTab from '../DialogJsonTab.vue';
     import ImageCropDialog from '../ImageCropDialog.vue';
     import { showUserDialog } from '../../../coordinators/userCoordinator';
+    import AvatarPerformanceTab from './AvatarPerformanceTab.vue';
     import SetAvatarStylesDialog from './SetAvatarStylesDialog.vue';
     import SetAvatarTagsDialog from './SetAvatarTagsDialog.vue';
     import { AppDebug } from '@/services/appConfig';
@@ -783,6 +791,7 @@
 
     const avatarDialogTabs = computed(() => [
         { value: 'Info', label: t('dialog.avatar.info.header') },
+        { value: 'Performance', label: t('dialog.avatar.performance.header') },
         { value: 'JSON', label: t('dialog.avatar.json.header') }
     ]);
 

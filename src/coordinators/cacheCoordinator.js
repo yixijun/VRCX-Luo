@@ -119,6 +119,7 @@ async function getBundleDateSize(ref) {
     ).sdkUnityVersion;
     const avatarStore = useAvatarStore();
     const { avatarDialog } = storeToRefs(avatarStore);
+    const avatarAnalysis = avatarDialog.value.id === ref.id ? avatarDialog.value.fileAnalysis : null;
     const worldStore = useWorldStore();
     const { worldDialog } = storeToRefs(worldStore);
     const instanceStore = useInstanceStore();
@@ -159,10 +160,9 @@ async function getBundleDateSize(ref) {
         if (!fileId || !version) {
             continue;
         }
-        const args = await queryRequest.fetch('fileAnalysis', {
-            fileId,
-            version,
-            variant
+        const args = await queryRequest.fetch('fileAnalysis', { fileId, version, variant }).catch((error) => {
+            if (error.status === 202 || error.status === 404) return null;
+            throw error;
         });
         if (!args?.json?.success) {
             continue;
@@ -180,9 +180,8 @@ async function getBundleDateSize(ref) {
         }
         bundleJson[platform] = json;
 
-        if (avatarDialog.value.id === ref.id) {
-            // update avatar dialog
-            avatarDialog.value.fileAnalysis[platform] = json;
+        if (avatarAnalysis && avatarDialog.value.id === ref.id && avatarDialog.value.fileAnalysis === avatarAnalysis) {
+            avatarAnalysis[platform] = json;
         }
         // update world dialog
         if (worldDialog.value.id === ref.id) {
