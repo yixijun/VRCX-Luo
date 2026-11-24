@@ -86,6 +86,10 @@ it('gates write proposals and rejects raw IDs and forged confirmations', async (
         dispatch(call('propose_create_room', args))
     ).resolves.toHaveProperty('result.structuredContent.status', 'pending');
     expect(action).toHaveBeenCalledExactlyOnceWith('propose_create_room', args);
+    const { tools } = (await dispatch(request('tools/list'))).result;
+    expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining([
+        'propose_update_friend_note', 'propose_send_boop', 'propose_update_status', 'propose_set_event_follow'
+    ]));
     await expect(
         dispatch(
             call('resolve_named_reference', {

@@ -37,10 +37,48 @@
                             <dt class="text-muted-foreground">{{ t(key('notification')) }}</dt>
                             <dd>{{ t(key(proposal.plan.notify ? 'send' : 'skip')) }}</dd>
                         </template>
+                        <template v-if="proposal.plan.noteScope">
+                            <dt class="text-muted-foreground">{{ t(key('note_destination')) }}</dt>
+                            <dd>
+                                {{
+                                    t(
+                                        proposal.plan.noteScope === 'local'
+                                            ? 'dialog.user.info.memo'
+                                            : 'dialog.user.info.note'
+                                    )
+                                }}
+                            </dd>
+                        </template>
+                        <template v-if="proposal.plan.boopEmoji !== undefined">
+                            <dt class="text-muted-foreground">{{ t(key('boop_emoji')) }}</dt>
+                            <dd>
+                                <span
+                                    v-if="proposal.plan.boopEmoji"
+                                    role="img"
+                                    :aria-label="proposal.plan.boopEmoji.label">
+                                    {{ proposal.plan.boopEmoji.glyph }}
+                                </span>
+                                <span v-else>{{ t(key('default_boop')) }}</span>
+                            </dd>
+                        </template>
+                        <template v-if="proposal.plan.socialStatus">
+                            <dt class="text-muted-foreground">{{ t('dialog.social_status.header') }}</dt>
+                            <dd>{{ t(`dialog.user.status.${statusLabel[proposal.plan.socialStatus]}`) }}</dd>
+                        </template>
+                        <template v-if="proposal.plan.following !== undefined">
+                            <dt class="text-muted-foreground">{{ t(key('event_action')) }}</dt>
+                            <dd>{{ t(key(proposal.plan.following ? 'follow_event' : 'unfollow_event')) }}</dd>
+                            <template v-if="Number.isFinite(proposal.plan.startsAt)">
+                                <dt class="text-muted-foreground">{{ t(key('event_start')) }}</dt>
+                                <dd>{{ eventTime.format(proposal.plan.startsAt) }}</dd>
+                            </template>
+                        </template>
                     </dl>
-                    <div v-if="proposal.plan.title" class="rounded-lg border p-3">
-                        <p class="mb-2 break-words font-semibold">{{ proposal.plan.title }}</p>
-                        <p class="whitespace-pre-wrap break-words">{{ proposal.plan.body }}</p>
+                    <div v-if="proposal.plan.body !== undefined" class="rounded-lg border p-3">
+                        <p class="mb-2 break-words font-semibold">{{ proposal.plan.title || t(key('new_text')) }}</p>
+                        <p class="whitespace-pre-wrap break-words">
+                            {{ proposal.plan.body || t(key('clear_text')) }}
+                        </p>
                     </div>
                     <p v-if="proposal.plan.inactiveDays" class="text-muted-foreground">
                         {{ t(key('inactivity'), { days: proposal.plan.inactiveDays }) }}
@@ -103,8 +141,12 @@
     import { stopAnalysisMcp } from '@/services/socialAnalysisMcp';
     import SocialAnalysisActionResult from './SocialAnalysisActionResult.vue';
 
-    const { t, te } = useI18n();
+    const { t, te, locale } = useI18n();
     const key = (name) => `view.tools.social_analysis.actions.${name}`;
+    const statusLabel = { 'join me': 'join_me', active: 'online', 'ask me': 'ask_me', busy: 'busy' };
+    const eventTime = computed(
+        () => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' })
+    );
     const selected = ref(new Set());
     const reviewedRoomId = ref('');
     const roomResult = computed(() => reviewedRoomId.value && getAnalysisActionView(reviewedRoomId.value));

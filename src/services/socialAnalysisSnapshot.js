@@ -71,7 +71,7 @@ function groupRows(source, entity, local) {
 
 function calendarRows(source, registry, local, includesDay) {
     if (!source) return [];
-    const { entity, entities } = registry;
+    const { entity, registerEvent } = registry;
     const rows = [];
     for (const [id, event] of source.events) {
         if (
@@ -86,10 +86,9 @@ function calendarRows(source, registry, local, includesDay) {
         if (!Number.isFinite(starts)) continue;
         const day = analysisDay(starts);
         if (!includesDay(day)) continue;
-        const eventKey = entity('event', id, event.title);
-        entities.get(eventKey).startsAt = starts;
         const publicEvent = isPublicCalendarEvent(event);
         if (!local && !publicEvent) continue;
+        const eventKey = registerEvent(event, starts);
         const time = new Date(starts);
         const ends = Date.parse(event.endsAt);
         const following =
@@ -202,7 +201,15 @@ export function createAnalysisEntities(entityName) {
         return token;
     }
 
-    return { entities, exposedAliases, referenceAliases, entity, newAlias };
+    function registerEvent(event, startsAt) {
+        const key = entity('event', event.id, event.title);
+        const item = entities.get(key);
+        item.ownerId = event.ownerId;
+        item.startsAt = startsAt;
+        return key;
+    }
+
+    return { entities, exposedAliases, referenceAliases, entity, newAlias, registerEvent };
 }
 
 export function createSocialAnalysisSnapshot(
@@ -433,7 +440,7 @@ export function createSocialAnalysisSnapshot(
         });
     }
 
-    Object.assign(tables, projectAnalysisExtras(source.extra, { entity, entities, local, includesDay }));
+    Object.assign(tables, projectAnalysisExtras(source.extra, { entity, registerEvent: registry.registerEvent, local, includesDay }));
     const catalog = Object.fromEntries(
         Object.entries(tables).map(([name, rows]) => [
             name,

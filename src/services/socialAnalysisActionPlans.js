@@ -12,6 +12,7 @@ import { useFriendStore } from '../stores/friend';
 import { useGroupStore } from '../stores/group';
 import { useUserStore } from '../stores/user';
 import { isAnalysisAccountCurrent } from './database/socialAnalysisSource';
+import { analysisInteractionPlans } from './socialAnalysisInteractionPlans';
 import { watchState } from './watchState';
 
 const maxPeople = 12;
@@ -84,6 +85,19 @@ export async function prepareAnalysisAction(
             : null;
     };
 
+    const interaction = analysisInteractionPlans.get(name);
+    if (interaction) {
+        return interaction(args, {
+            account, entity, assertActive, groupStore, userStore,
+            resolveFriend(key) {
+                const person = entity(key);
+                if (!watchState.isFriendsLoaded || person?.kind !== 'person' ||
+                    person.id === account.userId || !friendIds().has(person.id)) return null;
+                const friend = friendTarget(person.id, friendStore.friends.get(person.id));
+                return { id: person.id, label: person.label || friend.name };
+            }
+        });
+    }
     if (name === 'propose_create_room') {
         const world = entity(args.world);
         if (world?.kind !== 'world') return { error: 'unknown_world' };

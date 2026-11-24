@@ -62,8 +62,9 @@ async function getUserMemo(userId) {
  *
  * @param {string} id
  * @param {string} memo
+ * @param {() => boolean} [stillCurrent]
  */
-async function saveUserMemo(id, memo) {
+async function saveUserMemo(id, memo, stillCurrent = () => true) {
     const userStore = useUserStore();
     const friendStore = useFriendStore();
     if (memo) {
@@ -75,6 +76,7 @@ async function saveUserMemo(id, memo) {
     } else {
         await database.deleteUserMemo(id);
     }
+    if (!stillCurrent()) return;
     applyUserMemo(id, memo);
     const ref = friendStore.friends.get(id);
     if (ref) {
@@ -85,7 +87,7 @@ async function saveUserMemo(id, memo) {
         } else {
             ref.$nickName = '';
         }
-        userStore.setUserDialogMemo(memo);
+        if (userStore.userDialog?.id === id) userStore.setUserDialogMemo(memo);
     }
 }
 

@@ -22,7 +22,7 @@ vi.mock('../../../stores', () => ({
     }),
     useUserStore: () => ({
         cachedUsers: new Map(),
-        userDialog: {},
+        userDialog: { id: 'usr_1' },
         setUserDialogMemo: (...args) => mocks.setUserDialogMemo(...args)
     })
 }));
@@ -111,6 +111,14 @@ describe('memos utils', () => {
         expect(friend.memo).toBe('');
         expect(friend.$nickName).toBe('');
         expect(mocks.setUserDialogMemo).toHaveBeenCalledWith('');
+    });
+
+    test('saveUserMemo updates only the matching friend dialog', async () => {
+        const friend = { memo: '', $nickName: '' };
+        mocks.friends.set('usr_2', friend);
+        await saveUserMemo('usr_2', 'New note');
+        expect(friend.memo).toBe('New note');
+        expect(mocks.setUserDialogMemo).not.toHaveBeenCalled();
     });
 
     test('getAllUserMemos applies memo data to existing cached friends', async () => {

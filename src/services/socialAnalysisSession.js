@@ -136,6 +136,14 @@ export async function openSocialAnalysisSession({
         assertAccount(signal);
         const normalized = (value) => value.trim().normalize('NFC').toLowerCase();
         const name = normalized(label);
+        if (kind === 'event') {
+            const matches = [...registry.exposedAliases].filter((alias) => {
+                const event = registry.entities.get(alias);
+                return event?.kind === 'event' && [...event.labels].some((candidate) => normalized(candidate) === name);
+            });
+            return matches.length === 1 ? { alias: matches[0] } :
+                { error: matches.length ? 'ambiguous_reference' : 'unknown_reference' };
+        }
         const matches = getReferenceEntries(kind).filter(([, candidate]) =>
             typeof candidate === 'string' && normalized(candidate) === name);
         if (matches.length !== 1) return { error: matches.length ? 'ambiguous_reference' : 'unknown_reference' };
@@ -160,10 +168,11 @@ export async function openSocialAnalysisSession({
                 registry.entity('group', id, group?.name)
             );
         for (const event of getKnownEvents()) {
-            if (!event?.id || !event.title) continue;
-            const alias = registry.entity('event', event.id, event.title);
-            if (config.mode === 'local' || isPublicCalendarEvent(event))
+            if (!event?.id || !event.ownerId || !event.title || event.isDraft || event.deletedAt) continue;
+            if (config.mode === 'local' || isPublicCalendarEvent(event)) {
+                const alias = registry.registerEvent(event, Date.parse(event.startsAt));
                 registry.referenceAliases.add(alias);
+            }
         }
         return redactAnalysisQuestion(
             config.key ? text.replaceAll(config.key, '[redacted]') : text,

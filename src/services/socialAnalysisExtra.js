@@ -81,7 +81,7 @@ export function projectPlayTimeline(locations, range) {
 
 export function projectAnalysisExtras(
     extra,
-    { entity, entities, local, includesDay }
+    { entity, registerEvent, local, includesDay }
 ) {
     if (!extra) return {};
     const tables = {};
@@ -89,8 +89,7 @@ export function projectAnalysisExtras(
         tables.public_events = extra.publicEvents.flatMap((event) => {
             const day = analysisDay(event.startsAt);
             if (!includesDay(day)) return [];
-            const eventKey = entity('event', event.id, event.title);
-            entities.get(eventKey).startsAt = event.startsAt;
+            const eventKey = registerEvent(event, event.startsAt);
             return [
                 [
                     eventKey,

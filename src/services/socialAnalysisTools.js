@@ -71,6 +71,36 @@ export const analysisActionTools = [
         ['group', 'title', 'body', 'visibility', 'notify']
     ),
     define(
+        'propose_update_friend_note',
+        'Replace or clear a current friend’s note. Use local for a VRCX-Luo memo unless the user requests a private note synced to VRChat (vrchat). Only send empty note to intentionally clear it. The existing note is never returned.',
+        {
+            person: alias('person'),
+            scope: options('local', 'vrchat'),
+            note: { type: 'string', maxLength: 2048 }
+        },
+        ['person', 'scope', 'note']
+    ),
+    define(
+        'propose_send_boop',
+        'Draft a single Boop to a current friend for local confirmation. Omit emoji to use the default Boop, or specify a built-in emoji by name such as Hand Wave, Heart, or Thumbs Up. No custom file IDs.',
+        { person: alias('person'), emoji: text(40) },
+        ['person']
+    ),
+    define(
+        'propose_update_status',
+        'Change the current VRChat account’s social status, description, or both after local confirmation. Omit fields that should stay unchanged. Set description to an empty string only to clear it.',
+        {
+            status: options('join me', 'active', 'ask me', 'busy'),
+            description: { type: 'string', maxLength: 32 }
+        }
+    ),
+    define(
+        'propose_set_event_follow',
+        'Follow or unfollow a calendar event after local confirmation. Use an event_key from the calendar or public events results, and set following explicitly.',
+        { event: alias('event'), following: { type: 'boolean' } },
+        ['event', 'following']
+    ),
+    define(
         'check_action_status',
         'Check the result of an action previously proposed in this session. Pending means nothing has been applied yet.',
         { id: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
@@ -80,8 +110,8 @@ export const analysisActionTools = [
 
 export const analysisReferenceTool = define(
     'resolve_named_reference',
-    'When the user explicitly supplies a friend or joined group name, look up that exact name on this device and return an alias. Do not guess names or use this tool to enumerate the account.',
-    { kind: options('person', 'group'), name: text(100) },
+    'Look up an exact name explicitly supplied by the user and return its alias. Supports current friends, joined groups and events already queried in this session. Do not guess names or use this tool to enumerate the account.',
+    { kind: options('person', 'group', 'event'), name: text(100) },
     ['kind', 'name']
 );
 
