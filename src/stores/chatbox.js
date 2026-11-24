@@ -1,8 +1,11 @@
 import { defineStore } from 'pinia';
-import { onScopeDispose, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import * as workerTimers from 'worker-timers';
 import { watchState } from '../services/watchState';
-import { formatChatboxDeviceInfo } from './chatboxDeviceInfo';
+import {
+    formatChatboxDeviceInfo,
+    formatChatboxDeviceSummary
+} from './chatboxDeviceInfo';
 import { useGameStore } from './game';
 import { useGameLogStore } from './gameLog';
 
@@ -10,6 +13,7 @@ export const chatboxLimit = 144;
 export const chatboxLineLimit = 9;
 export const defaultOscPort = 9000;
 const maxTimerSeconds = Math.floor(2_147_483_647 / 1000);
+const deviceReadTimeout = 4000;
 
 export function isOscPortValid(port) {
     return Number.isInteger(port) && port >= 1 && port <= 65535;
@@ -49,11 +53,20 @@ export const useChatboxStore = defineStore('Chatbox', () => {
     const port = ref(defaultOscPort);
     const notify = ref(false);
     const running = ref(false);
-    const sending = ref(false);
+    const sendingPacket = ref(false);
+    const manualPending = ref(false);
+    const sending = computed(() => sendingPacket.value || manualPending.value);
     const result = ref('');
+    const deviceSample = shallowRef();
+    const devicePreview = computed(() =>
+        deviceSample.value === undefined
+            ? null
+            : formatChatboxDeviceInfo(deviceSample.value, chatboxLimit)
+    );
     let rotation = null;
     let timer = null;
     let deviceRequest;
+    let gameRevision = 0;
 
     function clearRotationTimer() {
         if (timer !== null) workerTimers.clearTimeout(timer);
@@ -74,21 +87,35 @@ export const useChatboxStore = defineStore('Chatbox', () => {
             timer = null;
             // Longer intervals span multiple browser timers without wrapping to a short delay.
             if (remaining > seconds) scheduleNext(config, remaining - seconds);
-            else void rotate(config);
+            else rotationTick(config);
         }, seconds * 1000);
+    }
+
+    function rotationTick(config) {
+        if (rotation !== config) return;
+        scheduleNext(config);
+        if (config.inFlight || sending.value) return;
+        config.inFlight = true;
+        void rotate(config).finally(() => (config.inFlight = false));
+    }
+
+    function canSendPacket() {
+        return (
+            game.isGameRunning &&
+            watchState.isLoggedIn &&
+            isOscPortValid(port.value)
+        );
     }
 
     async function sendPacket(message, sound) {
         if (
-            sending.value ||
-            !game.isGameRunning ||
-            !watchState.isLoggedIn ||
-            !isOscPortValid(port.value) ||
+            sendingPacket.value ||
+            !canSendPacket() ||
             !isChatboxTextValid(message)
         ) {
             return false;
         }
-        sending.value = true;
+        sendingPacket.value = true;
         try {
             const sent = await AppApi.SendVrchatChatbox(
                 message,
@@ -103,30 +130,80 @@ export const useChatboxStore = defineStore('Chatbox', () => {
                 result.value = 'failed';
             return false;
         } finally {
-            sending.value = false;
+            sendingPacket.value = false;
         }
     }
 
-    async function sendMessage(text) {
-        const sent = await sendPacket(normalizeChatboxText(text), notify.value);
-        if (sent && rotation) {
-            rotation.manualRevision++;
-            scheduleNext(rotation);
+    async function sendMessage(text, appendDeviceInfo = false) {
+        const message = normalizeChatboxText(text);
+        if (sending.value || !canSendPacket() || !isChatboxTextValid(message))
+            return false;
+        manualPending.value = true;
+        const revision = gameRevision;
+        try {
+            const sample =
+                appendDeviceInfo && canAppendDeviceInfo(message)
+                    ? await readDeviceInfo()
+                    : null;
+            if (revision !== gameRevision) return false;
+            const sent = await sendPacket(
+                appendDeviceSummary(message, sample),
+                notify.value
+            );
+            if (sent && rotation) {
+                rotation.manualRevision++;
+                scheduleNext(rotation);
+            }
+            return sent;
+        } finally {
+            manualPending.value = false;
         }
-        return sent;
     }
 
-    function readDeviceMessage() {
+    function readDeviceInfo() {
         if (!deviceRequest) {
-            deviceRequest = Promise.resolve()
+            let timeout;
+            const deadline = new Promise((resolve) => {
+                timeout = workerTimers.setTimeout(() => {
+                    timeout = null;
+                    resolve(null);
+                }, deviceReadTimeout);
+            });
+            const sample = Promise.resolve()
                 .then(() => AppApi.GetChatboxDeviceInfo())
-                .then((json) =>
-                    formatChatboxDeviceInfo(JSON.parse(json), chatboxLimit)
-                )
-                .catch(() => '')
-                .finally(() => (deviceRequest = undefined));
+                .then((json) => JSON.parse(json));
+            deviceRequest = Promise.race([sample, deadline])
+                .catch(() => null)
+                .then((info) => {
+                    deviceSample.value = info;
+                    return info;
+                })
+                .finally(() => {
+                    if (timeout !== null) workerTimers.clearTimeout(timeout);
+                    deviceRequest = undefined;
+                });
         }
         return deviceRequest;
+    }
+
+    function canAppendDeviceInfo(message) {
+        return (
+            message.length + 1 < chatboxLimit &&
+            message.split('\n').length < chatboxLineLimit
+        );
+    }
+
+    function appendDeviceSummary(message, info = deviceSample.value) {
+        if (!canAppendDeviceInfo(message)) return message;
+        const summary = formatChatboxDeviceSummary(
+            info,
+            chatboxLimit - message.length - 1
+        );
+        return summary
+            ? message
+                ? `${message}\n${summary}`
+                : summary
+            : message;
     }
 
     async function rotate(config) {
@@ -139,29 +216,40 @@ export const useChatboxStore = defineStore('Chatbox', () => {
             playing.videoName
                 ? shortenTitle(`${config.titlePrefix}${playing.videoName}`)
                 : '';
-        const messages = [...config.messages];
-        if (title) messages.push(title);
-        if (config.includeDeviceInfo) messages.push(null);
-        if (!sending.value && messages.length) {
-            const index = config.index % messages.length;
-            const manualRevision = config.manualRevision;
-            const message = messages[index] ?? (await readDeviceMessage());
-            if (rotation !== config || manualRevision !== config.manualRevision)
-                return;
-            if (!sending.value) {
-                if (!message) result.value = 'device_unavailable';
-                if (!message || (await sendPacket(message, false)))
-                    config.index = (index + 1) % messages.length;
-            }
+        const messages = title ? [...config.messages, title] : config.messages;
+        const standalone = config.deviceMode === 'standalone';
+        if (!standalone && !messages.length) return;
+        const index = standalone ? 0 : config.index % messages.length;
+        let message = standalone ? '' : messages[index];
+        const manualRevision = config.manualRevision;
+        if (
+            standalone ||
+            (config.deviceMode === 'append' && canAppendDeviceInfo(message))
+        ) {
+            const sample = await readDeviceInfo();
+            message = standalone
+                ? formatChatboxDeviceInfo(sample, chatboxLimit)
+                : appendDeviceSummary(message, sample);
         }
-        scheduleNext(config);
+        if (
+            rotation !== config ||
+            sending.value ||
+            manualRevision !== config.manualRevision
+        )
+            return;
+        if (!message) {
+            result.value = 'device_unavailable';
+            return;
+        }
+        if ((await sendPacket(message, false)) && !standalone)
+            config.index = (index + 1) % messages.length;
     }
 
     function startRotation(
         messages,
         interval,
         titlePrefix,
-        includeDeviceInfo = false
+        deviceMode = 'off'
     ) {
         if (
             rotation ||
@@ -170,26 +258,29 @@ export const useChatboxStore = defineStore('Chatbox', () => {
             !watchState.isLoggedIn ||
             !isOscPortValid(port.value) ||
             !isRotationIntervalValid(interval) ||
-            (!messages.length && !titlePrefix && !includeDeviceInfo) ||
-            !messages.every(isChatboxTextValid)
+            (deviceMode !== 'standalone' &&
+                ((!messages.length && !titlePrefix) ||
+                    !messages.every(isChatboxTextValid)))
         )
             return;
         rotation = {
-            messages: [...messages],
-            titlePrefix,
-            includeDeviceInfo,
+            messages: deviceMode === 'standalone' ? [] : [...messages],
+            titlePrefix: deviceMode === 'standalone' ? '' : titlePrefix,
+            deviceMode,
             interval,
             index: 0,
+            inFlight: false,
             manualRevision: 0
         };
         running.value = true;
-        void rotate(rotation);
+        rotationTick(rotation);
     }
 
     watch(
         [() => game.isGameRunning, () => watchState.isLoggedIn],
         ([inGame, loggedIn]) => {
             if (inGame && loggedIn) return;
+            gameRevision++;
             stopRotation();
             result.value = '';
         },
@@ -203,7 +294,9 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         running,
         sending,
         result,
-        readDeviceMessage,
+        devicePreview,
+        readDeviceInfo,
+        appendDeviceSummary,
         sendMessage,
         startRotation,
         stopRotation

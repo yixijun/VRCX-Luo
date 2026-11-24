@@ -118,12 +118,11 @@ describe('Chatbox', () => {
     });
 
     it('previews locally and refreshes device info on each device-only rotation', async () => {
-        await expect(chatbox.readDeviceMessage()).resolves.toBe(
-            'CPU: Test CPU · 15%'
-        );
+        await chatbox.readDeviceInfo();
+        expect(chatbox.devicePreview).toBe('CPU: Test CPU · 15%');
         expect(send).not.toHaveBeenCalled();
 
-        chatbox.startRotation([], 3, '', true);
+        chatbox.startRotation(['Other status'], 3, '', 'standalone');
         await vi.advanceTimersByTimeAsync(0);
         expect(send).toHaveBeenLastCalledWith(
             'CPU: Test CPU · 15%',
@@ -140,18 +139,68 @@ describe('Chatbox', () => {
             false
         );
         expect(readDevice).toHaveBeenCalledTimes(3);
+        expect(chatbox.devicePreview).toBe('CPU: Test CPU · 35%');
     });
 
     it('drops a sample when rotation is stopped before the sample finishes', async () => {
         const sample = Promise.withResolvers();
         readDevice.mockReturnValueOnce(sample.promise);
-        chatbox.startRotation([], 3, '', true);
+        chatbox.startRotation([], 3, '', 'standalone');
         await vi.advanceTimersByTimeAsync(0);
         expect(readDevice).toHaveBeenCalledOnce();
         chatbox.stopRotation();
         sample.resolve(JSON.stringify({ cpuLoad: 20 }));
         await vi.advanceTimersByTimeAsync(3000);
         expect(send).not.toHaveBeenCalled();
+    });
+
+    it('continues broadcasting after a device sample stops responding', async () => {
+        const staleSample = Promise.withResolvers();
+        readDevice.mockReturnValueOnce(staleSample.promise);
+        chatbox.startRotation([], 3, '', 'standalone');
+        await vi.advanceTimersByTimeAsync(9000);
+        expect(readDevice.mock.calls.length).toBeGreaterThan(1);
+        expect(send).toHaveBeenCalledWith('CPU: Test CPU · 15%', 9000, false);
+        staleSample.resolve(JSON.stringify({ cpuLoad: 99 }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(chatbox.devicePreview).toBe('CPU: Test CPU · 15%');
+    });
+
+    it('sends live device info below each rotating message or track title', async () => {
+        gameLog.nowPlaying = { playing: true, videoName: 'World song' };
+        chatbox.startRotation(['Status'], 3, 'Playing · ', 'append');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).toHaveBeenLastCalledWith('Status\nCPU 15%', 9000, false);
+        readDevice.mockResolvedValue(
+            JSON.stringify({ cpuLoad: 24, gpuLoad: 30 })
+        );
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(send).toHaveBeenLastCalledWith(
+            'Playing · World song\nCPU 24% · GPU 30%',
+            9000,
+            false
+        );
+        expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it('appends to manual messages and preserves messages that already fill the character or line budget', async () => {
+        await expect(chatbox.sendMessage('Hello', true)).resolves.toBe(true);
+        expect(send).toHaveBeenLastCalledWith('Hello\nCPU 15%', 9000, false);
+        for (const full of ['测'.repeat(144), Array(9).fill('测').join('\n')]) {
+            await expect(chatbox.sendMessage(full, true)).resolves.toBe(true);
+            expect(send).toHaveBeenLastCalledWith(full, 9000, false);
+        }
+        expect(readDevice).toHaveBeenCalledOnce();
+    });
+
+    it('sends the manual text when the device sample times out', async () => {
+        readDevice.mockReturnValueOnce(new Promise(() => {}));
+        const message = chatbox.sendMessage('Still sent', true);
+        expect(chatbox.sending).toBe(true);
+        await vi.advanceTimersByTimeAsync(4000);
+        await expect(message).resolves.toBe(true);
+        expect(send).toHaveBeenLastCalledWith('Still sent', 9000, false);
+        expect(chatbox.sending).toBe(false);
     });
 
     it('keeps CPU, GPU and memory data within the Chatbox message limits', () => {

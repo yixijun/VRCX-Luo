@@ -1,19 +1,42 @@
 const gibibyte = 1024 ** 3;
 
+function formatUsage(load) {
+    return Number.isFinite(load) && load >= 0
+        ? `${Math.round(Math.min(load, 100))}%`
+        : '';
+}
+
 function deviceLine(label, model, load) {
     const name =
         typeof model === 'string'
             ? model.replaceAll('\0', '').replace(/\s+/g, ' ').trim()
             : '';
-    const usage =
-        Number.isFinite(load) && load >= 0
-            ? `${Math.round(Math.min(load, 100))}%`
-            : '';
+    const usage = formatUsage(load);
     return {
         prefix: `${label}: `,
         name,
         suffix: name && usage ? ` · ${usage}` : usage
     };
+}
+
+export function formatChatboxDeviceSummary(info, limit) {
+    if (!info || limit <= 0) return '';
+
+    const cpu = formatUsage(info.cpuLoad);
+    const gpu = formatUsage(info.gpuLoad);
+    const parts = [
+        cpu && `CPU ${cpu}`,
+        gpu && `GPU ${gpu}`,
+        memoryLine('VRAM', info.vramUsed, info.vramTotal),
+        memoryLine('RAM', info.ramUsed, info.ramTotal)
+    ];
+    let summary = '';
+    for (const part of parts) {
+        if (!part) continue;
+        const next = summary ? `${summary} · ${part}` : part;
+        if (next.length <= limit) summary = next;
+    }
+    return summary;
 }
 
 function memoryLine(label, used, total) {

@@ -124,10 +124,10 @@
                     id="chatbox-statuses"
                     v-model="rotationText"
                     rows="3"
-                    :disabled="chatbox.running"
+                    :disabled="chatbox.running || standaloneBroadcast"
                     :placeholder="t(key('rotation_placeholder'))"
-                    :aria-invalid="invalidStatus" />
-                <p v-if="invalidStatus" role="alert" class="text-xs text-destructive">
+                    :aria-invalid="!standaloneBroadcast && invalidStatus" />
+                <p v-if="!standaloneBroadcast && invalidStatus" role="alert" class="text-xs text-destructive">
                     {{ t(key('invalid_status'), { max: chatboxLimit }) }}
                 </p>
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -144,19 +144,28 @@
                             :aria-invalid="!intervalValid" />
                     </div>
                     <label class="flex items-center gap-2 text-sm"
-                        ><Switch v-model="includePlaying" :disabled="chatbox.running" />{{
+                        ><Switch v-model="includePlaying" :disabled="chatbox.running || standaloneBroadcast" />{{
                             t(key('include_playing'))
                         }}</label
                     >
                 </div>
                 <div v-if="supportsDeviceBroadcast" class="space-y-2 rounded-lg border bg-muted/25 p-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                        <label class="flex items-center gap-2 text-sm font-medium">
-                            <Switch v-model="includeDeviceInfo" :disabled="chatbox.running" />
-                            {{ t(key('include_device_info')) }}
-                        </label>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label for="chatbox-device-mode" class="text-sm font-medium">{{
+                                t(key('include_device_info'))
+                            }}</label>
+                            <Select v-model="deviceMode" :disabled="chatbox.running">
+                                <SelectTrigger id="chatbox-device-mode" size="sm"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="off">{{ t(key('device_off')) }}</SelectItem>
+                                    <SelectItem value="standalone">{{ t(key('device_standalone')) }}</SelectItem>
+                                    <SelectItem value="append">{{ t(key('device_append')) }}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
                         <Button
-                            v-if="includeDeviceInfo"
+                            v-if="deviceMode !== 'off'"
                             variant="outline"
                             size="sm"
                             :disabled="loadingDevicePreview"
@@ -165,12 +174,13 @@
                             {{ t(key(loadingDevicePreview ? 'device_reading' : 'device_preview')) }}
                         </Button>
                     </div>
-                    <p v-if="includeDeviceInfo" class="text-xs text-muted-foreground">{{ t(key('device_hint')) }}</p>
-                    <template v-if="includeDeviceInfo && !loadingDevicePreview">
+                    <p v-if="deviceMode !== 'off'" class="text-xs text-muted-foreground">
+                        {{ t(key(standaloneBroadcast ? 'device_hint' : 'device_append_hint')) }}
+                    </p>
+                    <template v-if="deviceMode !== 'off' && !loadingDevicePreview">
                         <pre
                             v-if="devicePreview"
                             class="rounded-md bg-background/75 px-3 py-2 font-mono text-xs wrap-break-word whitespace-pre-wrap"
-                            role="status"
                             >{{ devicePreview }}</pre
                         >
                         <p v-else-if="devicePreview === ''" class="text-xs text-destructive" role="alert">
@@ -218,9 +228,9 @@
     const rotationText = ref('');
     const interval = ref(15);
     const includePlaying = ref(false);
-    const includeDeviceInfo = ref(false);
+    const deviceMode = ref('off');
+    const standaloneBroadcast = computed(() => deviceMode.value === 'standalone');
     const loadingDevicePreview = ref(false);
-    const devicePreview = ref(null);
     const showConnection = ref(false);
     const targetLanguage = ref('');
     const translated = ref('');
@@ -228,6 +238,10 @@
 
     const draft = computed(() => normalizeChatboxText(message.value));
     const draftValid = computed(() => isChatboxTextValid(draft.value));
+    const devicePreview = computed(() => {
+        if (deviceMode.value !== 'append' || !chatbox.devicePreview) return chatbox.devicePreview;
+        return chatbox.appendDeviceSummary(draftValid.value ? draft.value : '');
+    });
     const portValid = computed(() => isOscPortValid(chatbox.port));
     const canSend = computed(() => game.isGameRunning && portValid.value && !chatbox.sending && draftValid.value);
     const statuses = computed(() =>
@@ -244,8 +258,7 @@
             portValid.value &&
             !chatbox.sending &&
             intervalValid.value &&
-            !invalidStatus.value &&
-            (statuses.value.length > 0 || includePlaying.value || includeDeviceInfo.value)
+            (standaloneBroadcast.value || (!invalidStatus.value && (statuses.value.length > 0 || includePlaying.value)))
     );
     const language = computed(() => targetLanguage.value || advanced.bioLanguage);
 
@@ -256,14 +269,14 @@
             statuses.value,
             interval.value,
             includePlaying.value ? t(key('playing_prefix')) : '',
-            includeDeviceInfo.value
+            deviceMode.value
         );
     }
 
     async function previewDeviceInfo() {
         loadingDevicePreview.value = true;
         try {
-            devicePreview.value = await chatbox.readDeviceMessage();
+            await chatbox.readDeviceInfo();
         } finally {
             loadingDevicePreview.value = false;
         }
@@ -272,7 +285,8 @@
     async function sendDraft() {
         if (!canSend.value) return;
         const original = message.value;
-        if ((await chatbox.sendMessage(draft.value)) && message.value === original) message.value = '';
+        if ((await chatbox.sendMessage(draft.value, deviceMode.value === 'append')) && message.value === original)
+            message.value = '';
     }
 
     async function translateDraft() {
