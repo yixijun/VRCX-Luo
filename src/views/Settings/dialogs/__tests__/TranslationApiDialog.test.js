@@ -439,6 +439,23 @@ describe('TranslationApiDialog.vue', () => {
             wrapper.unmount();
         });
 
+        test('reports the HTTP status without displaying the provider response', async () => {
+            translationApiType.value = 'openai';
+            translationApiEndpoint.value = 'https://translation.test/v1';
+            translationApiModel.value = 'test-model';
+            mocks.testTranslation.mockRejectedValueOnce(
+                Object.assign(new Error('Private response text'), { reason: 'http', status: 401 })
+            );
+            const wrapper = mountComponent();
+            await wrapper.get('button[aria-busy]').trigger('click');
+            await flushPromises();
+
+            expect(mocks.toast.error).toHaveBeenCalledExactlyOnceWith(
+                'dialog.translation_api.msg_test_failed_http:{"status":401}'
+            );
+            wrapper.unmount();
+        });
+
         test('warns when endpoint/model are missing before test', async () => {
             translationApiType.value = 'openai';
             translationApiEndpoint.value = '';

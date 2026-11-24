@@ -2752,6 +2752,10 @@
             "msg_settings_saved": "翻譯設定已儲存",
             "msg_test_success": "測試成功",
             "msg_test_failed": "測試失敗",
+            "msg_test_failed_http": "測試失敗，服務回傳 HTTP {status}",
+            "msg_test_invalid_endpoint": "請輸入有效的 HTTP 或 HTTPS API 位址。",
+            "msg_test_connection_failed": "無法連線到翻譯服務。",
+            "msg_test_invalid_response": "翻譯服務未回傳可用的譯文。",
             "openai": {
                 "endpoint": "API 端點",
                 "api_key": "API 金鑰（選填）",

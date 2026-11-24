@@ -3386,6 +3386,10 @@
             "msg_settings_saved": "翻译设置已保存",
             "msg_test_success": "测试成功",
             "msg_test_failed": "测试失败",
+            "msg_test_failed_http": "测试失败，服务返回 HTTP {status}",
+            "msg_test_invalid_endpoint": "请输入有效的 HTTP 或 HTTPS API 地址。",
+            "msg_test_connection_failed": "无法连接翻译服务。",
+            "msg_test_invalid_response": "翻译服务没有返回可用的译文。",
             "openai": {
                 "endpoint": "API 端点",
                 "api_key": "API 密钥（可选）",

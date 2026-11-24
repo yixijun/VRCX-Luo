@@ -18,6 +18,18 @@ import { watchState } from '../../services/watchState';
 import configRepository from '../../services/config';
 import webApiService from '../../services/webapi';
 import { openDirectoryDialog } from '../../services/fileDialogAdapter';
+
+function resolveTranslationChatEndpoint(value) {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        throw new Error('Invalid translation endpoint protocol');
+    }
+    const path = url.pathname.replace(/\/+$/, '');
+    if (/\/v\d+$/.test(path)) url.pathname = `${path}/chat/completions`;
+    url.hash = '';
+    return url.toString();
+}
+
 export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
     const gameStore = useGameStore();
     const vrcxStore = useVrcxStore();
@@ -973,6 +985,24 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             return null;
         }
 
+        const fail = (reason, status) => {
+            if (quiet) {
+                throw Object.assign(new Error('Translation test failed'), {
+                    reason,
+                    status
+                });
+            }
+            toast.error('Translation failed');
+            return null;
+        };
+
+        let chatEndpoint;
+        try {
+            chatEndpoint = resolveTranslationChatEndpoint(endpoint);
+        } catch {
+            return fail('endpoint');
+        }
+
         const headers = {
             'Content-Type': 'application/json',
             Referer: 'https://vrcx.app',
@@ -984,9 +1014,10 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             headers.Authorization = `Bearer ${keyToUse}`;
         }
 
+        let response;
         try {
-            const response = await webApiService.execute({
-                url: endpoint,
+            response = await webApiService.execute({
+                url: chatEndpoint,
                 method: 'POST',
                 headers,
                 body: JSON.stringify({
@@ -1003,27 +1034,27 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
                     ]
                 })
             });
-
-            if (response.status !== 200) {
-                throw new Error(
-                    `Translation API error: ${response.status} - ${response.data}`
-                );
-            }
-
-            const data = JSON.parse(response.data);
+        } catch {
+            return fail('connection');
+        }
+        if (response.status !== 200) return fail('http', response.status);
+        let data;
+        try {
+            data = JSON.parse(response.data);
+        } catch {
+            return fail('response');
+        }
+        if (!quiet) {
             logWebRequest(
                 '[EXTERNAL POST]',
-                endpoint,
+                chatEndpoint,
                 `(${response.status})`,
                 data
             );
-
-            const translated = data?.choices?.[0]?.message?.content;
-            return typeof translated === 'string' ? translated.trim() : null;
-        } catch {
-            if (!quiet) toast.error('Translation failed');
-            return null;
         }
+        const translated = data?.choices?.[0]?.message?.content;
+        const result = typeof translated === 'string' ? translated.trim() : null;
+        return quiet && !result ? fail('response') : result;
     }
 
     function cropPrintsChanged() {

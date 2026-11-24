@@ -72,6 +72,39 @@ it('tests the draft translation configuration with the service disabled', async 
     expect(store.translationApi).toBe(false);
 });
 
+it.each([
+    [
+        'https://translation.test/v1',
+        'https://translation.test/v1/chat/completions'
+    ],
+    [
+        'https://translation.test',
+        'https://translation.test/'
+    ],
+    [
+        'https://translation.test/gateway/v1/?version=1',
+        'https://translation.test/gateway/v1/chat/completions?version=1'
+    ],
+    ['https://translation.test/custom', 'https://translation.test/custom']
+])('resolves the configured endpoint %s', async (endpoint, expected) => {
+    const store = useAdvancedSettingsStore();
+    mocks.execute.mockResolvedValue({
+        status: 200,
+        data: JSON.stringify({ choices: [{ message: { content: 'Bonjour' } }] })
+    });
+    await store.testTranslation('Hello world', 'fr', {
+        type: 'openai',
+        endpoint,
+        model: 'test-model'
+    });
+    expect(mocks.execute).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+            url: expected,
+            method: 'POST'
+        })
+    );
+});
+
 it('keeps normal translation disabled while reporting test failures once to the dialog', async () => {
     const store = useAdvancedSettingsStore();
     await expect(store.translateText('Hello world', 'fr')).resolves.toBeNull();
@@ -84,8 +117,34 @@ it('keeps normal translation disabled while reporting test failures once to the 
     mocks.execute.mockResolvedValue({ status: 401, data: '{}' });
     await expect(
         store.testTranslation('Hello world', 'fr', { type: 'openai' })
-    ).resolves.toBeNull();
+    ).rejects.toMatchObject({ reason: 'http', status: 401 });
     expect(mocks.execute).toHaveBeenCalledOnce();
     expect(mocks.warning).not.toHaveBeenCalled();
     expect(mocks.error).not.toHaveBeenCalled();
+});
+
+it('distinguishes an invalid endpoint, an unreachable service and an unusable response', async () => {
+    const store = useAdvancedSettingsStore();
+    const draft = { type: 'openai', endpoint: 'missing-scheme.test/v1' };
+    await expect(
+        store.testTranslation('Hello', 'fr', draft)
+    ).rejects.toMatchObject({ reason: 'endpoint' });
+    expect(mocks.execute).not.toHaveBeenCalled();
+
+    draft.endpoint = 'https://translation.test/v1';
+    mocks.execute.mockRejectedValueOnce(new Error('Transport details'));
+    await expect(
+        store.testTranslation('Hello', 'fr', draft)
+    ).rejects.toMatchObject({
+        message: 'Translation test failed',
+        reason: 'connection'
+    });
+
+    mocks.execute.mockResolvedValueOnce({
+        status: 200,
+        data: '{"choices":[]}'
+    });
+    await expect(
+        store.testTranslation('Hello', 'fr', draft)
+    ).rejects.toMatchObject({ reason: 'response' });
 });

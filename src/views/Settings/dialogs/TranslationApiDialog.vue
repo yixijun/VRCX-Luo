@@ -68,7 +68,7 @@
                         <FieldContent>
                             <InputGroupField
                                 v-model="form.translationApiEndpoint"
-                                placeholder="https://api.openai.com/v1/chat/completions"
+                                placeholder="https://api.openai.com/v1"
                                 clearable />
                         </FieldContent>
                     </Field>
@@ -318,8 +318,28 @@
             } else {
                 toast.error(t('dialog.translation_api.msg_test_failed'));
             }
-        } catch {
-            toast.error(t('dialog.translation_api.msg_test_failed'));
+        } catch (error) {
+            const status = error?.status;
+            switch (error?.reason) {
+                case 'endpoint':
+                    toast.error(t('dialog.translation_api.msg_test_invalid_endpoint'));
+                    break;
+                case 'connection':
+                    toast.error(t('dialog.translation_api.msg_test_connection_failed'));
+                    break;
+                case 'response':
+                    toast.error(t('dialog.translation_api.msg_test_invalid_response'));
+                    break;
+                case 'http':
+                    toast.error(
+                        Number.isInteger(status)
+                            ? t('dialog.translation_api.msg_test_failed_http', { status })
+                            : t('dialog.translation_api.msg_test_failed')
+                    );
+                    break;
+                default:
+                    toast.error(t('dialog.translation_api.msg_test_failed'));
+            }
         } finally {
             isTesting.value = false;
         }

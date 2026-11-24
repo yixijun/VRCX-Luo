@@ -3364,6 +3364,10 @@
             "msg_settings_saved": "Translation settings saved",
             "msg_test_success": "Test succeeded",
             "msg_test_failed": "Test failed",
+            "msg_test_failed_http": "Test failed (HTTP {status})",
+            "msg_test_invalid_endpoint": "Enter a valid HTTP or HTTPS API endpoint.",
+            "msg_test_connection_failed": "Could not connect to the translation service.",
+            "msg_test_invalid_response": "The translation service returned no usable translation.",
             "openai": {
                 "endpoint": "API Endpoint",
                 "api_key": "API Key (Optional)",
