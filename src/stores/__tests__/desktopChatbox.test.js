@@ -184,7 +184,7 @@ describe('desktop Chatbox', () => {
         expect(mocks.send).not.toHaveBeenCalled();
 
         await expect(store.run('send', ' こんにちは ')).resolves.toBe('sent');
-        expect(mocks.send).toHaveBeenCalledExactlyOnceWith('こんにちは');
+        expect(mocks.send).toHaveBeenCalledExactlyOnceWith('こんにちは', { includeDeviceInfo: false });
     });
 
     it('loads the saved shortcut and replaces the native registration when options change', async () => {

@@ -812,7 +812,7 @@
                 "reset_shortcut": "還原預設",
                 "invalid_shortcut": "這個按鍵組合無法使用，請換一個。",
                 "translation": "翻譯設定",
-                "translation_hint": "使用主程式的 Google 翻譯或 OpenAI 相容服務。按「翻譯」後才會將草稿傳送給該服務。",
+                "translation_hint": "使用主程式的 Google 翻譯或 OpenAI 相容服務。勾選浮動視窗的「傳送譯文」後，草稿會傳送至該服務產生預覽。",
                 "configure_provider": "前往翻譯服務設定",
                 "enable_popup_translation": "啟用浮動視窗翻譯",
                 "target_languages": "翻譯目標語言",
@@ -829,7 +829,8 @@
                 "template_hint": "用 {original} 插入原文，{translation} 插入全部譯文，或用 {language} 插入指定語言的譯文。",
                 "sample_translation": "{language}譯文",
                 "apply_template": "使用自訂範本",
-                "template_preview": "範例預覽",
+                "template_preview": "目前輸出範例",
+                "template_draft_preview": "範本草稿預覽",
                 "auto_size": "自動調整浮動視窗大小",
                 "auto_size_hint": "依內容調整高度，視窗會留在螢幕可用範圍內。",
                 "settings_save_failed": "無法儲存快捷聊天設定。"

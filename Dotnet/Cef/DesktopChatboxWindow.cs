@@ -9,14 +9,20 @@ namespace VRCX;
 
 internal sealed class DesktopChatboxWindow : Form
 {
+    private const int WindowWidth = 680;
     private DesktopChatboxPalette palette;
     private readonly Font titleFont;
     private readonly Font editorFont;
     private readonly Func<string, string, Task<string>> runInRenderer;
     private readonly ChatboxEditor message;
     private readonly Panel editor;
+    private readonly TableLayoutPanel previewPanel;
+    private readonly Label previewTitle;
+    private readonly TextBox preview;
+    private readonly RowStyle previewRow;
+    private readonly Timer previewTimer = new() { Interval = 700 };
     private readonly ChatboxButton close;
-    private readonly ChatboxButton translate;
+    private readonly CheckBox sendTranslation;
     private readonly ChatboxButton send;
     private readonly Label status;
     private readonly Label counter;
@@ -24,11 +30,12 @@ internal sealed class DesktopChatboxWindow : Form
     private bool autoSize;
     private Keys sendShortcut;
     private bool positioned;
-    private bool busy;
+    private bool sending;
+    private bool translating;
     private bool draftOverLimit;
     private bool statusError;
-    private string lastTranslationSource;
-    private string lastTranslationOutput;
+    private int previewRevision;
+    private string translatedText;
 
     internal DesktopChatboxWindow(
         string language, bool canTranslate, Func<string, string, Task<string>> runInRenderer,
@@ -49,7 +56,7 @@ internal sealed class DesktopChatboxWindow : Form
         DoubleBuffered = true;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(520, 230);
+        ClientSize = new Size(WindowWidth, 320);
         Load += (_, _) =>
         {
             FitToDraft(workArea);
@@ -67,12 +74,14 @@ internal sealed class DesktopChatboxWindow : Form
         var layout = new TableLayoutPanel
         {
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             Dock = DockStyle.Fill,
             Padding = new Padding(16, 12, 16, 14)
         };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        previewRow = new RowStyle(SizeType.Absolute, 0);
+        layout.RowStyles.Add(previewRow);
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(layout);
 
@@ -118,36 +127,77 @@ internal sealed class DesktopChatboxWindow : Form
             Font = editorFont,
             Multiline = true,
             AcceptsReturn = true,
+            ScrollBars = ScrollBars.Vertical,
             MaxLength = 4096
-        };
-        message.TextChanged += (_, _) =>
-        {
-            UpdateState();
-            FitToDraft();
         };
         message.GotFocus += (_, _) => editor.Invalidate();
         message.LostFocus += (_, _) => editor.Invalidate();
         editor.Controls.Add(message);
 
-        var footer = CreateBar(new Padding(0, 12, 0, 0), 2);
+        previewPanel = new TableLayoutPanel
+        {
+            Visible = false,
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0, 10, 0, 0),
+            Padding = new Padding(12, 8, 12, 8)
+        };
+        previewPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        previewPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        previewTitle = new Label
+        {
+            Text = text.Preview,
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        preview = new TextBox
+        {
+            AccessibleName = text.Preview,
+            Dock = DockStyle.Fill,
+            Font = editorFont,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            BorderStyle = BorderStyle.None,
+            Margin = Padding.Empty
+        };
+        previewPanel.Controls.Add(previewTitle, 0, 0);
+        previewPanel.Controls.Add(preview, 0, 1);
+        previewPanel.Resize += (_, _) => RoundControl(previewPanel, ScalePixels(10));
+        layout.Controls.Add(previewPanel, 0, 2);
+
+        var footer = CreateBar(new Padding(0, 10, 0, 0), 2);
+        footer.RowCount = 2;
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         status = new Label
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(0, 0, 10, 0)
+            Margin = new Padding(0, 4, 0, 0)
         };
-        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        sendTranslation = new CheckBox
+        {
+            Text = text.SendTranslation,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = Padding.Empty,
+            Cursor = Cursors.Hand,
+            UseVisualStyleBackColor = false,
+            Visible = canTranslate
+        };
         send = CreateButton(text.Send, 82, 34);
-        translate = CreateButton(text.Translate, 92, 34);
-        translate.Visible = canTranslate;
-        translate.Margin = new Padding(0, 0, 8, 0);
-        send.Click += async (_, _) => await Run("send");
-        translate.Click += async (_, _) => await Run("translate");
-        actions.Controls.AddRange([translate, send]);
-        footer.Controls.Add(status, 0, 0);
-        footer.Controls.Add(actions, 1, 0);
-        layout.Controls.Add(footer, 0, 2);
+        send.Click += async (_, _) => await SendAsync();
+        sendTranslation.CheckedChanged += (_, _) => ResetPreview();
+        message.TextChanged += (_, _) => ResetPreview();
+        previewTimer.Tick += async (_, _) => await RefreshPreviewAsync();
+        footer.Controls.Add(sendTranslation, 0, 0);
+        footer.Controls.Add(send, 1, 0);
+        footer.Controls.Add(status, 0, 1);
+        footer.SetColumnSpan(status, 2);
+        layout.Controls.Add(footer, 0, 3);
         ActiveControl = message;
         ApplyPalette(palette);
         UpdateState();
@@ -161,9 +211,14 @@ internal sealed class DesktopChatboxWindow : Form
         editor.BackColor = next.Input;
         message.BackColor = next.Input;
         message.ForeColor = next.Foreground;
+        previewPanel.BackColor = next.Input;
+        previewTitle.ForeColor = next.Muted;
+        preview.BackColor = next.Input;
+        preview.ForeColor = next.Foreground;
+        sendTranslation.BackColor = next.Surface;
+        sendTranslation.ForeColor = next.Foreground;
         close.ApplyPalette(next.Surface, next.Muted, next);
         send.ApplyPalette(next.Primary, next.PrimaryForeground, next);
-        translate.ApplyPalette(next.Secondary, next.SecondaryForeground, next);
         UpdateStatusColors();
         editor.Invalidate();
         Invalidate();
@@ -172,7 +227,9 @@ internal sealed class DesktopChatboxWindow : Form
     internal void ApplyOptions(DesktopChatboxPalette next, bool canTranslate, bool resizeToText, Keys shortcut)
     {
         ApplyPalette(next);
-        translate.Visible = canTranslate;
+        if (!canTranslate)
+            sendTranslation.Checked = false;
+        sendTranslation.Visible = canTranslate;
         var previousHint = SendShortcutHint;
         sendShortcut = shortcut;
         if (status.Text == previousHint)
@@ -193,16 +250,21 @@ internal sealed class DesktopChatboxWindow : Form
     private void FitToDraft(Rectangle area)
     {
         var bottom = Bottom;
-        var width = Math.Min(ScalePixels(520), Math.Max(1, area.Width - ScalePixels(24)));
+        var width = Math.Min(ScalePixels(WindowWidth), Math.Max(1, area.Width - ScalePixels(24)));
         if (ClientSize.Width != width)
             ClientSize = new Size(width, ClientSize.Height);
-        var height = ScalePixels(230);
+        var showPreview = sendTranslation.Checked;
+        var height = ScalePixels(showPreview ? 450 : 320);
         if (autoSize)
         {
             var lines = message.IsHandleCreated ? message.GetLineFromCharIndex(message.TextLength) + 1 : 1;
-            var chrome = Math.Max(ScalePixels(124), ClientSize.Height - message.Height);
             var lineHeight = (int)Math.Ceiling(message.Font.GetHeight(DeviceDpi));
-            height = chrome + Math.Clamp(lines, 2, 9) * lineHeight + ScalePixels(5);
+            var previewLines = showPreview && preview.IsHandleCreated
+                ? Math.Clamp(preview.GetLineFromCharIndex(preview.TextLength) + 1, 3, 9)
+                : 0;
+            height = Math.Max(
+                ScalePixels(showPreview ? 390 : 280),
+                ScalePixels(showPreview ? 205 : 162) + (Math.Clamp(lines, 3, 9) + previewLines) * lineHeight);
         }
         height = Math.Min(height, Math.Max(1, area.Height - ScalePixels(24)));
         if (ClientSize.Height != height)
@@ -281,6 +343,8 @@ internal sealed class DesktopChatboxWindow : Form
 
     protected override void Dispose(bool disposing)
     {
+        if (disposing)
+            previewTimer.Dispose();
         base.Dispose(disposing);
         if (!disposing)
             return;
@@ -371,10 +435,11 @@ internal sealed class DesktopChatboxWindow : Form
             Close();
             return true;
         }
-        if (keyData == sendShortcut && (sendShortcut != Keys.Enter || message.Focused))
+        if (keyData == sendShortcut &&
+            (sendShortcut != Keys.Enter || message.Focused || sendTranslation.Focused || preview.Focused))
         {
             if (send.Enabled && (msg.LParam.ToInt64() & (1L << 30)) == 0)
-                _ = Run("send");
+                _ = SendAsync();
             return true;
         }
         if (message.Focused && sendShortcut == Keys.Enter && keyData == (Keys.Shift | Keys.Enter))
@@ -402,14 +467,17 @@ internal sealed class DesktopChatboxWindow : Form
         }
     }
 
+    private string Draft => message.Text.ReplaceLineEndings("\n").Replace('\v', '\n').Trim();
+
+    private string OutgoingText => sendTranslation.Checked ? translatedText : Draft;
+
     private void UpdateState(string feedback = null, bool error = false)
     {
-        var draft = message.Text.ReplaceLineEndings("\n").Trim();
-        draftOverLimit = draft.Length > 144 || draft.Count(c => c == '\n') >= 9;
+        var outgoing = OutgoingText;
+        draftOverLimit = outgoing != null && (outgoing.Length > 144 || outgoing.Count(c => c == '\n') >= 9);
         statusError = error;
-        send.Enabled = !busy && draft.Length > 0 && !draftOverLimit;
-        translate.Enabled = !busy && draft.Length != 0;
-        counter.Text = $"{draft.Length} / 144";
+        send.Enabled = !sending && !string.IsNullOrEmpty(outgoing) && !draftOverLimit && !outgoing.Contains('\0');
+        counter.Text = outgoing == null ? "— / 144" : $"{outgoing.Length} / 144";
         status.Text = feedback ?? (draftOverLimit ? text.Limit : SendShortcutHint);
         UpdateStatusColors();
     }
@@ -420,49 +488,88 @@ internal sealed class DesktopChatboxWindow : Form
         status.ForeColor = statusError || draftOverLimit ? palette.Destructive : palette.Muted;
     }
 
-    private async Task Run(string operation)
+    private void ResetPreview()
     {
-        if (busy)
+        previewRevision++;
+        translatedText = null;
+        previewTimer.Stop();
+        var checkedForTranslation = sendTranslation.Checked;
+        previewPanel.Visible = checkedForTranslation;
+        previewRow.SizeType = checkedForTranslation ? SizeType.Percent : SizeType.Absolute;
+        previewRow.Height = checkedForTranslation ? 100 : 0;
+        preview.Clear();
+
+        var translateDraft = checkedForTranslation && Draft.Length > 0;
+        if (translateDraft)
+            previewTimer.Start();
+        UpdateState(translateDraft ? text.Translating : null);
+        FitToDraft();
+    }
+
+    private async Task RefreshPreviewAsync()
+    {
+        if (translating)
             return;
 
-        var sending = operation == "send";
-        var source = !sending && message.Text == lastTranslationOutput ? lastTranslationSource : message.Text;
-        busy = true;
+        previewTimer.Stop();
+        var draft = Draft;
+        if (!sendTranslation.Checked || draft.Length == 0)
+            return;
+        translating = true;
+        var revision = previewRevision;
+        var result = await InvokeRendererAsync("translate", draft);
+        translating = false;
+        if (IsDisposed || Disposing || revision != previewRevision)
+            return;
+
+        if (string.IsNullOrWhiteSpace(result))
+        {
+            UpdateState(text.TranslateFailed, error: true);
+            return;
+        }
+        translatedText = result;
+        preview.Text = result.Replace("\n", Environment.NewLine);
+        preview.Select(0, 0);
+        UpdateState();
+        FitToDraft();
+    }
+
+    private async Task SendAsync()
+    {
+        if (!send.Enabled)
+            return;
+
+        var outgoing = OutgoingText;
+        sending = true;
         message.ReadOnly = true;
-        UpdateState(sending ? text.Sending : text.Translating);
-        string result;
-        try
-        {
-            result = await runInRenderer(operation, source);
-        }
-        catch
-        {
-            result = null;
-        }
-
-        if (IsDisposed)
+        sendTranslation.Enabled = false;
+        UpdateState(text.Sending);
+        var result = await InvokeRendererAsync("send", outgoing);
+        if (IsDisposed || Disposing)
             return;
-        if (sending && result == "sent")
+        if (result == "sent")
         {
             Close();
             return;
         }
 
-        busy = false;
+        sending = false;
         message.ReadOnly = false;
-        if (!sending && !string.IsNullOrWhiteSpace(result))
-        {
-            message.Text = result;
-            lastTranslationSource = source;
-            lastTranslationOutput = message.Text;
-            message.SelectionStart = message.TextLength;
-            UpdateState(text.Translated);
-        }
-        else
-        {
-            UpdateState(sending ? text.SendFailed : text.TranslateFailed, error: true);
-        }
+        sendTranslation.Enabled = true;
+        UpdateState(text.SendFailed, error: true);
         message.Focus();
+    }
+
+    private async Task<string> InvokeRendererAsync(string operation, string content)
+    {
+        try
+        {
+            return await runInRenderer(operation, content);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private sealed class ChatboxEditor(DesktopChatboxWindow window) : TextBox
@@ -491,21 +598,21 @@ internal sealed class DesktopChatboxWindow : Form
     }
 
     private sealed record DesktopChatboxText(
-        string Title, string Placeholder, string Send, string Translate, string Cancel, string Sending,
-        string Translating, string Translated, string SendFailed, string TranslateFailed, string Limit,
+        string Title, string Placeholder, string Send, string SendTranslation, string Cancel, string Sending,
+        string Translating, string Preview, string SendFailed, string TranslateFailed, string Limit,
         string EnterShortcutHint)
     {
         public static DesktopChatboxText ForLanguage(string language) => language switch
         {
-            "zh-CN" => new("VRChat 快捷聊天", "输入要发送的消息", "发送", "翻译", "取消", "正在发送…",
-                "正在翻译…", "译文已填入，确认后发送。", "发送失败，请检查游戏和 OSC 设置。", "翻译失败，原文已保留。",
+            "zh-CN" => new("VRChat 快捷聊天", "输入要发送的消息", "发送", "发送译文", "取消", "正在发送…",
+                "正在生成译文预览…", "发送预览", "发送失败，请检查游戏和 OSC 设置。", "翻译失败。重新勾选可重试，也可取消勾选发送原文。",
                 "最多 144 个字符、9 行。", "Enter 发送 · Shift+Enter 换行"),
-            "zh-TW" => new("VRChat 快捷聊天", "輸入要傳送的訊息", "傳送", "翻譯", "取消", "正在傳送…",
-                "正在翻譯…", "譯文已填入，確認後傳送。", "傳送失敗，請檢查遊戲和 OSC 設定。", "翻譯失敗，原文已保留。",
+            "zh-TW" => new("VRChat 快捷聊天", "輸入要傳送的訊息", "傳送", "傳送譯文", "取消", "正在傳送…",
+                "正在產生譯文預覽…", "傳送預覽", "傳送失敗，請檢查遊戲和 OSC 設定。", "翻譯失敗。重新勾選可重試，也可取消勾選傳送原文。",
                 "最多 144 個字元、9 行。", "Enter 傳送 · Shift+Enter 換行"),
-            _ => new("VRChat Quick Chat", "Type a message", "Send", "Translate", "Cancel", "Sending…",
-                "Translating…", "Review the translation before sending.", "Could not send. Check VRChat and OSC settings.",
-                "Translation failed. Original text kept.", "Up to 144 characters and 9 lines.",
+            _ => new("VRChat Quick Chat", "Type a message", "Send", "Send translation", "Cancel", "Sending…",
+                "Preparing translation preview…", "Send preview", "Could not send. Check VRChat and OSC settings.",
+                "Translation failed. Toggle to retry or uncheck to send the original.", "Up to 144 characters and 9 lines.",
                 "Enter to send · Shift+Enter for a new line")
         };
     }

@@ -270,6 +270,8 @@ describe('FloatingWindows.vue', () => {
     test('previews and applies a custom template directly from the settings', async () => {
         const wrapper = mount(FloatingWindows);
         await wrapper.get('[data-slot="collapsible-trigger"]').trigger('click');
+        expect(wrapper.text()).toContain('English (en)');
+        expect(wrapper.text()).not.toContain('你好！');
         await wrapper.get('#quick-chat-template').setValue('【{translation}】\n{original}');
         expect(wrapper.text()).toContain('【English (en)】');
         const apply = wrapper.findAll('button').find((button) => button.text() === 'view.tools.floating_windows.apply_template');

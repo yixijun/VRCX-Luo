@@ -189,7 +189,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         }
     }
 
-    async function sendMessage(text) {
+    async function sendMessage(text, { includeDeviceInfo = true } = {}) {
         const message = normalizeChatboxText(text);
         if (sending.value || !canSendPacket() || !isChatboxTextValid(message))
             return false;
@@ -197,7 +197,9 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         const revision = gameRevision;
         try {
             const sample =
-                appendDeviceInfo.value && canAppendDeviceInfo(message)
+                includeDeviceInfo &&
+                appendDeviceInfo.value &&
+                canAppendDeviceInfo(message)
                     ? await readDeviceInfo()
                     : null;
             if (revision !== gameRevision) return false;

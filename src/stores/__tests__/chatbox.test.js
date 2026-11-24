@@ -223,6 +223,14 @@ describe('Chatbox', () => {
         expect(chatbox.sending).toBe(false);
     });
 
+    it('sends quick chat preview text exactly when device info is enabled', async () => {
+        chatbox.appendDeviceInfo = true;
+        const preview = 'Hello\nこんにちは';
+        await expect(chatbox.sendMessage(preview, { includeDeviceInfo: false })).resolves.toBe(true);
+        expect(send).toHaveBeenCalledExactlyOnceWith(preview, 9000, false);
+        expect(readDevice).not.toHaveBeenCalled();
+    });
+
     it('starts and stops device broadcasts independently of status rotation', async () => {
         chatbox.startDeviceBroadcast(3);
         await vi.advanceTimersByTimeAsync(0);

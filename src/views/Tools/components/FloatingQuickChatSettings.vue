@@ -125,9 +125,11 @@
                         {{ t(key('apply_template')) }}
                     </Button>
                 </div>
-                <div v-if="validTemplate" class="grid gap-1 rounded-md bg-muted/50 px-3 py-2">
-                    <span class="text-xs text-muted-foreground">{{ t(key('template_preview')) }}</span>
-                    <p class="whitespace-pre-wrap break-words text-sm">{{ templatePreview }}</p>
+                <div class="grid gap-1 rounded-md bg-muted/50 px-3 py-2">
+                    <span class="text-xs text-muted-foreground">
+                        {{ t(key(previewingDraft ? 'template_draft_preview' : 'template_preview')) }}
+                    </span>
+                    <p class="whitespace-pre-wrap break-words text-sm">{{ outputPreview }}</p>
                 </div>
             </div>
         </div>
@@ -187,17 +189,21 @@
     const invalidShortcut = ref(null);
     const template = ref('');
     const validTemplate = computed(() => validDesktopChatboxTemplate(template.value));
+    const previewingDraft = computed(() => validTemplate.value && template.value !== chatbox.settings.template);
     const targetLabel = computed(() =>
         chatbox.settings.targets
             .map((language) => (language === 'inherit' ? t(key('inherit_language')) : getLanguageName(language)))
             .join(', ')
     );
-    const templatePreview = computed(() => {
+    const outputPreview = computed(() => {
         const translations = chatbox.settings.targets.map((target) => {
             const language = target === 'inherit' ? advanced.bioLanguage : target;
             return { language, text: t(key('sample_translation'), { language: getLanguageName(language) }) };
         });
-        return formatDesktopChatboxTranslation('你好！', translations, { format: 'custom', template: template.value });
+        const settings = previewingDraft.value
+            ? { format: 'custom', template: template.value }
+            : chatbox.settings;
+        return formatDesktopChatboxTranslation('你好！', translations, settings);
     });
     watch(
         () => chatbox.settings.template,

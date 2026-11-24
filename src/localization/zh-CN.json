@@ -1001,7 +1001,7 @@
                 "reset_shortcut": "恢复默认",
                 "invalid_shortcut": "这个按键组合不可用，请换一个。",
                 "translation": "翻译设置",
-                "translation_hint": "使用主程序的 Google 翻译或 OpenAI 兼容服务。点「翻译」后才会将草稿发给该服务。",
+                "translation_hint": "使用主程序的 Google 翻译或 OpenAI 兼容服务。勾选浮窗里的「发送译文」后，草稿会发给该服务生成预览。",
                 "configure_provider": "前往翻译服务设置",
                 "enable_popup_translation": "启用浮窗翻译",
                 "target_languages": "翻译目标语言",
@@ -1018,7 +1018,8 @@
                 "template_hint": "用 {original} 插入原文，{translation} 插入全部译文，或用 {language} 插入指定语言的译文。",
                 "sample_translation": "{language}译文",
                 "apply_template": "使用自定义模板",
-                "template_preview": "示例预览",
+                "template_preview": "当前输出示例",
+                "template_draft_preview": "模板草稿预览",
                 "auto_size": "自动调整浮窗大小",
                 "auto_size_hint": "根据内容增减高度，窗口会留在屏幕可用范围内。",
                 "settings_save_failed": "快捷聊天设置保存失败。"

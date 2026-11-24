@@ -196,8 +196,12 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
         const draft = normalizeChatboxText(text);
         if (!draft || draft.includes('\0')) return '';
 
-        if (operation === 'send')
-            return (await useChatboxStore().sendMessage(draft)) ? 'sent' : '';
+        if (operation === 'send') {
+            const sent = await useChatboxStore().sendMessage(draft, {
+                includeDeviceInfo: false
+            });
+            return sent ? 'sent' : '';
+        }
         if (operation === 'translate' && settings.value.translationEnabled) {
             const options = settings.value;
             const targets = options.targets.map((target) =>

@@ -994,7 +994,7 @@
                 "reset_shortcut": "Reset to default",
                 "invalid_shortcut": "This key combination is unavailable. Choose another.",
                 "translation": "Translation settings",
-                "translation_hint": "Uses the main app’s Google or OpenAI-compatible service. Only pressing Translate sends your draft to that service.",
+                "translation_hint": "Uses the main app’s Google or OpenAI-compatible service. Checking Send translation in the popup sends the draft to that service for preview.",
                 "configure_provider": "Open translation service settings",
                 "enable_popup_translation": "Enable popup translation",
                 "target_languages": "Target languages",
@@ -1011,7 +1011,8 @@
                 "template_hint": "Use {original} for the source, {translation} for all translations, or a token like {language} for a specific language.",
                 "sample_translation": "{language} translation",
                 "apply_template": "Use custom template",
-                "template_preview": "Example preview",
+                "template_preview": "Current output example",
+                "template_draft_preview": "Template draft example",
                 "auto_size": "Resize popup automatically",
                 "auto_size_hint": "Adjusts the height to the draft and keeps the popup within the available screen area.",
                 "settings_save_failed": "Could not save quick chat settings."
