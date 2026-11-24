@@ -907,14 +907,21 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             toast.warning('Translation API disabled');
             return null;
         }
+        return requestTranslation(text, targetLang, overrides);
+    }
 
+    function testTranslation(text, targetLang, overrides) {
+        return requestTranslation(text, targetLang, overrides, true);
+    }
+
+    async function requestTranslation(text, targetLang, overrides, quiet = false) {
         const provider =
             overrides?.type || translationApiType.value || 'google';
 
         if (provider === 'google') {
             const keyToUse = overrides?.key ?? translationApiKey.value;
             if (!keyToUse) {
-                toast.warning('No Translation API key configured');
+                if (!quiet) toast.warning('No Translation API key configured');
                 return null;
             }
             try {
@@ -946,7 +953,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
                 );
                 return data.data.translations[0].translatedText;
             } catch (err) {
-                toast.error(`Translation failed: ${err.message}`);
+                if (!quiet) toast.error(`Translation failed: ${err.message}`);
                 return null;
             }
         }
@@ -958,12 +965,11 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         const model =
             overrides?.model || translationApiModel.value || 'gpt-5.1';
         const prompt =
-            overrides?.prompt ||
-            translationApiPrompt.value ||
+            (overrides?.prompt ?? translationApiPrompt.value) ||
             `You are a translation assistant. Translate the user message into ${targetLang}. Only return the translated text.`;
 
         if (!endpoint || !model) {
-            toast.warning('Translation endpoint/model missing');
+            if (!quiet) toast.warning('Translation endpoint/model missing');
             return null;
         }
 
@@ -1014,8 +1020,8 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
 
             const translated = data?.choices?.[0]?.message?.content;
             return typeof translated === 'string' ? translated.trim() : null;
-        } catch (err) {
-            toast.error(`Translation failed`);
+        } catch {
+            if (!quiet) toast.error('Translation failed');
             return null;
         }
     }
@@ -1266,6 +1272,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         handleSetAppLauncherSettings,
         lookupYouTubeVideo,
         translateText,
+        testTranslation,
         fetchAvailableModels,
         resetUGCFolder,
         openUGCFolder,

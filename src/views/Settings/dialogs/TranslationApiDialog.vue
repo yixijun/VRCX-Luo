@@ -149,7 +149,12 @@
                     ">
                     {{ t('dialog.translation_api.guide') }}
                 </Button>
-                <Button variant="outline" v-if="form.translationApiType === 'openai'" @click="testOpenAiTranslation">
+                <Button
+                    v-if="form.translationApiType === 'openai'"
+                    variant="outline"
+                    :disabled="isTesting"
+                    :aria-busy="isTesting"
+                    @click="testOpenAiTranslation">
                     {{ t('dialog.translation_api.test') }}
                 </Button>
                 <Button @click="saveTranslationApiConfig">
@@ -188,7 +193,7 @@
 
     const {
         setBioLanguage,
-        translateText,
+        testTranslation,
         fetchAvailableModels,
         setTranslationApiKey,
         setTranslationApiType,
@@ -200,6 +205,7 @@
     const { t } = useI18n();
 
     const isFetchingModels = ref(false);
+    const isTesting = ref(false);
     const availableModels = ref([]);
 
     const props = defineProps({
@@ -290,7 +296,7 @@
     }
 
     async function testOpenAiTranslation() {
-        if (form.translationApiType !== 'openai') {
+        if (isTesting.value || form.translationApiType !== 'openai') {
             return;
         }
         if (!form.translationApiEndpoint || !form.translationApiModel) {
@@ -298,9 +304,9 @@
             return;
         }
 
+        isTesting.value = true;
         try {
-            const testText = 'Hello world';
-            const data = await translateText(testText, 'fr', {
+            const data = await testTranslation('Hello world', 'fr', {
                 type: form.translationApiType,
                 endpoint: form.translationApiEndpoint,
                 model: form.translationApiModel,
@@ -310,12 +316,12 @@
             if (data) {
                 toast.success(t('dialog.translation_api.msg_test_success'));
             } else {
-                console.error('[TranslationAPI] Test returned empty result');
                 toast.error(t('dialog.translation_api.msg_test_failed'));
             }
-        } catch (err) {
-            console.error('[TranslationAPI] Test failed', err);
+        } catch {
             toast.error(t('dialog.translation_api.msg_test_failed'));
+        } finally {
+            isTesting.value = false;
         }
     }
 

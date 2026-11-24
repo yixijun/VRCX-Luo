@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
         warning: vi.fn()
     },
     setBioLanguage: vi.fn(),
-    translateText: vi.fn().mockResolvedValue('Bonjour le monde'),
+    testTranslation: vi.fn().mockResolvedValue('Bonjour le monde'),
     fetchAvailableModels: vi.fn().mockResolvedValue([]),
     setTranslationApiKey: vi.fn().mockResolvedValue(undefined),
     setTranslationApiType: vi.fn().mockResolvedValue(undefined),
@@ -50,7 +50,7 @@ vi.mock('vue-i18n', () => ({
 vi.mock('../../../../stores', () => ({
     useAdvancedSettingsStore: () => ({
         setBioLanguage: mocks.setBioLanguage,
-        translateText: mocks.translateText,
+        testTranslation: mocks.testTranslation,
         fetchAvailableModels: mocks.fetchAvailableModels,
         setTranslationApiKey: mocks.setTranslationApiKey,
         setTranslationApiType: mocks.setTranslationApiType,
@@ -371,7 +371,7 @@ describe('TranslationApiDialog.vue', () => {
     });
 
     describe('test translation', () => {
-        test('calls translateText with test parameters in openai mode', async () => {
+        test('sends the current draft to the configuration test in openai mode', async () => {
             translationApiType.value = 'openai';
             translationApiEndpoint.value =
                 'https://api.openai.com/v1/chat/completions';
@@ -385,11 +385,13 @@ describe('TranslationApiDialog.vue', () => {
             await testBtn.trigger('click');
             await flushPromises();
 
-            expect(mocks.translateText).toHaveBeenCalledWith(
+            expect(mocks.testTranslation).toHaveBeenCalledWith(
                 'Hello world',
                 'fr',
                 expect.objectContaining({
-                    type: 'openai'
+                    type: 'openai',
+                    endpoint: translationApiEndpoint.value,
+                    model: 'gpt-4'
                 })
             );
             expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -402,7 +404,7 @@ describe('TranslationApiDialog.vue', () => {
             translationApiEndpoint.value =
                 'https://api.openai.com/v1/chat/completions';
             translationApiModel.value = 'gpt-4';
-            mocks.translateText.mockRejectedValue(new Error('fail'));
+            mocks.testTranslation.mockRejectedValueOnce(new Error('fail'));
             const wrapper = mountComponent();
             await nextTick();
 
@@ -415,6 +417,26 @@ describe('TranslationApiDialog.vue', () => {
             expect(mocks.toast.error).toHaveBeenCalledWith(
                 'dialog.translation_api.msg_test_failed'
             );
+        });
+
+        test('prevents overlapping tests while a request is pending', async () => {
+            translationApiType.value = 'openai';
+            translationApiEndpoint.value = 'https://translation.test/v1/chat/completions';
+            translationApiModel.value = 'test-model';
+            let finish;
+            mocks.testTranslation.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+            const wrapper = mountComponent();
+            const testBtn = wrapper.get('button[aria-busy]');
+
+            await testBtn.trigger('click');
+            expect(testBtn.attributes('disabled')).toBeDefined();
+            await testBtn.trigger('click');
+            expect(mocks.testTranslation).toHaveBeenCalledOnce();
+
+            finish('Bonjour');
+            await flushPromises();
+            expect(testBtn.attributes('disabled')).toBeUndefined();
+            wrapper.unmount();
         });
 
         test('warns when endpoint/model are missing before test', async () => {
