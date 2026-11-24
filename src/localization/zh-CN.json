@@ -999,6 +999,18 @@
                 "device_stop": "停止广播",
                 "device_append": "在消息后附加设备信息",
                 "device_preview": "预览设备信息",
+                "device_fields_label": "发送内容",
+                "device_fields_empty": "请至少选择一项设备信息。",
+                "device_fields": {
+                    "cpuName": "CPU 型号",
+                    "cpuLoad": "CPU 占用",
+                    "gpuName": "GPU 型号",
+                    "gpuLoad": "GPU 占用",
+                    "vramUsed": "显存已用",
+                    "vramTotal": "显存总量",
+                    "ramUsed": "内存已用",
+                    "ramTotal": "内存总量"
+                },
                 "device_reading": "正在读取设备信息…",
                 "device_append_hint": "手动发送和状态轮播都会在正文下方附加实时占用，剩余空间不足时缩减附加内容。",
                 "device_unavailable": "无法读取设备信息。",

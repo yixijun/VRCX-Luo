@@ -148,11 +148,26 @@
                         class="ms-auto"
                         variant="outline"
                         size="sm"
-                        :disabled="loadingDevicePreview"
+                        :disabled="loadingDevicePreview || !chatbox.hasDeviceFields"
                         @click="previewDeviceInfo">
                         {{ t(key(loadingDevicePreview ? 'device_reading' : 'device_preview')) }}
                     </Button>
                 </div>
+                <fieldset class="min-w-0 space-y-2 border-t border-border/70 pt-2.5">
+                    <legend class="pe-2 text-sm font-medium">{{ t(key('device_fields_label')) }}</legend>
+                    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-3 gap-y-2">
+                        <label
+                            v-for="field in chatboxDeviceFields"
+                            :key="field"
+                            class="flex items-center gap-2 text-sm">
+                            <Switch v-model="chatbox.deviceFields[field]" />
+                            {{ t(key(`device_fields.${field}`)) }}
+                        </label>
+                    </div>
+                </fieldset>
+                <p v-if="!chatbox.hasDeviceFields" class="text-xs text-muted-foreground">
+                    {{ t(key('device_fields_empty')) }}
+                </p>
                 <pre
                     v-if="chatbox.devicePreview"
                     class="rounded-md bg-muted/45 px-3 py-2 font-mono text-xs wrap-break-word whitespace-pre-wrap"
@@ -235,6 +250,7 @@
     import { Textarea } from '@/components/ui/textarea';
     import { getLanguageName, languageCodes } from '@/localization';
     import { useAdvancedSettingsStore, useGameStore } from '@/stores';
+    import { chatboxDeviceFields } from '@/stores/chatboxDeviceInfo';
     import {
         chatboxLimit,
         chatboxLineLimit,
@@ -277,7 +293,9 @@
     const invalidStatus = computed(() => statuses.value.some((status) => !isChatboxTextValid(status)));
     const intervalValid = computed(() => isRotationIntervalValid(interval.value));
     const deviceIntervalValid = computed(() => isRotationIntervalValid(deviceInterval.value));
-    const canBroadcastDevice = computed(() => game.isGameRunning && portValid.value && deviceIntervalValid.value);
+    const canBroadcastDevice = computed(
+        () => game.isGameRunning && portValid.value && deviceIntervalValid.value && chatbox.hasDeviceFields
+    );
     const canRotate = computed(
         () =>
             game.isGameRunning &&

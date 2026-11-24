@@ -1,8 +1,16 @@
 import { defineStore } from 'pinia';
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import {
+    computed,
+    onScopeDispose,
+    reactive,
+    ref,
+    shallowRef,
+    watch
+} from 'vue';
 import * as workerTimers from 'worker-timers';
 import { watchState } from '../services/watchState';
 import {
+    chatboxDeviceFields,
     formatChatboxDeviceInfo,
     formatChatboxDeviceSummary
 } from './chatboxDeviceInfo';
@@ -113,11 +121,23 @@ export const useChatboxStore = defineStore('Chatbox', () => {
     const sending = computed(() => sendingPacket.value || manualPending.value);
     const result = ref('');
     const deviceBroadcastResult = ref('');
+    const deviceFields = reactive(
+        Object.fromEntries(chatboxDeviceFields.map((field) => [field, true]))
+    );
+    const selectedDeviceFields = computed(() =>
+        chatboxDeviceFields.filter((field) => deviceFields[field])
+    );
+    const hasDeviceFields = computed(
+        () => selectedDeviceFields.value.length > 0
+    );
     const deviceSample = shallowRef();
     const devicePreview = computed(() =>
-        deviceSample.value === undefined
+        deviceSample.value === undefined || !hasDeviceFields.value
             ? null
-            : formatChatboxDeviceInfo(deviceSample.value, chatboxLimit)
+            : formatChatboxDeviceInfo(
+                  selectDeviceInfo(deviceSample.value),
+                  chatboxLimit
+              )
     );
     let deviceRequest;
     let gameRevision = 0;
@@ -223,15 +243,25 @@ export const useChatboxStore = defineStore('Chatbox', () => {
 
     function canAppendDeviceInfo(message) {
         return (
+            hasDeviceFields.value &&
             message.length + 1 < chatboxLimit &&
             message.split('\n').length < chatboxLineLimit
+        );
+    }
+
+    function selectDeviceInfo(info) {
+        return (
+            info &&
+            Object.fromEntries(
+                selectedDeviceFields.value.map((field) => [field, info[field]])
+            )
         );
     }
 
     function appendDeviceSummary(message, info = deviceSample.value) {
         if (!canAppendDeviceInfo(message)) return message;
         const summary = formatChatboxDeviceSummary(
-            info,
+            selectDeviceInfo(info),
             chatboxLimit - message.length - 1
         );
         return summary
@@ -265,9 +295,14 @@ export const useChatboxStore = defineStore('Chatbox', () => {
     }
 
     async function broadcastDeviceInfo(_config, isCurrent) {
+        if (!hasDeviceFields.value) return;
         const sample = await readDeviceInfo();
-        if (!isCurrent() || !canSendAutomatically()) return;
-        const message = formatChatboxDeviceInfo(sample, chatboxLimit);
+        if (!isCurrent() || !canSendAutomatically() || !hasDeviceFields.value)
+            return;
+        const message = formatChatboxDeviceInfo(
+            selectDeviceInfo(sample),
+            chatboxLimit
+        );
         if (message) await sendPacket(message, false, deviceBroadcastResult);
         else deviceBroadcastResult.value = 'device_unavailable';
     }
@@ -291,6 +326,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
     function startDeviceBroadcast(interval) {
         if (
             !deviceBroadcast.running.value &&
+            hasDeviceFields.value &&
             canSendPacket() &&
             isRotationIntervalValid(interval)
         ) {
@@ -325,6 +361,8 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         sending,
         result,
         deviceBroadcastResult,
+        deviceFields,
+        hasDeviceFields,
         devicePreview,
         readDeviceInfo,
         sendMessage,

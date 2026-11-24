@@ -810,6 +810,18 @@
                 "device_stop": "停止廣播",
                 "device_append": "在訊息後附加裝置資訊",
                 "device_preview": "預覽裝置資訊",
+                "device_fields_label": "傳送內容",
+                "device_fields_empty": "請至少選取一項裝置資訊。",
+                "device_fields": {
+                    "cpuName": "CPU 型號",
+                    "cpuLoad": "CPU 使用率",
+                    "gpuName": "GPU 型號",
+                    "gpuLoad": "GPU 使用率",
+                    "vramUsed": "顯示記憶體已用",
+                    "vramTotal": "顯示記憶體總量",
+                    "ramUsed": "記憶體已用",
+                    "ramTotal": "記憶體總量"
+                },
                 "device_reading": "正在讀取裝置資訊…",
                 "device_append_hint": "手動傳送與狀態輪播都會在內文下方附加即時使用率，剩餘空間不足時縮減附加內容。",
                 "device_unavailable": "無法讀取裝置資訊。",

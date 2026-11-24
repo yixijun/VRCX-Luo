@@ -992,6 +992,18 @@
                 "device_stop": "Stop broadcast",
                 "device_append": "Append device info to messages",
                 "device_preview": "Preview device info",
+                "device_fields_label": "Device info to send",
+                "device_fields_empty": "Select at least one item to broadcast.",
+                "device_fields": {
+                    "cpuName": "CPU model",
+                    "cpuLoad": "CPU usage",
+                    "gpuName": "GPU model",
+                    "gpuLoad": "GPU usage",
+                    "vramUsed": "VRAM used",
+                    "vramTotal": "VRAM total",
+                    "ramUsed": "RAM used",
+                    "ramTotal": "RAM total"
+                },
                 "device_reading": "Reading device info…",
                 "device_append_hint": "Adds live usage below manual messages and rotating messages when space is available.",
                 "device_unavailable": "Could not read device info.",

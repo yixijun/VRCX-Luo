@@ -4,7 +4,10 @@ import { reactive } from 'vue';
 import { watchState } from '../../services/watchState';
 import { useGameStore } from '../game';
 import { useGameLogStore } from '../gameLog';
-import { formatChatboxDeviceInfo } from '../chatboxDeviceInfo';
+import {
+    chatboxDeviceFields,
+    formatChatboxDeviceInfo
+} from '../chatboxDeviceInfo';
 import {
     isChatboxTextValid,
     normalizeChatboxText,
@@ -173,7 +176,11 @@ describe('Chatbox', () => {
         chatbox.appendDeviceInfo = true;
         chatbox.startRotation(['Status'], 3, 'Playing · ');
         await vi.advanceTimersByTimeAsync(0);
-        expect(send).toHaveBeenLastCalledWith('Status\nCPU 15%', 9000, false);
+        expect(send).toHaveBeenLastCalledWith(
+            'Status\nCPU 15% · CPU: Test CPU',
+            9000,
+            false
+        );
         readDevice.mockResolvedValue(
             JSON.stringify({ cpuLoad: 24, gpuLoad: 30 })
         );
@@ -193,7 +200,11 @@ describe('Chatbox', () => {
     it('appends to manual messages and preserves messages that already fill the character or line budget', async () => {
         chatbox.appendDeviceInfo = true;
         await expect(chatbox.sendMessage('Hello')).resolves.toBe(true);
-        expect(send).toHaveBeenLastCalledWith('Hello\nCPU 15%', 9000, false);
+        expect(send).toHaveBeenLastCalledWith(
+            'Hello\nCPU 15% · CPU: Test CPU',
+            9000,
+            false
+        );
         for (const full of ['测'.repeat(144), Array(9).fill('测').join('\n')]) {
             await expect(chatbox.sendMessage(full)).resolves.toBe(true);
             expect(send).toHaveBeenLastCalledWith(full, 9000, false);
@@ -282,6 +293,61 @@ describe('Chatbox', () => {
         expect(text.isWellFormed()).toBe(true);
         expect(
             formatChatboxDeviceInfo({ vramTotal: 12 * gib, gpuLoad: null }, 144)
-        ).toBe('VRAM: —/12.0 GiB');
+        ).toBe('VRAM total: 12.0 GiB');
+    });
+
+    it('uses only checked fields in the preview, live broadcast and appended messages', async () => {
+        const gib = 1024 ** 3;
+        readDevice.mockResolvedValue(
+            JSON.stringify({
+                cpuName: 'Test CPU',
+                cpuLoad: 15,
+                gpuLoad: 35,
+                vramUsed: 2 * gib,
+                vramTotal: 8 * gib
+            })
+        );
+        for (const field of chatboxDeviceFields)
+            chatbox.deviceFields[field] = false;
+        chatbox.deviceFields.cpuName = true;
+        chatbox.deviceFields.vramTotal = true;
+        await chatbox.readDeviceInfo();
+        expect(chatbox.devicePreview).toBe(
+            'CPU: Test CPU\nVRAM total: 8.0 GiB'
+        );
+        chatbox.startDeviceBroadcast(3);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).toHaveBeenLastCalledWith(
+            'CPU: Test CPU\nVRAM total: 8.0 GiB',
+            9000,
+            false
+        );
+
+        chatbox.deviceFields.cpuName = false;
+        chatbox.deviceFields.gpuLoad = true;
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(send).toHaveBeenLastCalledWith(
+            'GPU: 35%\nVRAM total: 8.0 GiB',
+            9000,
+            false
+        );
+        chatbox.appendDeviceInfo = true;
+        await chatbox.sendMessage('Hello');
+        expect(send).toHaveBeenLastCalledWith(
+            'Hello\nGPU 35% · VRAM total: 8.0 GiB',
+            9000,
+            false
+        );
+    });
+
+    it('sends only the original text and skips sampling when all fields are unchecked', async () => {
+        for (const field of chatboxDeviceFields)
+            chatbox.deviceFields[field] = false;
+        chatbox.appendDeviceInfo = true;
+        chatbox.startDeviceBroadcast(3);
+        expect(chatbox.deviceBroadcastRunning).toBe(false);
+        await chatbox.sendMessage('Original');
+        expect(readDevice).not.toHaveBeenCalled();
+        expect(send).toHaveBeenCalledExactlyOnceWith('Original', 9000, false);
     });
 });
