@@ -129,6 +129,12 @@ const routes = [
             },
             { path: 'tools', name: 'tools', component: Tools },
             {
+                path: 'tools/screenshot-album',
+                name: 'screenshot-album',
+                component: () => import('./../views/Tools/ScreenshotAlbum.vue'),
+                meta: { navKeys: ['tool-screenshot-album', 'tools'] }
+            },
+            {
                 path: 'tools/gallery',
                 name: 'gallery',
                 component: Gallery,

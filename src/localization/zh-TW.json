@@ -776,6 +776,28 @@
                 "export_own_avatars": "匯出個人化身"
             },
             "redirect_message": "此功能現在已可在此頁面使用。",
+            "screenshot_album": {
+                "search": "搜尋檔名",
+                "refresh": "重新整理",
+                "source": "開啟截圖資料夾",
+                "select": "選取截圖",
+                "selected": "已選取 {count} 張",
+                "select_page": "全選本頁",
+                "deselect_page": "取消選取本頁",
+                "select_results": "全選 {count} 張篩選結果",
+                "export": "批次匯出",
+                "exporting": "正在匯出…",
+                "export_result": "已匯出 {exported} 張，失敗 {failed} 張",
+                "destination": "開啟匯出資料夾",
+                "loading": "正在載入截圖…",
+                "empty": "VRChat 截圖資料夾中尚無截圖。",
+                "no_matches": "找不到符合的檔名。",
+                "load_failed": "無法讀取截圖資料夾。",
+                "preview_failed": "無法顯示這張截圖的預覽。",
+                "export_failed": "無法匯出所選截圖。",
+                "previous": "上一頁",
+                "next": "下一頁"
+            },
             "pictures": {
                 "pictures": {
                     "vrc_photos": "VRChat 照片",
@@ -786,6 +808,8 @@
                 "header": "圖片",
                 "screenshot": "截圖管理",
                 "screenshot_description": "管理截圖並檢視中繼資料",
+                "screenshot_album": "截圖相簿",
+                "screenshot_album_description": "瀏覽並批次匯出本機 VRChat 截圖",
                 "gallery": "圖片管理器",
                 "gallery_description": "管理圖片和庫存"
             },

@@ -31,6 +31,23 @@ describe('dotnet capability manifest', () => {
         expect(isAllowedDotNetClass('UnknownHostClass')).toBe(false);
     });
 
+    it('enforces screenshot album request arguments', () => {
+        const call = (method, args) =>
+            assertAllowedDotNetCall('AppApiElectron', method, args);
+
+        expect(() => call('ListScreenshotAlbum', [])).not.toThrow();
+        expect(() =>
+            call('GetScreenshotAlbumPreview', ['photo.png', false])
+        ).not.toThrow();
+        expect(() => call('GetScreenshotAlbumPreview', ['photo.png', 400])).toThrow();
+        expect(() =>
+            call('ExportScreenshotAlbum', ['["photo.png"]', 'C:/export'])
+        ).not.toThrow();
+        expect(() =>
+            call('ExportScreenshotAlbum', [['photo.png'], 'C:/export'])
+        ).toThrow();
+    });
+
     it('allows known methods and rejects arbitrary method names', () => {
         expect(isAllowedDotNetMethod('AppApiElectron', 'GetVersion')).toBe(
             true

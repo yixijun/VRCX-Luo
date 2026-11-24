@@ -958,6 +958,28 @@
                 "export_own_avatars": "Export Own Avatars"
             },
             "redirect_message": "This feature is now available on this page.",
+            "screenshot_album": {
+                "search": "Search file name",
+                "refresh": "Refresh",
+                "source": "Open screenshots folder",
+                "select": "Select photos",
+                "selected": "{count} selected",
+                "select_page": "Select this page",
+                "deselect_page": "Deselect this page",
+                "select_results": "Select all {count} results",
+                "export": "Export selected",
+                "exporting": "Exporting…",
+                "export_result": "Exported {exported} · Failed {failed}",
+                "destination": "Open export folder",
+                "loading": "Loading screenshots…",
+                "empty": "No screenshots found in the VRChat folder.",
+                "no_matches": "No file names match your search.",
+                "load_failed": "Could not load the screenshot folder.",
+                "preview_failed": "Could not load this preview.",
+                "export_failed": "Could not export the selected screenshots.",
+                "previous": "Previous page",
+                "next": "Next page"
+            },
             "pictures": {
                 "pictures": {
                     "vrc_photos": "VRChat Photos",
@@ -968,6 +990,8 @@
                 "header": "Pictures",
                 "screenshot": "Screenshot Manager",
                 "screenshot_description": "View and manage screenshot metadata",
+                "screenshot_album": "Screenshot Album",
+                "screenshot_album_description": "Browse and export local VRChat screenshots",
                 "gallery": "Image Manager",
                 "gallery_description": "Manage images and inventory"
             },

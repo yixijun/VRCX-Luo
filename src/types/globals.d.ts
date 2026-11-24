@@ -367,6 +367,15 @@ declare global {
             carouselCache: boolean
         ): Promise<string>;
         GetScreenshotMetadata(path: string): Promise<string>;
+        ListScreenshotAlbum(): Promise<string>;
+        GetScreenshotAlbumPreview(
+            photoId: string,
+            enlarged: boolean
+        ): Promise<string>;
+        ExportScreenshotAlbum(
+            photoIdsJson: string,
+            destination: string
+        ): Promise<string>;
         FindScreenshotsBySearch(
             searchQuery: string,
             searchType?: number

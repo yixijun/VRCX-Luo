@@ -9,6 +9,16 @@ const toolCategories = [
 
 const toolDefinitions = [
     {
+        key: 'screenshot-album',
+        category: 'image',
+        iconKey: 'image',
+        navIcon: 'ri-image-2-line',
+        titleKey: 'view.tools.pictures.screenshot_album',
+        descriptionKey: 'view.tools.pictures.screenshot_album_description',
+        navEligible: true,
+        action: { type: 'route', routeName: 'screenshot-album' }
+    },
+    {
         key: 'screenshot-metadata',
         category: 'image',
         iconKey: 'camera',

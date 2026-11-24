@@ -965,6 +965,28 @@
                 "export_own_avatars": "导出自己创建的模型 ID 列表"
             },
             "redirect_message": "此类功能现在将在本页面提供",
+            "screenshot_album": {
+                "search": "搜索文件名",
+                "refresh": "刷新",
+                "source": "打开截图文件夹",
+                "select": "选择截图",
+                "selected": "已选择 {count} 张",
+                "select_page": "全选本页",
+                "deselect_page": "取消选择本页",
+                "select_results": "全选 {count} 张筛选结果",
+                "export": "批量导出",
+                "exporting": "正在导出…",
+                "export_result": "已导出 {exported} 张，失败 {failed} 张",
+                "destination": "打开导出文件夹",
+                "loading": "正在加载截图…",
+                "empty": "VRChat 截图文件夹中暂无截图。",
+                "no_matches": "没有匹配的文件名。",
+                "load_failed": "无法读取截图文件夹。",
+                "preview_failed": "无法显示这张截图的预览。",
+                "export_failed": "无法导出所选截图。",
+                "previous": "上一页",
+                "next": "下一页"
+            },
             "pictures": {
                 "pictures": {
                     "vrc_photos": "VRChat 截图",
@@ -975,6 +997,8 @@
                 "header": "相册",
                 "screenshot": "截图管理",
                 "screenshot_description": "管理截图或查看截图元数据",
+                "screenshot_album": "截图相册",
+                "screenshot_album_description": "浏览和批量导出本地 VRChat 截图",
                 "gallery": "图片&库存管理",
                 "gallery_description": "管理图片和库存",
                 "inventory": "相册 & 库存管理",
