@@ -1,6 +1,7 @@
 <template>
     <Dialog :open="visible" @update:open="(open) => (open ? null : closeDialog())">
-        <DialogContent class="x-dialog sm:max-w-[50vw] h-[70vh] overflow-hidden">
+        <DialogContent
+            class="flex h-[min(43rem,84dvh)] flex-col overflow-hidden sm:max-w-[min(56rem,calc(100vw-1.5rem))]">
             <DialogHeader class="calendar-dialog-header">
                 <div class="dialog-title-container">
                     <DialogTitle>{{ t('dialog.group_calendar.header') }}</DialogTitle>
@@ -37,10 +38,10 @@
                     </div>
                 </div>
             </DialogHeader>
-            <div class="top-content">
+            <div ref="calendarBody" class="top-content">
                 <Transition name="calendar-section" mode="out-in">
                     <div v-if="calendarMode === 'discover'" key="discover" class="grid-view discover-view">
-                        <div class="search-container discover-toolbar">
+                        <div class="discover-toolbar">
                             <InputGroupSearch
                                 v-model="discoverSearchQuery"
                                 size="sm"
@@ -74,7 +75,7 @@
                                 <RefreshCw v-else class="size-4" />
                             </Button>
                         </div>
-                        <div class="groups-grid discover-results" :aria-busy="isDiscoverLoading">
+                        <div class="discover-results" :aria-busy="isDiscoverLoading">
                             <TransitionGroup
                                 v-if="discoverEvents.length"
                                 tag="div"
@@ -85,7 +86,7 @@
                                         :event="event"
                                         mode="grid"
                                         :is-following="Boolean(event.userInterest?.isFollowing)"
-                                        card-class="grid-card"
+                                        :popover-boundary="calendarBody"
                                         @update-following-calendar-data="updateFollowingCalendarData"
                                         @click-action="showGroupDialog(event.ownerId)" />
                                 </div>
@@ -200,7 +201,7 @@
 
 <script setup>
     import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-    import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+    import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
     import { Button } from '@/components/ui/button';
     import { CalendarDays, ChevronDown, Compass, RefreshCw } from 'lucide-vue-next';
     import { InputGroupSearch } from '@/components/ui/input-group';
@@ -234,6 +235,7 @@
 
     const emit = defineEmits(['close']);
 
+    const calendarBody = useTemplateRef('calendarBody');
     const calendar = ref([]);
     const followingCalendar = ref([]);
     const featuredCalendar = ref([]);
@@ -785,89 +787,62 @@
         white-space: nowrap;
     }
 
-    .x-dialog {
-        .top-content {
-            height: 640px;
-            position: relative;
-            overflow: hidden;
-            .timeline-view {
-                .timeline-container {
-                    min-width: 200px;
-                    padding-left: 4px;
-                    padding-right: 16px;
-                    margin-left: 8px;
-                    margin-right: 8px;
-                    overflow: auto;
-                    height: 50vh;
+    .top-content {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        overflow: hidden;
+    }
 
-                    .timeline-list {
-                        display: flex;
-                        flex-direction: column;
-                        gap: 14px;
-                    }
+    .timeline-view {
+        display: flex;
+        height: 100%;
+        overflow: auto;
 
-                    .timeline-group {
-                        padding: 0 20px 8px 8px;
-                    }
+        .timeline-container {
+            flex: 1;
+            min-width: 0;
+            min-height: 4rem;
+            padding: 0 16px 0 4px;
+            margin: 0 8px;
+            overflow: auto;
 
-                    .timeline-timestamp {
-                        font-size: 13px;
-                        font-weight: 600;
-                        margin-bottom: 8px;
-                    }
+            .timeline-list {
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+            }
 
-                    .timeline-empty {
-                        height: 100%;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                    }
-                    .time-group-container {
-                        display: flex;
-                        flex-direction: column;
-                        gap: 8px;
-                        overflow: visible;
-                    }
-                }
-                .calendar-container {
-                    .date {
-                        width: 100%;
-                        height: 100%;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        .calendar-date-content {
-                            width: 80%;
-                            height: 80%;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            border-radius: var(--radius-xl);
-                            font-size: 18px;
-                            position: relative;
+            .timeline-group {
+                padding: 0 20px 8px 8px;
+            }
 
-                            &.has-events {
-                                background-color: var(--group-calendar-event-bg,);
-                            }
-                            .calendar-event-badge {
-                                position: absolute;
-                                top: 2px;
-                                right: 2px;
-                                min-width: 16px;
-                                height: 16px;
-                                border-radius: var(--radius-xl);
-                                display: flex;
-                                align-items: center;
-                                justify-content: center;
-                                font-size: 10px;
-                                font-weight: bold;
-                                z-index: 10;
-                                padding: 0 4px;
-                                line-height: 16px;
-                            }
-                        }
-                    }
-                }
+            .timeline-timestamp {
+                font-size: 13px;
+                font-weight: 600;
+                margin-bottom: 8px;
+            }
+
+            .timeline-empty {
+                height: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            .time-group-container {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+        }
+
+        .calendar-container {
+            align-self: safe center;
+            flex-shrink: 0;
+
+            :deep([data-slot='calendar-cell-trigger']) {
+                width: clamp(1.5rem, (100vw - 9rem) / 7, 3rem);
             }
         }
     }
@@ -894,38 +869,70 @@
     }
 
     .discover-toolbar {
+        display: flex;
+        flex-wrap: wrap;
         gap: 8px;
         align-items: center;
+        padding: 2px 4px 10px;
+
         .search-input {
-            flex: 1;
-            max-width: 440px;
+            flex: 1 1 10rem;
+            min-width: 0;
         }
+
         .discover-scope-trigger {
-            width: 150px;
-            border-radius: var(--radius-md);
+            min-width: 8rem;
         }
+
         .discover-count {
+            margin-inline-start: auto;
             color: var(--muted-foreground);
             font-size: 12px;
-            white-space: nowrap;
         }
     }
 
     .discover-results {
-        padding-top: 8px;
+        flex: 1;
+        min-height: 0;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        padding: 4px 4px 12px;
     }
 
     .discover-events-grid {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: flex-start;
-        gap: 16px;
-        overflow: visible;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 14.5rem), 1fr));
+        gap: 12px;
     }
 
     .discover-event-item {
-        flex: 0 0 280px;
-        max-width: 280px;
+        min-width: 0;
+
+        :deep(.event-card) {
+            height: 100%;
+            border: 1px solid var(--border-subtle);
+        }
+
+        :deep(.event-content) {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+        }
+
+        :deep(.event-title-content) {
+            display: -webkit-box;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+        }
+
+        :deep(.event-info) {
+            flex-wrap: wrap;
+            gap: 4px 8px;
+            margin-top: auto;
+        }
     }
 
     .discover-state {
@@ -979,21 +986,23 @@
         transform: translateY(4px);
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 680px) {
         .calendar-dialog-header {
-            align-items: flex-start;
-            flex-direction: column;
-            padding-right: 56px;
+            flex-wrap: wrap;
+            gap: 8px;
         }
 
         .calendar-header-controls {
-            width: 100%;
-            justify-content: space-between;
-            flex-wrap: wrap;
+            justify-content: flex-start;
         }
 
-        .calendar-dialog-header .dialog-title-container {
-            width: 100%;
+        .timeline-view {
+            flex-direction: column;
+
+            .timeline-container {
+                flex: 0 0 auto;
+                max-height: 35dvh;
+            }
         }
     }
 
@@ -1004,14 +1013,6 @@
         .calendar-section-enter-active,
         .calendar-section-leave-active {
             transition: none;
-        }
-    }
-
-    .timeline-view {
-        display: flex;
-        align-items: center;
-        .timeline-container {
-            flex: 1;
         }
     }
 
@@ -1034,6 +1035,7 @@
 
         .groups-grid {
             flex: 1;
+            min-height: 0;
             overflow-y: auto;
             padding: 16px 20px;
             .groups-container {

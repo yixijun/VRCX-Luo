@@ -1,6 +1,6 @@
 <template>
-    <div class="flex items-baseline justify-between gap-3 text-xs">
-        <div class="text-[13px] font-semibold">{{ event.title }}</div>
+    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
+        <div class="min-w-0 text-[13px] font-semibold wrap-anywhere">{{ event.title }}</div>
         <div class="whitespace-nowrap">
             {{
                 relativeTime
@@ -10,14 +10,12 @@
         </div>
     </div>
     <div class="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-        <div class="flex min-w-0 flex-col gap-1">
-            <Button variant="outline" size="sm" @click="openCalendarEvent(event)">
+        <div class="col-span-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
+            <Button variant="outline" size="sm" class="whitespace-normal" @click="openCalendarEvent(event)">
                 <Calendar />
                 {{ t('dialog.group_calendar.event_card.export_to_calendar') }}
             </Button>
-        </div>
-        <div class="flex min-w-0 flex-col gap-1">
-            <Button variant="outline" size="sm" @click="downloadEventIcs(event)">
+            <Button variant="outline" size="sm" class="whitespace-normal" @click="downloadEventIcs(event)">
                 <Download />
                 {{ t('dialog.group_calendar.event_card.download_ics') }}
             </Button>

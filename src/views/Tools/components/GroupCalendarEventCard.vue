@@ -75,9 +75,15 @@
             </Card>
         </PopoverTrigger>
         <PopoverContent
-            side="right"
+            :side="popoverBoundary ? 'bottom' : 'right'"
             align="start"
-            class="w-125 p-3"
+            :collision-boundary="popoverBoundary ?? undefined"
+            :collision-padding="8"
+            :prioritize-position="Boolean(popoverBoundary)"
+            hide-when-detached
+            class="w-88 max-w-[min(calc(100vw-1rem),var(--reka-popover-content-available-width))] max-h-[min(24rem,var(--reka-popover-content-available-height))] overflow-auto overscroll-contain p-3"
+            @open-auto-focus.prevent
+            @close-auto-focus.prevent
             @mouseenter="openEventPopover"
             @mouseleave="scheduleCloseEventPopover">
             <GroupCalendarEventDetails :event="event" />
@@ -86,18 +92,20 @@
 </template>
 
 <script setup>
-    import { Calendar, Download, Image, Share2, Star, Trash2, Users, Pencil, Repeat } from 'lucide-vue-next';
+    import { Image, Share2, Star, Trash2, Users, Pencil } from 'lucide-vue-next';
     import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-    import { computed, ref } from 'vue';
+    import { computed, onBeforeUnmount, ref } from 'vue';
     import { Button } from '@/components/ui/button';
     import { Card } from '@/components/ui/card';
     import { TooltipWrapper } from '@/components/ui/tooltip';
     import { toast } from 'vue-sonner';
     import { useI18n } from 'vue-i18n';
     import { useGalleryStore, useGroupStore } from '../../../stores';
-    import { AppDebug } from '../../../services/appConfig';
     import { formatDateFilter } from '../../../shared/utils';
     import { groupRequest } from '../../../api';
+
+    import GroupCalendarEventDetails from './GroupCalendarEventDetails.vue';
+
     const { showFullscreenImageDialog } = useGalleryStore();
 
     const { t } = useI18n();
@@ -122,6 +130,10 @@
             type: [String, Object, Array],
             default: ''
         },
+        popoverBoundary: {
+            type: Element,
+            default: null
+        },
         canEdit: {
             type: Boolean,
             default: false
@@ -139,6 +151,8 @@
     const timeClass = computed(() => (props.mode === 'grid' ? 'event-time' : ''));
     const eventPopoverOpen = ref(false);
     let eventPopoverCloseTimer = null;
+
+    onBeforeUnmount(() => clearTimeout(eventPopoverCloseTimer));
 
     const bannerUrl = computed(() => {
         if (!props.event) return '';
@@ -163,54 +177,6 @@
             return `${formatDateFilter(props.event.startsAt, 'short')} - ${formatDateFilter(props.event.endsAt, 'short')}`;
         }
     });
-
-    /**
-     *
-     * @param event
-     */
-    async function openCalendarEvent(event) {
-        const content = await getCalendarIcs(event);
-        if (!content) return;
-        await AppApi.OpenCalendarFile(content);
-    }
-
-    /**
-     *
-     * @param event
-     */
-    async function getCalendarIcs(event) {
-        const url = `${AppDebug.endpointDomain}/calendar/${event.ownerId}/${event.id}.ics`;
-        try {
-            const response = await webApiService.execute({
-                url,
-                method: 'GET'
-            });
-            if (response.status !== 200) {
-                throw new Error(`Error: ${response.data}`);
-            }
-            return response.data;
-        } catch (error) {
-            toast.error(`Failed to download .ics file, ${error.message}`);
-            console.error('Failed to download .ics file:', error);
-        }
-    }
-
-    /**
-     *
-     * @param event
-     */
-    async function downloadEventIcs(event) {
-        const content = await getCalendarIcs(event);
-        if (!content) return;
-        const blob = new Blob([content], { type: 'text/calendar' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `${event.id}.ics`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(link.href);
-    }
 
     /**
      *

@@ -45,7 +45,9 @@ vi.mock('vue-sonner', () => ({
 vi.mock('@/components/ui/popover', () => ({
     Popover: { template: '<div><slot /></div>' },
     PopoverTrigger: { template: '<div><slot /></div>' },
-    PopoverContent: { template: '<div><slot /></div>' }
+    PopoverContent: {
+        template: '<div data-testid="event-details"><slot /></div>'
+    }
 }));
 vi.mock('@/components/ui/card', () => ({
     Card: { template: '<div><slot /></div>' }
@@ -117,6 +119,18 @@ describe('GroupCalendarEventCard.vue', () => {
             isFollowing: true
         });
         expect(wrapper.emitted('update-following-calendar-data')).toBeTruthy();
+    });
+
+    it('renders the activity details in the event popover', () => {
+        const details = mountCard().get('[data-testid="event-details"]');
+
+        expect(details.text()).toContain('desc');
+        expect(details.text()).toContain(
+            'dialog.group_calendar.event_card.export_to_calendar'
+        );
+        expect(details.text()).toContain(
+            'dialog.group_calendar.event_card.download_ics'
+        );
     });
 
     it('only offers deletion when enabled and emits the selected event', async () => {
