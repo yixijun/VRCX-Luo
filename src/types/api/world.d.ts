@@ -21,9 +21,11 @@ export type GetWorlds = (
         search?: string;
         tag?: string;
         notag?: string;
+        platform?: string;
         userId?: string;
         user?: 'me' | 'friend';
         sort?:
+            | 'relevance'
             | 'popularity'
             | 'heat'
             | 'trust'

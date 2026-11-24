@@ -51,17 +51,26 @@ mocks.useSearchAvatarApi = {
 };
 
 mocks.useSearchWorldApi = {
+    searchWorldText: ref(''),
     searchWorldLabs: ref(false),
     searchWorldTags: ref(''),
-    applyWorldTagSearch: vi.fn(),
+    searchWorldSort: ref('relevance'),
+    searchWorldPlatform: ref('all'),
     searchWorldParams: ref({ offset: 0 }),
     searchWorldCategoryIndex: ref(null),
     searchWorldResults: ref([]),
     isSearchWorldLoading: ref(false),
     hasMoreWorldResults: ref(false),
     searchWorldError: ref(false),
+    worldSearchVersion: ref(0),
+    worldCategories: ref([]),
+    selectedWorldCategory: ref(null),
+    worldCategoryIncludesLabs: ref(false),
+    searchSorts: ['relevance', 'popularity', 'updated'],
+    platforms: ['standalonewindows', 'android', 'ios'],
     retryWorldSearch: vi.fn(),
-    searchWorld: vi.fn(),
+    submitWorldSearch: vi.fn(),
+    refreshWorldSearch: vi.fn(),
     moreSearchWorld: vi.fn(),
     handleSearchWorldCategorySelect: vi.fn(),
     clearWorldSearch: vi.fn()
@@ -300,7 +309,9 @@ vi.mock('@/components/ui/tooltip', () => ({
 }));
 
 vi.mock('lucide-vue-next', () => ({
+    Globe: { template: '<i />' },
     RefreshCw: { template: '<i />' },
+    Search: { template: '<i />' },
     Settings: { template: '<i />' },
     Trash2: { template: '<i />' },
     User: { template: '<i />' },
@@ -347,8 +358,9 @@ describe('Search.vue', () => {
         mocks.useSearchAvatarApi.isSearchAvatarLoading.value = false;
 
         mocks.useSearchWorldApi.searchWorldParams.value = { offset: 0 };
+        mocks.useSearchWorldApi.searchWorldText.value = '';
+        mocks.useSearchWorldApi.searchWorldLabs.value = false;
         mocks.useSearchWorldApi.searchWorldTags.value = '';
-        mocks.useSearchWorldApi.applyWorldTagSearch.mockReset();
         mocks.useSearchWorldApi.searchWorldResults.value = [];
         mocks.useSearchWorldApi.isSearchWorldLoading.value = false;
 
@@ -365,7 +377,8 @@ describe('Search.vue', () => {
         mocks.useSearchUserApi.clearUserSearch.mockReset();
         mocks.useSearchAvatarApi.searchAvatar.mockReset();
         mocks.useSearchAvatarApi.clearAvatarSearch.mockReset();
-        mocks.useSearchWorldApi.searchWorld.mockReset();
+        mocks.useSearchWorldApi.submitWorldSearch.mockReset();
+        mocks.useSearchWorldApi.refreshWorldSearch.mockReset();
         mocks.useSearchWorldApi.clearWorldSearch.mockReset();
         mocks.useSearchGroupApi.searchGroup.mockReset();
         mocks.useSearchGroupApi.clearGroupSearch.mockReset();
@@ -443,10 +456,54 @@ describe('Search.vue', () => {
             );
         await preset.trigger('click');
         expect(mocks.useSearchWorldApi.searchWorldTags.value).toBe('game');
-        expect(
-            mocks.useSearchWorldApi.applyWorldTagSearch
-        ).toHaveBeenCalledTimes(1);
+        expect(mocks.useSearchWorldApi.submitWorldSearch).toHaveBeenCalledTimes(
+            1
+        );
         expect(mocks.useSearchUserApi.searchUser).not.toHaveBeenCalled();
+    });
+
+    it('searches worlds from their own input and refreshes the active Labs filter', async () => {
+        const wrapper = mountSearch();
+        await wrapper.get('[data-testid="set-tab-world"]').trigger('click');
+        const panel = wrapper.get('[data-testid="content-world"]');
+        await panel.get('[data-testid="search-input"]').setValue('Forest');
+        await panel
+            .findAll('button')
+            .find((button) => button.text() === 'view.search.world.find')
+            .trigger('click');
+        expect(mocks.useSearchWorldApi.searchWorldText.value).toBe('Forest');
+        expect(
+            mocks.useSearchWorldApi.submitWorldSearch
+        ).toHaveBeenCalledOnce();
+        expect(mocks.searchText.value).toBe('');
+        await panel.get('[data-testid="checkbox"]').setValue(true);
+        expect(mocks.useSearchWorldApi.searchWorldLabs.value).toBe(true);
+        expect(
+            mocks.useSearchWorldApi.refreshWorldSearch
+        ).toHaveBeenCalledOnce();
+    });
+
+    it('opens a world from its card and displays platform and online count', async () => {
+        mocks.useSearchWorldApi.searchWorldParams.value = {
+            n: 24,
+            search: 'Forest'
+        };
+        mocks.useSearchWorldApi.searchWorldResults.value = [
+            {
+                id: 'wrld_forest',
+                name: 'Forest',
+                authorName: 'Author',
+                occupants: 0,
+                supportedPlatforms: ['android']
+            }
+        ];
+        const wrapper = mountSearch();
+        await wrapper.get('[data-testid="set-tab-world"]').trigger('click');
+        const card = wrapper.get('button[title="Forest"]');
+        expect(card.text()).toContain('view.search.world.platforms.android');
+        expect(card.text()).toContain('0');
+        await card.trigger('click');
+        expect(mocks.showWorldDialog).toHaveBeenCalledWith('wrld_forest');
     });
 
     it('shows avatar minimum length warning and skips avatar search', async () => {

@@ -14,7 +14,7 @@
                     <TabsTrigger value="marketplace">{{ t('view.search.marketplace.header') }}</TabsTrigger>
                     <TabsTrigger value="store">{{ t('view.search.store.header') }}</TabsTrigger>
                 </TabsList>
-                <div class="flex min-w-0 flex-1 items-center">
+                <div v-if="activeSearchTab !== 'world'" class="flex min-w-0 flex-1 items-center">
                     <InputGroupField
                         :model-value="searchText"
                         :placeholder="searchPlaceholder"
@@ -102,105 +102,162 @@
                     @prev="paginationConfig.onPrev"
                     @next="paginationConfig.onNext" />
             </TabsContent>
-            <TabsContent value="world" class="flex flex-col min-h-0 flex-1">
-                <div class="flex flex-col min-h-0" style="flex: 9">
-                    <div class="inline-flex flex-wrap items-center justify-end mb-3 w-full shrink-0 gap-2">
-                        <label class="inline-flex items-center gap-2">
-                            <Checkbox v-model="searchWorldLabs" />
-                            <span>{{ t('view.search.world.community_lab') }}</span>
-                        </label>
+            <TabsContent value="world" class="flex min-h-0 flex-1 flex-col">
+                <div class="mb-3 shrink-0 rounded-xl border border-border/80 bg-card">
+                    <div
+                        role="search"
+                        :aria-label="t('view.search.world.header')"
+                        class="flex flex-wrap items-center gap-2 px-3 py-2.5">
+                        <InputGroupField
+                            :model-value="searchWorldText"
+                            :placeholder="t('view.search.world.keyword_placeholder')"
+                            :aria-label="t('view.search.world.keyword_placeholder')"
+                            class="min-w-0 flex-[1_1_14rem] bg-background/60"
+                            clearable
+                            @input="searchWorldText = $event"
+                            @keyup.enter="submitWorldSearch">
+                            <template #leading><SearchIcon class="size-4 text-muted-foreground" /></template>
+                        </InputGroupField>
+                        <Button @click="submitWorldSearch">{{ t('view.search.world.find') }}</Button>
+                        <Button variant="ghost" @click="clearWorldSearch">{{ t('view.search.world.reset') }}</Button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 border-t border-border/60 px-3 py-2">
                         <Select
                             :model-value="searchWorldCategoryIndex"
-                            @update:modelValue="handleSearchWorldCategorySelect">
-                            <SelectTrigger size="sm">
+                            @update:model-value="handleSearchWorldCategorySelect">
+                            <SelectTrigger size="sm" :aria-label="t('view.search.world.category')">
                                 <SelectValue :placeholder="t('view.search.world.category')" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectGroup>
-                                    <SelectItem
-                                        v-for="row in cachedConfig.dynamicWorldRows"
-                                        :key="row.index"
-                                        :value="row.index">
-                                        {{ localizedWorldCategoryName(row) }}
-                                    </SelectItem>
-                                </SelectGroup>
+                                <SelectItem v-for="row in worldCategories" :key="row.index" :value="row.index">
+                                    {{ localizedWorldCategoryName(row) }}
+                                </SelectItem>
                             </SelectContent>
                         </Select>
-                        <WorldTagFilter v-model="searchWorldTags" @search="applyWorldTagSearch" />
-                    </div>
-                    <div ref="worldResultsScrollContainer" class="flex-1 overflow-y-auto min-h-0">
-                        <div
-                            v-if="isSearchWorldLoading && searchWorldResults.length === 0"
-                            class="flex items-center justify-center h-full">
-                            <Spinner class="text-2xl" />
-                        </div>
-                        <div
-                            v-else-if="searchWorldError && searchWorldResults.length === 0"
-                            class="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-                            <span>{{ t('view.search.world.load_failed') }}</span>
-                            <Button size="sm" variant="outline" @click="retryWorldSearch">
-                                {{ t('view.search.world.retry') }}
-                            </Button>
-                        </div>
-                        <template v-else-if="searchWorldResults.length > 0">
-                            <ItemGroup
-                                class="grid gap-3"
-                                style="grid-template-columns: repeat(auto-fill, minmax(180px, 1fr))">
-                                <Item
-                                    v-for="world in searchWorldResults"
-                                    :key="world.id"
-                                    variant="outline"
-                                    size="sm"
-                                    class="cursor-pointer p-3"
-                                    as-child>
-                                    <div class="overflow-hidden" @click="showWorldDialog(world.id)">
-                                        <ItemHeader>
-                                            <img
-                                                :src="world.thumbnailImageUrl"
-                                                :alt="world.name"
-                                                loading="lazy"
-                                                class="aspect-[16/10] w-full rounded-lg object-cover" />
-                                        </ItemHeader>
-                                        <ItemContent class="min-w-0">
-                                            <TooltipWrapper side="top" :content="world.name">
-                                                <ItemTitle class="truncate w-auto">{{ world.name }}</ItemTitle>
-                                            </TooltipWrapper>
-                                            <ItemDescription v-if="world.occupants" class="line-clamp-1 text-xs">
-                                                {{ world.authorName }} ({{ world.occupants }})
-                                            </ItemDescription>
-                                            <ItemDescription v-else class="line-clamp-1 text-xs">
-                                                {{ world.authorName }}
-                                            </ItemDescription>
-                                        </ItemContent>
-                                    </div>
-                                </Item>
-                            </ItemGroup>
-                            <div
-                                class="flex min-h-14 items-center justify-center gap-2 py-3 text-sm text-muted-foreground">
-                                <template v-if="isSearchWorldLoading">
-                                    <Spinner class="size-4" />
-                                    <span>{{ t('view.search.world.loading_more') }}</span>
-                                </template>
-                                <div v-else-if="searchWorldError" class="flex items-center gap-2">
-                                    <span>{{ t('view.search.world.load_failed') }}</span>
-                                    <Button size="sm" variant="ghost" @click="retryWorldSearch">
-                                        {{ t('view.search.world.retry') }}
-                                    </Button>
-                                </div>
-                                <span v-else-if="!hasMoreWorldResults">
-                                    {{ t('view.search.world.end_of_results') }}
-                                </span>
-                            </div>
-                        </template>
-                        <DataTableEmpty v-else type="nodata" />
+                        <Select
+                            v-if="!selectedWorldCategory"
+                            :model-value="searchWorldSort"
+                            @update:model-value="
+                                searchWorldSort = $event;
+                                refreshWorldSearch();
+                            ">
+                            <SelectTrigger size="sm" :aria-label="t('view.search.world.sort_label')">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem v-for="sort in searchSorts" :key="sort" :value="sort">
+                                    {{ t(`view.search.world.sorts.${sort}`) }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                        <Select
+                            :model-value="searchWorldPlatform"
+                            @update:model-value="
+                                searchWorldPlatform = $event;
+                                refreshWorldSearch();
+                            ">
+                            <SelectTrigger size="sm" :aria-label="t('view.search.world.platform_label')">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">{{
+                                    t(
+                                        selectedWorldCategory
+                                            ? 'view.search.world.category_platform'
+                                            : 'view.search.world.platforms.all'
+                                    )
+                                }}</SelectItem>
+                                <SelectItem v-for="platform in platforms" :key="platform" :value="platform">
+                                    {{ t(`view.search.world.platforms.${platform}`) }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                        <label class="inline-flex items-center gap-2 px-1.5 text-sm">
+                            <Checkbox
+                                :model-value="searchWorldLabs || worldCategoryIncludesLabs"
+                                :disabled="worldCategoryIncludesLabs"
+                                @update:model-value="
+                                    searchWorldLabs = $event;
+                                    refreshWorldSearch();
+                                " />
+                            {{ t('view.search.world.community_lab') }}
+                        </label>
+                        <WorldTagFilter v-model="searchWorldTags" @search="submitWorldSearch" />
                     </div>
                 </div>
-                <SearchPagination
-                    :show="paginationConfig.show"
-                    :prev-disabled="paginationConfig.prevDisabled"
-                    :next-disabled="paginationConfig.nextDisabled"
-                    @prev="paginationConfig.onPrev"
-                    @next="paginationConfig.onNext" />
+                <div
+                    ref="worldResultsScrollContainer"
+                    class="min-h-0 flex-1 overflow-y-auto px-0.5 pb-1"
+                    :aria-busy="isSearchWorldLoading">
+                    <div
+                        v-if="hasWorldSearch"
+                        class="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-0.5">
+                        <h2 class="min-w-0 truncate text-sm font-medium">{{ worldResultHeading }}</h2>
+                        <span v-if="searchWorldResults.length" class="text-xs tabular-nums text-muted-foreground">
+                            {{ t('view.search.world.loaded_count', { count: searchWorldResults.length }) }}
+                        </span>
+                    </div>
+                    <template v-if="isSearchWorldLoading && !searchWorldResults.length">
+                        <span class="sr-only" role="status">{{ t('view.search.world.loading_results') }}</span>
+                        <div
+                            class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-3"
+                            aria-hidden="true">
+                            <div v-for="index in 6" :key="index" class="overflow-hidden rounded-xl border bg-card">
+                                <Skeleton class="aspect-video w-full rounded-none" />
+                                <div class="space-y-2 p-3">
+                                    <Skeleton class="h-4 w-3/4" />
+                                    <Skeleton class="h-3 w-1/2" />
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                    <div
+                        v-else-if="searchWorldError && !searchWorldResults.length"
+                        class="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-3 text-sm text-muted-foreground"
+                        role="status">
+                        <span>{{ t('view.search.world.load_failed') }}</span>
+                        <Button size="sm" variant="outline" @click="retryWorldSearch">{{
+                            t('view.search.world.retry')
+                        }}</Button>
+                    </div>
+                    <template v-else-if="searchWorldResults.length">
+                        <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-3">
+                            <WorldSearchCard
+                                v-for="world in searchWorldResults"
+                                :key="world.id"
+                                :world="world"
+                                @open="showWorldDialog" />
+                        </div>
+                        <div class="flex min-h-14 items-center justify-center gap-2 py-2 text-sm text-muted-foreground">
+                            <template v-if="isSearchWorldLoading">
+                                <Spinner class="size-4" />
+                                <span role="status">{{ t('view.search.world.loading_more') }}</span>
+                            </template>
+                            <template v-else-if="searchWorldError">
+                                <span role="status">{{ t('view.search.world.load_failed') }}</span>
+                                <Button size="sm" variant="outline" @click="retryWorldSearch">{{
+                                    t('view.search.world.retry')
+                                }}</Button>
+                            </template>
+                            <Button
+                                v-else-if="hasMoreWorldResults"
+                                size="sm"
+                                variant="outline"
+                                @click="moreSearchWorld">
+                                {{ t('view.search.world.load_more') }}
+                            </Button>
+                            <span v-else-if="!searchWorldParams.worldId" class="text-xs">{{
+                                t('view.search.world.end_of_results')
+                            }}</span>
+                        </div>
+                    </template>
+                    <div
+                        v-else
+                        class="grid min-h-40 place-items-center rounded-xl border border-dashed px-4 text-center text-sm text-muted-foreground"
+                        role="status">
+                        {{ t(hasWorldSearch ? 'view.search.world.no_results' : 'view.search.world.start_hint') }}
+                    </div>
+                </div>
             </TabsContent>
             <TabsContent value="avatar" class="flex flex-col min-h-0 flex-1">
                 <div class="flex flex-col min-h-0" style="flex: 9">
@@ -495,12 +552,14 @@
 
 <script setup>
     import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-    import { RefreshCw, Settings, Trash2, User, Users } from 'lucide-vue-next';
+    import { RefreshCw, Search as SearchIcon, Settings, Trash2, User, Users } from 'lucide-vue-next';
     import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
     import { DataTableEmpty } from '@/components/ui/data-table';
     import { Spinner } from '@/components/ui/spinner';
+    import { Skeleton } from '@/components/ui/skeleton';
     import AvatarProviderDialog from '../Settings/dialogs/AvatarProviderDialog.vue';
     import SearchPagination from './components/SearchPagination.vue';
+    import WorldSearchCard from './components/WorldSearchCard.vue';
     import WorldTagFilter from './components/WorldTagFilter.vue';
     import {
         Item,
@@ -522,7 +581,6 @@
     import { useI18n } from 'vue-i18n';
     import {
         useAppearanceSettingsStore,
-        useAuthStore,
         useAvatarProviderStore,
         useGalleryStore,
         useNotificationStore,
@@ -551,7 +609,6 @@
 
     const { searchText, searchUserResults } = storeToRefs(useSearchStore());
     const { clearSearch } = useSearchStore();
-    const { cachedConfig } = storeToRefs(useAuthStore());
     const { currentUserCredits } = storeToRefs(useUserStore());
     const notificationStore = useNotificationStore();
     const { isFreeStoreItemsLoading } = storeToRefs(notificationStore);
@@ -634,32 +691,54 @@
     } = useSearchAvatar();
 
     const {
+        searchWorldText,
         searchWorldLabs,
         searchWorldTags,
-        applyWorldTagSearch,
+        searchWorldSort,
+        searchWorldPlatform,
         searchWorldParams,
         searchWorldCategoryIndex,
         searchWorldResults,
         isSearchWorldLoading,
         hasMoreWorldResults,
         searchWorldError,
-        searchWorld,
+        worldSearchVersion,
+        worldCategories,
+        selectedWorldCategory,
+        worldCategoryIncludesLabs,
+        searchSorts,
+        platforms,
+        submitWorldSearch,
+        refreshWorldSearch,
         moreSearchWorld,
         retryWorldSearch,
         handleSearchWorldCategorySelect,
         clearWorldSearch
     } = useSearchWorld();
 
+    const hasWorldSearch = computed(() => Boolean(searchWorldParams.value.n || searchWorldParams.value.worldId));
+    const worldResultHeading = computed(() => {
+        if (selectedWorldCategory.value) return localizedWorldCategoryName(selectedWorldCategory.value);
+        if (searchWorldParams.value.worldId) return t('view.search.world.exact_lookup');
+        return searchWorldParams.value.search || t('view.search.world.results');
+    });
     const worldResultsScrollContainer = ref(null);
-    useInfiniteScroll(worldResultsScrollContainer, () => moreSearchWorld(1), {
+    const { reset: resetWorldScroll } = useInfiniteScroll(worldResultsScrollContainer, moreSearchWorld, {
         distance: 320,
         canLoadMore: () =>
             activeSearchTab.value === 'world' &&
-            Boolean(searchWorldParams.value.n) &&
             hasMoreWorldResults.value &&
             !isSearchWorldLoading.value &&
             !searchWorldError.value
     });
+    watch(
+        worldSearchVersion,
+        () => {
+            if (worldResultsScrollContainer.value) worldResultsScrollContainer.value.scrollTop = 0;
+            resetWorldScroll();
+        },
+        { flush: 'post' }
+    );
 
     const {
         searchGroupParams,
@@ -720,7 +799,7 @@
                     prevDisabled: true,
                     nextDisabled: !hasMoreWorldResults.value || isSearchWorldLoading.value,
                     onPrev: () => {},
-                    onNext: () => moreSearchWorld(1)
+                    onNext: moreSearchWorld
                 };
             case 'avatar':
                 return {
@@ -823,7 +902,7 @@
                 searchUser();
                 break;
             case 'world':
-                searchWorld({});
+                submitWorldSearch();
                 break;
             case 'avatar':
                 searchAvatar();

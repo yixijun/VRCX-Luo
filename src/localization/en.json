@@ -420,6 +420,32 @@
             "world": {
                 "header": "World",
                 "category": "Search by category",
+                "keyword_placeholder": "Search by name, world link, or ID",
+                "find": "Search",
+                "reset": "Reset",
+                "sort_label": "Sort worlds",
+                "platform_label": "Platform",
+                "category_platform": "Follow category",
+                "results": "World results",
+                "exact_lookup": "World lookup",
+                "loaded_count": "{count} worlds loaded",
+                "loading_results": "Searching worlds…",
+                "load_more": "Load more",
+                "no_results": "No worlds match these filters.",
+                "start_hint": "Enter a world name or choose a category.",
+                "labs_badge": "Labs",
+                "occupants": "{count} players online",
+                "sorts": {
+                    "relevance": "Relevance",
+                    "popularity": "Popularity",
+                    "updated": "Recently updated"
+                },
+                "platforms": {
+                    "all": "All platforms",
+                    "standalonewindows": "PC",
+                    "android": "Android / Quest",
+                    "ios": "iOS"
+                },
                 "community_lab": "Include community labs",
                 "tags_label": "World tags",
                 "tags_placeholder": "e.g. game, chill",
