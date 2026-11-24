@@ -8,93 +8,133 @@
             <h1 class="header">{{ t('view.tools.pictures.screenshot_album') }}</h1>
         </header>
 
-        <div class="flex flex-wrap items-center gap-2">
-            <div class="relative min-w-40 sm:w-64">
-                <Search
-                    class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input v-model="search" class="pl-9" :placeholder="searchPlaceholder" :aria-label="searchPlaceholder" />
+        <div class="rounded-xl border border-border/80 bg-card">
+            <div class="flex flex-wrap items-center gap-2.5 px-3 py-2.5">
+                <InputGroupSearch
+                    v-model="search"
+                    class="max-w-md flex-[1_1_16rem] bg-background/60 shadow-none"
+                    input-class="min-w-0"
+                    :clearable="false"
+                    :placeholder="searchPlaceholder"
+                    :aria-label="searchPlaceholder">
+                    <template #trailing>
+                        <Select v-model="searchMode">
+                            <SelectTrigger
+                                size="sm"
+                                class="min-h-7! max-w-32 rounded-sm rounded-s-none border-0 border-s border-border/70 bg-transparent px-2 py-0 text-muted-foreground shadow-none hover:bg-accent hover:text-accent-foreground dark:bg-transparent"
+                                :aria-label="t('dialog.screenshot_metadata.search_type_placeholder')">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="file">{{ t(key('file_name')) }}</SelectItem>
+                                <SelectItem v-for="mode in metadataSearchModes" :key="mode" :value="mode">
+                                    {{ t(`dialog.screenshot_metadata.search_types.${mode}`) }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </template>
+                </InputGroupSearch>
+                <div class="ms-auto flex items-center gap-1">
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        class="text-muted-foreground"
+                        :aria-label="t(key('refresh'))"
+                        :title="t(key('refresh'))"
+                        :disabled="loading || exporting"
+                        @click="loadPhotos">
+                        <RefreshCw />
+                    </Button>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger as-child>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                class="text-muted-foreground"
+                                :aria-label="t(key('album_actions'))"
+                                :title="t(key('album_actions'))">
+                                <Ellipsis />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" :side-offset="6" class="min-w-40">
+                            <DropdownMenuItem @select="openSource">
+                                <FolderOpen />
+                                {{ t(key('source')) }}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem @select="browsePhoto">
+                                <FolderSearch />
+                                {{ t('dialog.screenshot_metadata.browse') }}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                :disabled="!photos.length || exporting"
+                                @select="preview = orderedPhotos[0]">
+                                <Image />
+                                {{ t(key('latest_photo')) }}
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                    <Button
+                        class="ms-1"
+                        :variant="selecting ? 'default' : 'outline'"
+                        :aria-pressed="selecting"
+                        :disabled="exporting || (!photos.length && !selecting)"
+                        @click="toggleMode">
+                        <ListChecks />
+                        {{ t(key('select')) }}
+                    </Button>
+                </div>
             </div>
-            <Select v-model="searchMode">
-                <SelectTrigger :aria-label="t('dialog.screenshot_metadata.search_type_placeholder')">
-                    <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value="file">{{ t(key('file_name')) }}</SelectItem>
-                    <SelectItem v-for="mode in metadataSearchModes" :key="mode" :value="mode">
-                        {{ t(`dialog.screenshot_metadata.search_types.${mode}`) }}
-                    </SelectItem>
-                </SelectContent>
-            </Select>
-            <Button variant="outline" size="sm" :disabled="loading || exporting" @click="loadPhotos">
-                <RefreshCw />
-                {{ t(key('refresh')) }}
-            </Button>
-            <Button variant="outline" size="sm" @click="openSource">
-                <FolderOpen />
-                {{ t(key('source')) }}
-            </Button>
-            <Button variant="outline" size="sm" @click="browsePhoto">
-                <FolderSearch />
-                {{ t('dialog.screenshot_metadata.browse') }}
-            </Button>
-            <Button
-                variant="outline"
-                size="sm"
-                :disabled="!photos.length || exporting"
-                @click="preview = orderedPhotos[0]">
-                <Image />
-                {{ t('dialog.screenshot_metadata.last_screenshot') }}
-            </Button>
-            <Button
-                class="sm:ml-auto"
-                :variant="selecting ? 'default' : 'outline'"
-                size="sm"
-                :aria-pressed="selecting"
-                :disabled="exporting || (!photos.length && !selecting)"
-                @click="toggleMode">
-                <ListChecks />
-                {{ t(key('select')) }}
-            </Button>
-        </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-            <Button
-                :variant="viewMode === 'grid' ? 'default' : 'outline'"
-                size="sm"
-                :aria-pressed="viewMode === 'grid'"
-                @click="viewMode = 'grid'">
-                <LayoutGrid />
-                {{ t(key('grid')) }}
-            </Button>
-            <Button
-                :variant="viewMode === 'timeline' ? 'default' : 'outline'"
-                size="sm"
-                :aria-pressed="viewMode === 'timeline'"
-                @click="viewMode = 'timeline'">
-                <CalendarDays />
-                {{ t(key('timeline')) }}
-            </Button>
-            <Button
-                :variant="starredOnly ? 'default' : 'outline'"
-                size="sm"
-                :aria-pressed="starredOnly"
-                @click="starredOnly = !starredOnly">
-                <Star />
-                {{ t(key('starred_only')) }}
-            </Button>
-            <Select v-if="viewMode === 'timeline' && months.size" :model-value="''" @update:model-value="jumpToMonth">
-                <SelectTrigger :aria-label="t(key('jump_month'))">
-                    <SelectValue :placeholder="t(key('jump_month'))" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem v-for="month in months.keys()" :key="month" :value="month">
-                        {{ monthFormatter.format(new Date(`${month}-01T12:00:00`)) }}
-                    </SelectItem>
-                </SelectContent>
-            </Select>
-            <Button v-if="missing.length" variant="ghost" size="sm" @click="showMissing = true">
-                {{ t(key('missing_stars'), { count: missing.length }) }}
-            </Button>
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-border/60 px-3 py-2">
+                <div
+                    class="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
+                    role="group"
+                    :aria-label="t(key('view_mode'))">
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        class="text-muted-foreground aria-pressed:bg-background aria-pressed:text-primary aria-pressed:shadow-xs"
+                        :aria-pressed="viewMode === 'grid'"
+                        @click="viewMode = 'grid'">
+                        <LayoutGrid />
+                        {{ t(key('grid')) }}
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        class="text-muted-foreground aria-pressed:bg-background aria-pressed:text-primary aria-pressed:shadow-xs"
+                        :aria-pressed="viewMode === 'timeline'"
+                        @click="viewMode = 'timeline'">
+                        <CalendarDays />
+                        {{ t(key('timeline')) }}
+                    </Button>
+                </div>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    class="text-muted-foreground aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:[&_svg]:fill-current"
+                    :aria-pressed="starredOnly"
+                    @click="starredOnly = !starredOnly">
+                    <Star />
+                    {{ t(key('starred_only')) }}
+                </Button>
+                <Select
+                    v-if="viewMode === 'timeline' && months.size"
+                    :model-value="''"
+                    @update:model-value="jumpToMonth">
+                    <SelectTrigger size="sm" class="bg-transparent shadow-none" :aria-label="t(key('jump_month'))">
+                        <SelectValue :placeholder="t(key('jump_month'))" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem v-for="month in months.keys()" :key="month" :value="month">
+                            {{ monthFormatter.format(new Date(`${month}-01T12:00:00`)) }}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
+                <Button v-if="missing.length" class="ms-auto" variant="ghost" size="sm" @click="showMissing = true">
+                    {{ t(key('missing_stars'), { count: missing.length }) }}
+                </Button>
+            </div>
         </div>
 
         <div v-if="selecting" class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-2">
@@ -296,6 +336,7 @@
         ChevronLeft,
         ChevronRight,
         Download,
+        Ellipsis,
         FileArchive,
         FolderOpen,
         FolderSearch,
@@ -303,7 +344,6 @@
         LayoutGrid,
         ListChecks,
         RefreshCw,
-        Search,
         Star
     } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
@@ -314,7 +354,13 @@
 
     import { Button } from '@/components/ui/button';
     import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-    import { Input } from '@/components/ui/input';
+    import {
+        DropdownMenu,
+        DropdownMenuContent,
+        DropdownMenuItem,
+        DropdownMenuTrigger
+    } from '@/components/ui/dropdown-menu';
+    import { InputGroupSearch } from '@/components/ui/input-group';
     import { Progress } from '@/components/ui/progress';
     import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Spinner } from '@/components/ui/spinner';

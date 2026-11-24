@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     exportZip: vi.fn(),
     zipProgress: vi.fn(),
     openFolder: vi.fn(),
+    openSource: vi.fn(),
     chooseDestination: vi.fn(),
     choosePhoto: vi.fn(),
     search: vi.fn(),
@@ -95,8 +96,25 @@ function button(wrapper, text) {
     return match;
 }
 
-function mountAlbum() {
+async function chooseAlbumAction(wrapper, key) {
+    const trigger = wrapper.get(
+        '[aria-label="view.tools.screenshot_album.album_actions"]'
+    );
+    await trigger.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+    const item = Array.from(
+        document.querySelectorAll('[role="menuitem"]')
+    ).find((element) => element.textContent.endsWith(key));
+    expect(item).toBeDefined();
+    item.click();
+    await flushPromises();
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+}
+
+function mountAlbum(attachTo) {
     return mount(ScreenshotAlbum, {
+        attachTo,
         global: {
             stubs: {
                 Location: {
@@ -121,6 +139,7 @@ describe('ScreenshotAlbum', () => {
             JSON.stringify({ url: 'data:image/jpeg;base64,Yg==' })
         );
         mocks.dates.mockResolvedValue('{}');
+        mocks.openSource.mockResolvedValue(true);
         mocks.favorites.mockResolvedValue(
             JSON.stringify({ starredIds: [], missing: [] })
         );
@@ -144,6 +163,7 @@ describe('ScreenshotAlbum', () => {
             ExportScreenshotAlbumZip: mocks.exportZip,
             GetScreenshotAlbumZipProgress: mocks.zipProgress,
             OpenFolderAndSelectItem: mocks.openFolder,
+            OpenVrcPhotosFolder: mocks.openSource,
             FindScreenshotsBySearch: mocks.search,
             GetScreenshotMetadata: mocks.meta,
             GetExtraScreenshotData: mocks.info,
@@ -254,14 +274,23 @@ describe('ScreenshotAlbum', () => {
 
     it('opens a manually selected image outside the album', async () => {
         mocks.choosePhoto.mockResolvedValue('D:/Other/outside.jpg');
-        const wrapper = mountAlbum();
+        const wrapper = mountAlbum(document.body);
         await flushPromises();
-        await button(wrapper, 'screenshot_metadata.browse').trigger('click');
-        await flushPromises();
+        await chooseAlbumAction(wrapper, 'screenshot_metadata.browse');
         expect(
             wrapper.get('img[alt="outside.jpg"]').attributes('src')
         ).toContain('data:image/jpeg;base64,');
         expect(mocks.info).toHaveBeenCalledWith('D:/Other/outside.jpg', true);
+        wrapper.unmount();
+    });
+
+    it('keeps the source folder and latest screenshot available in the album menu', async () => {
+        const wrapper = mountAlbum(document.body);
+        await flushPromises();
+        await chooseAlbumAction(wrapper, 'screenshot_album.source');
+        expect(mocks.openSource).toHaveBeenCalledOnce();
+        await chooseAlbumAction(wrapper, 'screenshot_album.latest_photo');
+        expect(mocks.display).toHaveBeenCalledWith(first.id, true);
         wrapper.unmount();
     });
 
@@ -419,7 +448,9 @@ describe('ScreenshotAlbum', () => {
         expect(mocks.openFolder).toHaveBeenCalledWith(archivePath);
 
         mocks.list.mockResolvedValue(JSON.stringify(photos.slice(0, 36)));
-        await button(wrapper, 'screenshot_album.refresh').trigger('click');
+        await wrapper
+            .get('[aria-label="view.tools.screenshot_album.refresh"]')
+            .trigger('click');
         await flushPromises();
         expect(wrapper.text()).toContain('screenshot_album.selected 1');
         wrapper.unmount();
