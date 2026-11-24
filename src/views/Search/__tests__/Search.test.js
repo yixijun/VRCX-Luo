@@ -278,9 +278,10 @@ vi.mock('@/components/ui/select', () => ({
 
 vi.mock('@/components/ui/item', () => ({
     Item: {
+        props: { as: { type: String, default: 'article' } },
         emits: ['click'],
         template:
-            '<article class="item" @click="$emit(\'click\')"><slot /></article>'
+            '<component :is="as" class="item" @click="$emit(\'click\')"><slot /></component>'
     },
     ItemGroup: { template: '<div><slot /></div>' },
     ItemHeader: { template: '<div><slot /></div>' },
@@ -311,7 +312,6 @@ vi.mock('@/components/ui/tooltip', () => ({
 vi.mock('lucide-vue-next', () => ({
     Globe: { template: '<i />' },
     RefreshCw: { template: '<i />' },
-    Search: { template: '<i />' },
     Settings: { template: '<i />' },
     Trash2: { template: '<i />' },
     User: { template: '<i />' },
@@ -462,20 +462,35 @@ describe('Search.vue', () => {
         expect(mocks.useSearchUserApi.searchUser).not.toHaveBeenCalled();
     });
 
-    it('searches worlds from their own input and refreshes the active Labs filter', async () => {
+    it('uses the shared toolbar for world search while keeping each draft', async () => {
         const wrapper = mountSearch();
+        const input = wrapper.get('[data-testid="search-input"]');
+        await input.setValue('Alice');
         await wrapper.get('[data-testid="set-tab-world"]').trigger('click');
-        const panel = wrapper.get('[data-testid="content-world"]');
-        await panel.get('[data-testid="search-input"]').setValue('Forest');
-        await panel
-            .findAll('button')
-            .find((button) => button.text() === 'view.search.world.find')
-            .trigger('click');
+        expect(input.attributes('placeholder')).toBe(
+            'view.search.world.keyword_placeholder'
+        );
+        expect(input.element.value).toBe('');
+        await input.setValue('Forest');
+        await input.trigger('keyup.enter');
         expect(mocks.useSearchWorldApi.searchWorldText.value).toBe('Forest');
         expect(
             mocks.useSearchWorldApi.submitWorldSearch
         ).toHaveBeenCalledOnce();
-        expect(mocks.searchText.value).toBe('');
+        expect(mocks.useSearchUserApi.searchUser).not.toHaveBeenCalled();
+        await wrapper.get('[data-testid="set-tab-user"]').trigger('click');
+        expect(input.element.value).toBe('Alice');
+        await wrapper.get('[data-testid="set-tab-world"]').trigger('click');
+        expect(input.element.value).toBe('Forest');
+        await wrapper.get('button.ml-2').trigger('click');
+        expect(mocks.useSearchWorldApi.clearWorldSearch).toHaveBeenCalledOnce();
+        expect(mocks.useSearchUserApi.clearUserSearch).not.toHaveBeenCalled();
+    });
+
+    it('refreshes world results when the Labs filter changes', async () => {
+        const wrapper = mountSearch();
+        await wrapper.get('[data-testid="set-tab-world"]').trigger('click');
+        const panel = wrapper.get('[data-testid="content-world"]');
         await panel.get('[data-testid="checkbox"]').setValue(true);
         expect(mocks.useSearchWorldApi.searchWorldLabs.value).toBe(true);
         expect(
