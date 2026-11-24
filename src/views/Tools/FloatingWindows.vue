@@ -8,7 +8,7 @@
             <h1 class="header">{{ t('view.tools.floating_windows.title') }}</h1>
         </header>
 
-        <Collapsible as="section" :unmount-on-hide="false" class="w-full max-w-3xl rounded-xl border bg-card">
+        <Collapsible as="section" :unmount-on-hide="false" class="w-full rounded-xl border bg-card">
             <div class="flex flex-wrap items-start gap-3 p-4">
                 <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
                     <Keyboard class="size-5" aria-hidden="true" />
