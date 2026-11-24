@@ -212,6 +212,12 @@ async function createAccountTables(connection, prefix) {
     await connection.executeNonQuery(
         `CREATE TABLE IF NOT EXISTS ${prefix}_feed_online_offline (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, type TEXT, location TEXT, world_name TEXT, time INTEGER, group_name TEXT)`
     );
+    for (const category of ['gps', 'status', 'bio', 'avatar', 'online_offline']) {
+        const table = `${prefix}_feed_${category}`;
+        await connection.executeNonQuery(
+            `CREATE INDEX IF NOT EXISTS ${table}_created_at_idx ON ${table} (created_at)`
+        );
+    }
     await connection.executeNonQuery(
         `CREATE INDEX IF NOT EXISTS ${prefix}_feed_online_offline_user_created_idx ON ${prefix}_feed_online_offline (user_id, created_at)`
     );

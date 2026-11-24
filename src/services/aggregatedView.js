@@ -93,7 +93,12 @@ function buildUnionSelectsForPrefix(prefix, filters, options) {
     }
 
     const selects = [];
-    const N = '@perTable';
+    // Substring matches can be sparse. Keep an unbounded text search in
+    // table order instead of following the chronological index to each row.
+    const textScan = options.search && !options.dateFrom && !options.dateTo ? ' NOT INDEXED' : '';
+    const addSelect = (select) => {
+        selects.push(options.search ? `SELECT * FROM (${select} ORDER BY created_at DESC, id DESC LIMIT @perTable)` : select);
+    };
     const dateFilter = [options.dateFrom && 'created_at >= @dateFrom', options.dateTo && 'created_at <= @dateTo'].filter(Boolean);
     const filterRows = (...fields) => {
         const conditions = [...dateFilter];
@@ -105,31 +110,31 @@ function buildUnionSelectsForPrefix(prefix, filters, options) {
     };
 
     if (gps) {
-        selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'GPS' AS type, location, world_name, previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_gps WHERE 1=1 ${filterRows('display_name', 'world_name', 'group_name', 'location')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
+        addSelect(
+            `SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'GPS' AS type, location, world_name, previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_gps${textScan} WHERE 1=1 ${filterRows('display_name', 'world_name', 'group_name', 'location')}`
         );
     }
     if (status) {
-        selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Status' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, status, status_description, previous_status, previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_status WHERE 1=1 ${filterRows('display_name', 'status', 'status_description', 'previous_status_description')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
+        addSelect(
+            `SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Status' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, status, status_description, previous_status, previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_status${textScan} WHERE 1=1 ${filterRows('display_name', 'status', 'status_description', 'previous_status_description')}`
         );
     }
     if (bio) {
-        selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Bio' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, bio, previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_bio WHERE 1=1 ${filterRows('display_name', 'bio', 'previous_bio')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
+        addSelect(
+            `SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Bio' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, bio, previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_bio${textScan} WHERE 1=1 ${filterRows('display_name', 'bio', 'previous_bio')}`
         );
     }
     if (avatar) {
-        selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Avatar' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, owner_id, avatar_name, current_avatar_image_url, current_avatar_thumbnail_image_url, previous_current_avatar_image_url, previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_avatar WHERE 1=1 ${filterRows('display_name', 'avatar_name')} ORDER BY created_at DESC, id DESC LIMIT ${N})`
+        addSelect(
+            `SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, 'Avatar' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, owner_id, avatar_name, current_avatar_image_url, current_avatar_thumbnail_image_url, previous_current_avatar_image_url, previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_avatar${textScan} WHERE 1=1 ${filterRows('display_name', 'avatar_name')}`
         );
     }
     if (online || offline) {
         let typeFilter = '';
         if (online && !offline) typeFilter = "AND type = 'Online'";
         else if (offline && !online) typeFilter = "AND type = 'Offline'";
-        selects.push(
-            `SELECT * FROM (SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, type, location, world_name, NULL AS previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_online_offline WHERE 1=1 ${filterRows('display_name', 'world_name', 'group_name', 'location')} ${typeFilter} ORDER BY created_at DESC, id DESC LIMIT ${N})`
+        addSelect(
+            `SELECT '${prefix}' AS _prefix, id, created_at, user_id, display_name, type, location, world_name, NULL AS previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url FROM ${prefix}_feed_online_offline${textScan} WHERE 1=1 ${filterRows('display_name', 'world_name', 'group_name', 'location')} ${typeFilter}`
         );
     }
 
@@ -201,9 +206,8 @@ function parseDbRow(dbRow, account) {
 export async function lookupAggregatedFeed(accounts, filters = [], limit = 500, options = {}) {
     const byScope = new Map(accounts.map((account) => [account.databaseScope, account]));
     const args = {
-        '@perTable': limit,
         '@limit': limit,
-        ...(options.search ? { '@search': `%${options.search}%` } : {}),
+        ...(options.search ? { '@perTable': limit, '@search': `%${options.search}%` } : {}),
         ...(options.dateFrom ? { '@dateFrom': options.dateFrom } : {}),
         ...(options.dateTo ? { '@dateTo': options.dateTo } : {})
     };
@@ -212,10 +216,12 @@ export async function lookupAggregatedFeed(accounts, filters = [], limit = 500, 
         if (!account.databaseScope) throw new Error('No account database is bound');
         const selects = buildUnionSelectsForPrefix(account.userPrefix, filters, options);
         if (!selects.length) return [];
+        const union = selects.join(' UNION ALL ');
+        const select = options.search ? `SELECT ${BASE_COLUMNS} FROM (${union})` : union;
         const rows = [];
         await sqliteService.forScope(account.databaseScope).execute(
             (dbRow) => { rows.push(parseDbRow(dbRow, account)); },
-            `SELECT ${BASE_COLUMNS} FROM (${selects.join(' UNION ALL ')}) ORDER BY created_at DESC, id DESC LIMIT @limit`,
+            `${select} ORDER BY created_at DESC, id DESC LIMIT @limit`,
             args
         );
         return rows;

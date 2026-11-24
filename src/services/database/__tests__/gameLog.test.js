@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,8 @@ vi.mock('../../sqlite.js', () => ({
 vi.mock('../index.js', () => ({
     dbVars: {
         maxTableSize: 500,
+        searchTableSize: 2,
+        userId: 'usr_self',
         userPrefix: ''
     }
 }));
@@ -90,6 +93,59 @@ describe('gameLog read-query row projection', () => {
                 location: 'wrld_1:1'
             }
         ]);
+    });
+});
+
+describe('gameLog recent history queries', () => {
+    const filters = ['Location', 'OnPlayerJoined'];
+
+    test.each([
+        ['lookup', () => gameLog.lookupGameLogDatabase(filters, [], 2)],
+        ['search', () => gameLog.searchGameLogDatabase('Needle', filters, ['usr_friend'], 2)],
+        ['room', () => gameLog.getGameLogByLocation('wrld_room:1', filters, ['usr_friend'])]
+    ])('reads %s history in merged index order with one global limit', async (_name, read) => {
+        const db = new DatabaseSync(':memory:');
+        try {
+            db.exec(`
+                CREATE TABLE gamelog_location (
+                    id INTEGER PRIMARY KEY, created_at TEXT, location TEXT, world_id TEXT,
+                    world_name TEXT, time INTEGER, group_name TEXT
+                );
+                CREATE INDEX location_date ON gamelog_location (created_at);
+                CREATE TABLE gamelog_join_leave (
+                    id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, display_name TEXT,
+                    location TEXT, user_id TEXT, time INTEGER
+                );
+                CREATE INDEX join_leave_date ON gamelog_join_leave (created_at);
+                INSERT INTO gamelog_location VALUES
+                    (3, '2026-11-23T10:00:00Z', 'wrld_room:1', 'wrld_room', 'Needle World', 2000, ''),
+                    (1, '2026-11-21T10:00:00Z', 'wrld_room:1', 'wrld_room', 'Older Needle World', 1000, '');
+                INSERT INTO gamelog_join_leave VALUES
+                    (3, '2026-11-23T10:00:00Z', 'OnPlayerJoined', 'Needle Friend', 'wrld_room:1', 'usr_friend', 0),
+                    (2, '2026-11-22T10:00:00Z', 'OnPlayerJoined', 'Needle Friend', 'wrld_room:1', 'usr_friend', 0);
+            `);
+            let plan;
+            mocks.execute.mockImplementation(async (callback, sql, args) => {
+                plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(args);
+                const statement = db.prepare(sql);
+                statement.setReturnArrays(true);
+                statement.all(args).forEach(callback);
+            });
+
+            await expect(read()).resolves.toMatchObject([
+                { rowId: 3, type: 'Location', worldName: 'Needle World' },
+                { rowId: 3, type: 'OnPlayerJoined', displayName: 'Needle Friend' }
+            ]);
+            expect(plan).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ detail: 'MERGE (UNION ALL)' })
+                ])
+            );
+            expect(plan.map(({ detail }) => detail).join('\n')).not.toContain('USE TEMP B-TREE');
+        } finally {
+            db.close();
+            mocks.execute.mockReset();
+        }
     });
 });
 
