@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue';
+import { shallowReactive, shallowRef } from 'vue';
 import { isAnalysisAccountCurrent } from './socialAnalysisSession';
 import {
     analysisActionTools,
@@ -7,15 +7,31 @@ import {
 
 const maxAge = 2 * 60_000;
 const pending = shallowRef(null);
-const receipts = new Map();
+const receipts = shallowReactive(new Map());
 let expiry;
 
-function finish(proposal, status, extra = {}) {
-    proposal.result = { id: proposal.id, status, ...extra };
+function setStatus(proposal, status, details = {}, room = null) {
+    const counts = {};
+    for (const key of ['succeeded', 'failed']) {
+        if (Number.isSafeInteger(details[key])) counts[key] = details[key];
+    }
+    proposal.result = { id: proposal.id, status, ...counts };
+    proposal.view.value = { ...proposal.view.value, status, ...counts, room };
+}
+
+function finish(proposal, status, details, room) {
+    setStatus(proposal, status, details, room);
     if (pending.value === proposal) {
         clearTimeout(expiry);
         pending.value = null;
     }
+}
+
+export function getAnalysisActionView(id) {
+    const receipt = receipts.get(id);
+    return receipt && isAnalysisAccountCurrent(receipt.account)
+        ? receipt.view.value
+        : null;
 }
 
 export function cancelAnalysisActions(owner) {
@@ -48,6 +64,7 @@ export async function approveAnalysisAction(proposal, selected) {
         [];
     if (proposal.plan.targets && !targets.length) return;
     proposal.running = true;
+    setStatus(proposal, 'applying');
     pending.value = { ...proposal };
     const running = pending.value;
     try {
@@ -56,7 +73,7 @@ export async function approveAnalysisAction(proposal, selected) {
             () =>
                 !proposal.revoked && isAnalysisAccountCurrent(proposal.account)
         );
-        finish(proposal, result.status, result.details);
+        finish(proposal, result.status, result.details, result.room);
     } catch {
         finish(proposal, 'failed');
     } finally {
@@ -102,6 +119,13 @@ export async function requestAnalysisAction(name, args, context) {
             name,
             plan,
             expiry: Date.now() + maxAge,
+            view: shallowRef({
+                name,
+                label: plan.label,
+                access: plan.access,
+                region: plan.region,
+                status: 'pending'
+            }),
             result: {
                 id,
                 status: 'pending',

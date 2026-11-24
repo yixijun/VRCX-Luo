@@ -76,6 +76,47 @@ function buildFixture(mode) {
     return createSocialAnalysisSnapshot(sources, { ...options, mode });
 }
 
+it('emits a local receipt when the model proposes a room', async () => {
+    const proposal = { id: 'action-fixture', status: 'pending' };
+    const onEvent = vi.fn();
+    const transport = vi
+        .fn()
+        .mockResolvedValueOnce({
+            choices: [
+                {
+                    message: {
+                        tool_calls: [
+                            {
+                                id: 'tool-fixture',
+                                type: 'function',
+                                function: {
+                                    name: 'propose_create_room',
+                                    arguments:
+                                        '{"world":"world_010203040506","access":"friends+","region":"jp"}'
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        })
+        .mockResolvedValueOnce({
+            choices: [{ message: { content: 'Waiting for confirmation.' } }]
+        });
+    const agent = createSocialAnalysisAgent({
+        catalog: analysisDataCatalog('cloud'),
+        config: { provider: 'openai', model: 'fixture' },
+        transport,
+        actions: true
+    });
+    await agent.ask('Create a friends+ room', {
+        signal: new AbortController().signal,
+        onEvent,
+        action: async () => proposal
+    });
+    expect(onEvent).toHaveBeenCalledWith({ type: 'action', id: proposal.id });
+});
+
 describe('social analysis snapshot', () => {
     it('accepts bounded future calendar dates without allowing future historical dates', () => {
         const catalog = analysisDataCatalog('cloud');

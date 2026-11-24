@@ -3,6 +3,7 @@ import {
     approveAnalysisAction,
     cancelAnalysisActions,
     declineAnalysisAction,
+    getAnalysisActionView,
     pendingAnalysisAction,
     requestAnalysisAction
 } from '../socialAnalysisActions';
@@ -89,4 +90,61 @@ it('discards cancelled and stale account proposals without applying changes', as
     await approveAnalysisAction(stale, new Set());
     expect(pendingAnalysisAction.value).toBeNull();
     expect(fixture.execute).not.toHaveBeenCalled();
+});
+
+it('updates the local creation receipt and keeps the room link out of MCP results', async () => {
+    const input = {
+        world: 'world_010203040506',
+        access: 'friends+',
+        region: 'jp'
+    };
+    const room = {
+        location: 'wrld_fixture:42~hidden(usr_fixture)~region(jp)',
+        shortName: 'fixture-secret'
+    };
+    let complete;
+    fixture.prepare.mockResolvedValue({
+        label: 'Fixture world',
+        access: input.access,
+        region: input.region,
+        execute: () =>
+            new Promise((resolve) => {
+                complete = resolve;
+            })
+    });
+    const request = await requestAnalysisAction(
+        'propose_create_room',
+        input,
+        context
+    );
+    expect(getAnalysisActionView(request.id)).toMatchObject({
+        status: 'pending',
+        label: 'Fixture world',
+        region: 'jp'
+    });
+    const approving = approveAnalysisAction(
+        pendingAnalysisAction.value,
+        new Set()
+    );
+    expect(getAnalysisActionView(request.id)).toMatchObject({
+        status: 'applying'
+    });
+    complete({ status: 'completed', room });
+    await expect(approving).resolves.toEqual({
+        id: request.id,
+        status: 'completed'
+    });
+    expect(getAnalysisActionView(request.id)).toMatchObject({
+        status: 'completed',
+        room
+    });
+    await expect(
+        requestAnalysisAction(
+            'check_action_status',
+            { id: request.id },
+            context
+        )
+    ).resolves.toEqual({ id: request.id, status: 'completed' });
+    fixture.current = false;
+    expect(getAnalysisActionView(request.id)).toBeNull();
 });

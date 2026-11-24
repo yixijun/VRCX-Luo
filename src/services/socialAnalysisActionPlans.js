@@ -105,17 +105,29 @@ export async function prepareAnalysisAction(
                         canRequestInvite: args.access === 'invite+',
                         region: args.region
                     });
-                const location = room?.location || ref?.location;
-                if (stillCurrent() && isRealInstance(location)) {
+                if (!stillCurrent()) return { status: 'account_changed' };
+                const instanceId = room?.instanceId || ref?.instanceId;
+                const location =
+                    room?.location ||
+                    ref?.location ||
+                    (instanceId && `${world.id}:${instanceId}`);
+                const parsed = parseLocation(location);
+                if (parsed.worldId === world.id && parsed.instanceName) {
+                    const result = {
+                        location: parsed.tag.split('&shortName=')[0],
+                        shortName:
+                            room?.shortName ||
+                            ref?.shortName ||
+                            parsed.shortName
+                    };
                     createdRoom = {
                         account,
-                        location,
-                        label: json.name,
+                        location: result.location,
                         madeAt: Date.now()
                     };
-                } else {
-                    createdRoom = null;
+                    return { status: 'completed', room: result };
                 }
+                createdRoom = null;
                 return { status: 'completed' };
             }
         };

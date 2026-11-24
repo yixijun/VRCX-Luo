@@ -10,6 +10,7 @@
             </span>
             <div class="min-w-0 flex-1 space-y-2">
                 <p class="sr-only">{{ t(key('title')) }}</p>
+                <SocialAnalysisActionResult v-for="id in actionIds" :key="id" :action-id="id" />
                 <p v-if="turn.answer" class="whitespace-pre-wrap break-words text-sm leading-6">
                     <template v-for="(part, index) in answerParts" :key="index">
                         <button
@@ -35,10 +36,10 @@
                         <RefreshCw aria-hidden="true" />{{ t(key('retry')) }}
                     </Button>
                 </div>
-                <details v-if="turn.records.length" class="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                <details v-if="auditRecords.length" class="rounded-md border bg-muted/30 px-3 py-2 text-sm">
                     <summary class="cursor-pointer font-medium">{{ t(key('activity')) }}</summary>
                     <div class="mt-2 space-y-2">
-                        <template v-for="(record, index) in turn.records" :key="index">
+                        <template v-for="(record, index) in auditRecords" :key="index">
                             <details
                                 v-if="record.type === 'request'"
                                 class="rounded-md border bg-background px-2.5 py-2">
@@ -131,6 +132,7 @@
     import { computed } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { Button } from '@/components/ui/button';
+    import SocialAnalysisActionResult from './SocialAnalysisActionResult.vue';
 
     const props = defineProps({
         turn: { type: Object, required: true },
@@ -141,6 +143,8 @@
     const { t, locale } = useI18n();
     const eventTime = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }));
     const key = (name) => `view.tools.social_analysis.${name}`;
+    const actionIds = computed(() => [...new Set(props.turn.records.filter((record) => record.type === 'action').map((record) => record.id))]);
+    const auditRecords = computed(() => props.turn.records.filter((record) => record.type !== 'action'));
     const answerParts = computed(() =>
         props.turn.answer
             .split(/(\b(?:person|world|group|event)_[a-f0-9]{12}\b)/g)

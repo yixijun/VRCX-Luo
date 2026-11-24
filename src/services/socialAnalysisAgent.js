@@ -57,6 +57,7 @@ function assistantSystem(catalog) {
         'Use my_groups for current memberships and group_calendar for the account calendar and followed events. Calendar ranges can be in the future. A scheduled event or a follow does not prove attendance. Say when coverage.calendar reports an incomplete feed or public-only access. Use a cloud event’s local day and reported time period, not an invented exact start time.',
         'Use public_events to discover public events outside the account calendar, live_group_rooms for currently visible public group rooms, and world_directory with optional search for public world recommendations. A bounded sample cannot establish that there are no matching results anywhere. Check source coverage.',
         'Only propose account changes that the user explicitly asks for. A pending action is a local confirmation request, not a completed change. Never ask for tokens, URLs with credentials, or raw account identifiers.',
+        'The app shows a live status card for each action proposal and a local join button for a created room. Keep your summary brief. Use natural names for regions and access types in the language of the question.',
         'Use follow-up queries to verify conclusions. Ground claims in observed records and say when coverage is insufficient. Answer general questions without requesting account data when no account data is needed.',
         'Minutes are approximate. Shared meetings count visits with an observed join by someone on the current friend list. world_activity and shared_activity use the visit start day. World favorites reflect the current list saved during the date window.',
         'Query results may be truncated or have clipped cells. Use SQL aggregates for totals and state coverage limits. Distinguish observations from causal claims.',
@@ -245,7 +246,10 @@ export function createSocialAnalysisAgent({
                     continue;
                 }
                 if (action && analysisActionTools.some((tool) => tool.name === name)) {
-                    results.push({ id, data: await action(name, input) });
+                    const data = await action(name, input);
+                    if (name.startsWith('propose_') && data.id)
+                        onEvent({ type: 'action', id: data.id });
+                    results.push({ id, data });
                     continue;
                 }
                 if (

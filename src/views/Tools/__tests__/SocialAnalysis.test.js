@@ -4,8 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
 import { createI18n } from 'vue-i18n';
 import en from '@/localization/en.json';
+import zhCN from '@/localization/zh-CN.json';
 import { watchState } from '@/services/watchState';
 import { createSocialAnalysisHistory } from '@/services/socialAnalysisHistory';
+import { approveAnalysisAction, pendingAnalysisAction } from '@/services/socialAnalysisActions';
 import SocialAnalysis from '../SocialAnalysis.vue';
 import SocialAnalysisHistory from '../components/SocialAnalysisHistory.vue';
 
@@ -22,7 +24,9 @@ const mock = vi.hoisted(() => ({
     calendar: vi.fn(),
     following: vi.fn(),
     push: vi.fn(),
-    confirm: vi.fn()
+    confirm: vi.fn(),
+    prepareAction: vi.fn(),
+    launch: vi.fn()
 }));
 
 let modelSettings;
@@ -80,6 +84,9 @@ vi.mock('@/stores/favorite', () => ({
     useFavoriteStore: () => ({ localWorldFavoritesList: [], favoriteWorlds: [] })
 }));
 vi.mock('@/api/world', () => ({ default: { getWorlds: vi.fn() } }));
+vi.mock('@/api/instance', () => ({ default: { getInstanceShortName: vi.fn() } }));
+vi.mock('@/services/socialAnalysisActionPlans', () => ({ prepareAnalysisAction: mock.prepareAction }));
+vi.mock('@/stores/launch', () => ({ useLaunchStore: () => ({ showLaunchDialog: mock.launch }) }));
 vi.mock('@/services/socialAnalysisMcp', () => ({
     analysisMcpState: { value: 'off' },
     analysisMcpConfiguration: vi.fn(),
@@ -116,13 +123,13 @@ vi.mock('vue-router', () => ({
 }));
 vi.mock('@/plugins/router', () => ({ router: {} }));
 
-function render() {
+function render(locale = 'en') {
     return mount(SocialAnalysis, {
         attachTo: document.body,
         global: {
             stubs: { SocialAnalysisMcpButton: true },
             plugins: [
-                createI18n({ legacy: false, locale: 'en', messages: { en } })
+                createI18n({ legacy: false, locale, messages: { en, 'zh-CN': zhCN } })
             ]
         }
     });
@@ -294,6 +301,54 @@ it.each(['继续。', 'Retry button'])(
 function activeSnapshot() {
     return JSON.parse(mock.open.mock.lastCall[0]);
 }
+
+it('updates the Chinese room card after approval and opens the existing room locally', async () => {
+    const room = {
+        location: 'wrld_fixture:42~hidden(usr_fixture)~region(jp)',
+        shortName: 'fixture-short'
+    };
+    mock.prepareAction.mockResolvedValue({
+        label: '中文世界',
+        access: 'friends+',
+        region: 'jp',
+        execute: async () => ({ status: 'completed', room })
+    });
+    mock.send
+        .mockResolvedValueOnce(JSON.stringify({
+            data: JSON.stringify({ choices: [{ message: { tool_calls: [{
+                id: 'room-proposal',
+                type: 'function',
+                function: {
+                    name: 'propose_create_room',
+                    arguments: JSON.stringify({ world: 'world_010203040506', access: 'friends+', region: 'jp' })
+                }
+            }] } }] })
+        }))
+        .mockResolvedValueOnce(JSON.stringify({
+            data: JSON.stringify({ choices: [{ message: { content: '请核对房间申请。' } }] })
+        }));
+
+    const wrapper = render('zh-CN');
+    await flushPromises();
+    await wrapper.get('textarea').setValue('创建一个好友+房间');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain('等待确认');
+    expect(wrapper.text()).toContain('好友+ · 日本');
+    expect(mock.launch).not.toHaveBeenCalled();
+
+    await approveAnalysisAction(pendingAnalysisAction.value, new Set());
+    await flushPromises();
+    expect(wrapper.text()).toContain('房间已创建');
+    expect(wrapper.text()).toContain('房间 ID 42');
+    expect(wrapper.text()).not.toContain('等待确认');
+    const join = wrapper.findAll('article button').find((button) => button.text() === '加入房间');
+    await join.trigger('click');
+    await flushPromises();
+    expect(mock.launch).toHaveBeenCalledExactlyOnceWith(room.location, room.shortName);
+    expect(mock.send.mock.calls.map((call) => call[4]).join('')).not.toContain(room.location);
+    wrapper.unmount();
+});
 
 it('loads only count projections for playtime, friend changes and notifications', async () => {
     const date = new Date(2026, 10, 24, 20).toISOString();
