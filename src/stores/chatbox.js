@@ -47,56 +47,91 @@ function shortenTitle(title) {
     return `${line.slice(0, end).trimEnd()}…`;
 }
 
+function createBroadcastSchedule(canSend, send) {
+    const running = ref(false);
+    let active = null;
+    let timer = null;
+
+    function clearTimer() {
+        if (timer !== null) workerTimers.clearTimeout(timer);
+        timer = null;
+    }
+
+    function schedule(config, remaining = config.interval) {
+        clearTimer();
+        const seconds = Math.min(remaining, maxTimerSeconds);
+        const scheduled = workerTimers.setTimeout(() => {
+            if (active !== config || timer !== scheduled) return;
+            timer = null;
+            // Split intervals that exceed the browser timer's range.
+            if (remaining > seconds) schedule(config, remaining - seconds);
+            else tick(config);
+        }, seconds * 1000);
+        timer = scheduled;
+    }
+
+    function tick(config) {
+        schedule(config);
+        if (config.inFlight || !canSend()) return;
+        config.inFlight = true;
+        const revision = config.revision;
+        const isCurrent = () =>
+            active === config && config.revision === revision;
+        void send(config, isCurrent).finally(() => (config.inFlight = false));
+    }
+
+    function start(config) {
+        if (running.value) return;
+        active = { ...config, inFlight: false, revision: 0 };
+        running.value = true;
+        tick(active);
+    }
+
+    function stop() {
+        active = null;
+        running.value = false;
+        clearTimer();
+    }
+
+    function postpone() {
+        if (!active) return;
+        active.revision++;
+        schedule(active);
+    }
+
+    return { running, start, stop, postpone };
+}
+
 export const useChatboxStore = defineStore('Chatbox', () => {
     const game = useGameStore();
     const gameLog = useGameLogStore();
     const port = ref(defaultOscPort);
     const notify = ref(false);
-    const running = ref(false);
+    const appendDeviceInfo = ref(false);
     const sendingPacket = ref(false);
     const manualPending = ref(false);
     const sending = computed(() => sendingPacket.value || manualPending.value);
     const result = ref('');
+    const deviceBroadcastResult = ref('');
     const deviceSample = shallowRef();
     const devicePreview = computed(() =>
         deviceSample.value === undefined
             ? null
             : formatChatboxDeviceInfo(deviceSample.value, chatboxLimit)
     );
-    let rotation = null;
-    let timer = null;
     let deviceRequest;
     let gameRevision = 0;
+    const statusRotation = createBroadcastSchedule(
+        canSendAutomatically,
+        rotateStatus
+    );
+    const deviceBroadcast = createBroadcastSchedule(
+        canSendAutomatically,
+        broadcastDeviceInfo
+    );
 
-    function clearRotationTimer() {
-        if (timer !== null) workerTimers.clearTimeout(timer);
-        timer = null;
-    }
-
-    function stopRotation() {
-        rotation = null;
-        running.value = false;
-        clearRotationTimer();
-    }
-
-    function scheduleNext(config, remaining = config.interval) {
-        if (rotation !== config) return;
-        clearRotationTimer();
-        const seconds = Math.min(remaining, maxTimerSeconds);
-        timer = workerTimers.setTimeout(() => {
-            timer = null;
-            // Longer intervals span multiple browser timers without wrapping to a short delay.
-            if (remaining > seconds) scheduleNext(config, remaining - seconds);
-            else rotationTick(config);
-        }, seconds * 1000);
-    }
-
-    function rotationTick(config) {
-        if (rotation !== config) return;
-        scheduleNext(config);
-        if (config.inFlight || sending.value) return;
-        config.inFlight = true;
-        void rotate(config).finally(() => (config.inFlight = false));
+    function canSendAutomatically() {
+        return !sending.value && canSendPacket();
     }
 
     function canSendPacket() {
@@ -107,7 +142,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         );
     }
 
-    async function sendPacket(message, sound) {
+    async function sendPacket(message, sound, status = result) {
         if (
             sendingPacket.value ||
             !canSendPacket() ||
@@ -123,18 +158,18 @@ export const useChatboxStore = defineStore('Chatbox', () => {
                 sound
             );
             if (game.isGameRunning && watchState.isLoggedIn)
-                result.value = sent ? 'sent' : 'failed';
+                status.value = sent ? 'sent' : 'failed';
             return sent;
         } catch {
             if (game.isGameRunning && watchState.isLoggedIn)
-                result.value = 'failed';
+                status.value = 'failed';
             return false;
         } finally {
             sendingPacket.value = false;
         }
     }
 
-    async function sendMessage(text, appendDeviceInfo = false) {
+    async function sendMessage(text) {
         const message = normalizeChatboxText(text);
         if (sending.value || !canSendPacket() || !isChatboxTextValid(message))
             return false;
@@ -142,7 +177,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         const revision = gameRevision;
         try {
             const sample =
-                appendDeviceInfo && canAppendDeviceInfo(message)
+                appendDeviceInfo.value && canAppendDeviceInfo(message)
                     ? await readDeviceInfo()
                     : null;
             if (revision !== gameRevision) return false;
@@ -150,9 +185,9 @@ export const useChatboxStore = defineStore('Chatbox', () => {
                 appendDeviceSummary(message, sample),
                 notify.value
             );
-            if (sent && rotation) {
-                rotation.manualRevision++;
-                scheduleNext(rotation);
+            if (sent) {
+                statusRotation.postpone();
+                deviceBroadcast.postpone();
             }
             return sent;
         } finally {
@@ -206,8 +241,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
             : message;
     }
 
-    async function rotate(config) {
-        if (rotation !== config) return;
+    async function rotateStatus(config, isCurrent) {
         const playing = gameLog.nowPlaying;
         const title =
             config.titlePrefix &&
@@ -217,63 +251,57 @@ export const useChatboxStore = defineStore('Chatbox', () => {
                 ? shortenTitle(`${config.titlePrefix}${playing.videoName}`)
                 : '';
         const messages = title ? [...config.messages, title] : config.messages;
-        const standalone = config.deviceMode === 'standalone';
-        if (!standalone && !messages.length) return;
-        const index = standalone ? 0 : config.index % messages.length;
-        let message = standalone ? '' : messages[index];
-        const manualRevision = config.manualRevision;
-        if (
-            standalone ||
-            (config.deviceMode === 'append' && canAppendDeviceInfo(message))
-        ) {
+        if (!messages.length) return;
+        const index = config.index % messages.length;
+        let message = messages[index];
+        if (appendDeviceInfo.value && canAppendDeviceInfo(message)) {
             const sample = await readDeviceInfo();
-            message = standalone
-                ? formatChatboxDeviceInfo(sample, chatboxLimit)
-                : appendDeviceSummary(message, sample);
+            if (appendDeviceInfo.value)
+                message = appendDeviceSummary(message, sample);
         }
-        if (
-            rotation !== config ||
-            sending.value ||
-            manualRevision !== config.manualRevision
-        )
-            return;
-        if (!message) {
-            result.value = 'device_unavailable';
-            return;
-        }
-        if ((await sendPacket(message, false)) && !standalone)
+        if (!isCurrent() || !canSendAutomatically()) return;
+        if (await sendPacket(message, false))
             config.index = (index + 1) % messages.length;
     }
 
-    function startRotation(
-        messages,
-        interval,
-        titlePrefix,
-        deviceMode = 'off'
-    ) {
+    async function broadcastDeviceInfo(_config, isCurrent) {
+        const sample = await readDeviceInfo();
+        if (!isCurrent() || !canSendAutomatically()) return;
+        const message = formatChatboxDeviceInfo(sample, chatboxLimit);
+        if (message) await sendPacket(message, false, deviceBroadcastResult);
+        else deviceBroadcastResult.value = 'device_unavailable';
+    }
+
+    function startRotation(messages, interval, titlePrefix) {
         if (
-            rotation ||
-            sending.value ||
-            !game.isGameRunning ||
-            !watchState.isLoggedIn ||
-            !isOscPortValid(port.value) ||
+            !canSendPacket() ||
             !isRotationIntervalValid(interval) ||
-            (deviceMode !== 'standalone' &&
-                ((!messages.length && !titlePrefix) ||
-                    !messages.every(isChatboxTextValid)))
+            (!messages.length && !titlePrefix) ||
+            !messages.every(isChatboxTextValid)
         )
             return;
-        rotation = {
-            messages: deviceMode === 'standalone' ? [] : [...messages],
-            titlePrefix: deviceMode === 'standalone' ? '' : titlePrefix,
-            deviceMode,
+        statusRotation.start({
+            messages: [...messages],
+            titlePrefix,
             interval,
-            index: 0,
-            inFlight: false,
-            manualRevision: 0
-        };
-        running.value = true;
-        rotationTick(rotation);
+            index: 0
+        });
+    }
+
+    function startDeviceBroadcast(interval) {
+        if (
+            !deviceBroadcast.running.value &&
+            canSendPacket() &&
+            isRotationIntervalValid(interval)
+        ) {
+            deviceBroadcastResult.value = '';
+            deviceBroadcast.start({ interval });
+        }
+    }
+
+    function stopBroadcasts() {
+        statusRotation.stop();
+        deviceBroadcast.stop();
     }
 
     watch(
@@ -281,24 +309,28 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         ([inGame, loggedIn]) => {
             if (inGame && loggedIn) return;
             gameRevision++;
-            stopRotation();
+            stopBroadcasts();
             result.value = '';
         },
         { flush: 'sync' }
     );
-    onScopeDispose(stopRotation);
+    onScopeDispose(stopBroadcasts);
 
     return {
         port,
         notify,
-        running,
+        running: statusRotation.running,
+        deviceBroadcastRunning: deviceBroadcast.running,
+        appendDeviceInfo,
         sending,
         result,
+        deviceBroadcastResult,
         devicePreview,
         readDeviceInfo,
-        appendDeviceSummary,
         sendMessage,
         startRotation,
-        stopRotation
+        stopRotation: statusRotation.stop,
+        startDeviceBroadcast,
+        stopDeviceBroadcast: deviceBroadcast.stop
     };
 });
