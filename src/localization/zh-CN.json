@@ -3396,7 +3396,10 @@
                 "heading": "最近请求用量",
                 "empty": "这里会显示本次运行期间的翻译和测试请求。",
                 "tokens": "输入 {input} · 输出 {output} · 合计 {total} token",
-                "unavailable": "服务未返回 token 用量。"
+                "unavailable": "服务未返回 token 用量。",
+                "input": "输入原文",
+                "output": "输出译文",
+                "no_text": "无可显示的文本。"
             },
             "test": "测试",
             "testing": "测试中…",

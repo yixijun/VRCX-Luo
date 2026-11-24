@@ -3374,7 +3374,10 @@
                 "heading": "Recent request usage",
                 "empty": "Translation and test requests from this session appear here.",
                 "tokens": "Input {input} · Output {output} · Total {total} tokens",
-                "unavailable": "The provider did not report token usage."
+                "unavailable": "The provider did not report token usage.",
+                "input": "Source text",
+                "output": "Translated text",
+                "no_text": "No text available."
             },
             "test": "Test",
             "testing": "Testing…",

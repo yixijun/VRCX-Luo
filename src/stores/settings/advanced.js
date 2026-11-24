@@ -961,7 +961,15 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         }
     }
 
-    function recordTranslationUsage(provider, model, targetLang, usage, isTest) {
+    function recordTranslationUsage({
+        provider,
+        model,
+        targetLang,
+        usage,
+        isTest,
+        input,
+        output
+    }) {
         const entry = {
             id: ++translationUsageId,
             completedAt: Date.now(),
@@ -969,6 +977,8 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             model,
             targetLang,
             isTest,
+            input: typeof input === 'string' ? input : null,
+            output: typeof output === 'string' ? output : null,
             tokens: normalizeTranslationUsage(provider, usage)
         };
         translationUsage.value = [entry, ...translationUsage.value.slice(0, 19)];
@@ -1016,8 +1026,17 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
                     `(${response.status})`,
                     data
                 );
-                recordTranslationUsage(provider, '', targetLang, undefined, isTest);
-                return data.data.translations[0].translatedText;
+                const translated = data?.data?.translations?.[0]?.translatedText;
+                recordTranslationUsage({
+                    provider,
+                    model: '',
+                    targetLang,
+                    isTest,
+                    input: text,
+                    output: translated
+                });
+                if (typeof translated !== 'string') throw new Error('Unexpected translation response');
+                return translated;
             } catch (err) {
                 if (!quiet) toast.error(`Translation failed: ${err.message}`);
                 return null;
@@ -1108,8 +1127,6 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
             );
         }
         const responseModel = typeof data?.model === 'string' ? data.model : model;
-        recordTranslationUsage(provider, responseModel, targetLang, data?.usage, isTest);
-        if (claude && data?.stop_reason === 'max_tokens') return fail('response');
         const content = Array.isArray(data?.content) ? data.content : [];
         const translated = claude
             ? content
@@ -1117,6 +1134,16 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
                   .map((part) => part.text)
                   .join('')
             : data?.choices?.[0]?.message?.content;
+        recordTranslationUsage({
+            provider,
+            model: responseModel,
+            targetLang,
+            usage: data?.usage,
+            isTest,
+            input: text,
+            output: translated
+        });
+        if (claude && data?.stop_reason === 'max_tokens') return fail('response');
         const result = typeof translated === 'string' ? translated.trim() : null;
         return quiet && !result ? fail('response') : result;
     }

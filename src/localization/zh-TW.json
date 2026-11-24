@@ -2762,7 +2762,10 @@
                 "heading": "最近請求用量",
                 "empty": "這裡會顯示本次執行期間的翻譯和測試請求。",
                 "tokens": "輸入 {input} · 輸出 {output} · 合計 {total} token",
-                "unavailable": "服務未回傳 token 用量。"
+                "unavailable": "服務未回傳 token 用量。",
+                "input": "輸入原文",
+                "output": "輸出譯文",
+                "no_text": "無可顯示的文字。"
             },
             "test": "測試",
             "testing": "測試中…",

@@ -355,6 +355,32 @@ describe('TranslationApiDialog.vue', () => {
         expect(mocks.setTranslationApiType).toHaveBeenCalledWith('claude');
     });
 
+    test('expands each request to show its literal source and translation', async () => {
+        translationUsage.value = [
+            { id: 1, completedAt: 0, provider: 'openai', targetLang: 'fr', input: 'Line one\n<b>Line two</b>', output: 'Bonjour', tokens: null },
+            { id: 2, completedAt: 0, provider: 'claude', targetLang: 'ja', input: 'Other draft', output: null, tokens: null }
+        ];
+        const wrapper = mountComponent();
+        const [first, second] = wrapper.findAll('[data-slot="collapsible-trigger"]');
+        expect(first.attributes('aria-expanded')).toBe('false');
+        expect(wrapper.text()).not.toContain('Line one');
+
+        await first.trigger('click');
+        expect(first.attributes('aria-expanded')).toBe('true');
+        expect(second.attributes('aria-expanded')).toBe('false');
+        expect(wrapper.text()).toContain('Line one\n<b>Line two</b>');
+        expect(wrapper.text()).toContain('Bonjour');
+        expect(wrapper.text()).not.toContain('Other draft');
+
+        await first.trigger('click');
+        await second.trigger('click');
+        expect(first.attributes('aria-expanded')).toBe('false');
+        expect(wrapper.text()).not.toContain('Bonjour');
+        expect(wrapper.text()).toContain('Other draft');
+        expect(wrapper.text()).toContain('dialog.translation_api.usage.no_text');
+        wrapper.unmount();
+    });
+
     describe('save logic', () => {
         test('saves all config values on save in google mode', async () => {
             translationApiType.value = 'google';

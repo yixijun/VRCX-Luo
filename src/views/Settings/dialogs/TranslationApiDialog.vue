@@ -116,31 +116,49 @@
                         {{ t('dialog.translation_api.usage.empty') }}
                     </p>
                     <ul v-else class="divide-y border-t">
-                        <li
-                            v-for="entry in translationUsage"
-                            :key="entry.id"
-                            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3.5 py-2.5 text-xs sm:px-4">
-                            <div class="min-w-0 space-y-0.5">
-                                <div class="font-medium">
-                                    {{ t('dialog.translation_api.mode_' + entry.provider) }}
-                                    <span v-if="entry.model" class="break-all font-normal text-muted-foreground">· {{ entry.model }}</span>
+                        <Collapsible v-for="entry in translationUsage" :key="entry.id" as="li" :unmount-on-hide="true">
+                            <CollapsibleTrigger
+                                class="group flex w-full cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3.5 py-2.5 text-start text-xs outline-none hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4">
+                                <span class="min-w-0 space-y-0.5">
+                                    <span class="block font-medium">
+                                        {{ t('dialog.translation_api.mode_' + entry.provider) }}
+                                        <span v-if="entry.model" class="break-all font-normal text-muted-foreground">· {{ entry.model }}</span>
+                                    </span>
+                                    <span class="block text-muted-foreground">
+                                        {{ formatUsageTime(entry.completedAt) }} · {{ getLanguageName(entry.targetLang) }}
+                                        <template v-if="entry.isTest"> · {{ t('dialog.translation_api.test') }}</template>
+                                    </span>
+                                </span>
+                                <span class="ms-auto flex items-center gap-2">
+                                    <span v-if="entry.tokens" class="tabular-nums">
+                                        {{
+                                            t('dialog.translation_api.usage.tokens', {
+                                                input: formatTokens(entry.tokens.input),
+                                                output: formatTokens(entry.tokens.output),
+                                                total: formatTokens(entry.tokens.total)
+                                            })
+                                        }}
+                                    </span>
+                                    <span v-else class="text-muted-foreground">{{ t('dialog.translation_api.usage.unavailable') }}</span>
+                                    <ChevronDown class="size-4 shrink-0 text-muted-foreground group-data-[state=open]:rotate-180" aria-hidden="true" />
+                                </span>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent class="border-t bg-muted/20 px-3.5 py-3 sm:px-4">
+                                <div class="grid gap-2.5 sm:grid-cols-2">
+                                    <div v-for="field in ['input', 'output']" :key="field" class="min-w-0 space-y-1.5">
+                                        <h4 class="text-xs font-medium">
+                                            {{ t('dialog.translation_api.usage.' + field) }}
+                                        </h4>
+                                        <p
+                                            v-if="entry[field]?.trim()"
+                                            class="select-text whitespace-pre-wrap rounded-md border bg-background px-2.5 py-2 text-xs leading-relaxed [overflow-wrap:anywhere]">{{ entry[field] }}</p>
+                                        <p v-else class="text-xs text-muted-foreground">
+                                            {{ t('dialog.translation_api.usage.no_text') }}
+                                        </p>
+                                    </div>
                                 </div>
-                                <div class="text-muted-foreground">
-                                    {{ formatUsageTime(entry.completedAt) }} · {{ getLanguageName(entry.targetLang) }}
-                                    <template v-if="entry.isTest"> · {{ t('dialog.translation_api.test') }}</template>
-                                </div>
-                            </div>
-                            <span v-if="entry.tokens" class="tabular-nums">
-                                {{
-                                    t('dialog.translation_api.usage.tokens', {
-                                        input: formatTokens(entry.tokens.input),
-                                        output: formatTokens(entry.tokens.output),
-                                        total: formatTokens(entry.tokens.total)
-                                    })
-                                }}
-                            </span>
-                            <span v-else class="text-muted-foreground">{{ t('dialog.translation_api.usage.unavailable') }}</span>
-                        </li>
+                            </CollapsibleContent>
+                        </Collapsible>
                     </ul>
                 </section>
             </div>
@@ -175,13 +193,14 @@
 </template>
 
 <script setup>
-    import { Activity, Languages, LoaderCircle } from 'lucide-vue-next';
+    import { Activity, ChevronDown, Languages, LoaderCircle } from 'lucide-vue-next';
     import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { Field, FieldLabel } from '@/components/ui/field';
     import { computed, reactive, ref, watch } from 'vue';
     import { InputGroupField, InputGroupTextareaField } from '@/components/ui/input-group';
     import { Button } from '@/components/ui/button';
+    import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
     import { storeToRefs } from 'pinia';
     import { toast } from 'vue-sonner';
     import { useI18n } from 'vue-i18n';

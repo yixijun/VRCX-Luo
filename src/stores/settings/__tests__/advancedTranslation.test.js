@@ -186,12 +186,18 @@ it('uses native Claude messages and records the API-reported tokens for each tar
         system: expect.stringContaining('into fr.'),
         messages: [{ role: 'user', content: 'Hello' }]
     });
-    await store.testTranslation('Hello', 'ja', { type: 'claude' });
+    await store.testTranslation('Hello again', 'ja', { type: 'claude' });
     expect(store.translationUsage).toMatchObject([
-        { provider: 'claude', targetLang: 'ja', isTest: true, tokens: { input: 34, output: 5, total: 39 } },
-        { provider: 'claude', model: 'claude-versioned', targetLang: 'fr', isTest: false, tokens: { input: 34, output: 5, total: 39 } }
+        {
+            provider: 'claude', targetLang: 'ja', isTest: true,
+            input: 'Hello again', output: 'Bonjour', tokens: { input: 34, output: 5, total: 39 }
+        },
+        {
+            provider: 'claude', model: 'claude-versioned', targetLang: 'fr', isTest: false,
+            input: 'Hello', output: 'Bonjour', tokens: { input: 34, output: 5, total: 39 }
+        }
     ]);
-    expect(JSON.stringify(store.translationUsage)).not.toMatch(/claude-key|Hello|Bonjour/);
+    expect(JSON.stringify(store.translationUsage)).not.toMatch(/claude-key|Keep the original tone|internal/);
 });
 
 it('fetches Claude models with the matching Messages endpoint and API key', async () => {
@@ -209,7 +215,8 @@ it('fetches Claude models with the matching Messages endpoint and API key', asyn
 
 it('reports OpenAI-compatible counts and distinguishes omitted usage from zero tokens', async () => {
     const store = useAdvancedSettingsStore();
-    const response = { choices: [{ message: { content: 'Bonjour' } }] };
+    const output = '  Bonjour\nà tous  ';
+    const response = { choices: [{ message: { content: output } }] };
     mocks.execute.mockResolvedValueOnce({
         status: 200,
         data: JSON.stringify({ ...response, usage: { prompt_tokens: 0, completion_tokens: 4, total_tokens: 4 } })
@@ -218,9 +225,22 @@ it('reports OpenAI-compatible counts and distinguishes omitted usage from zero t
         data: JSON.stringify(response)
     });
     const config = { type: 'openai' };
-    await store.testTranslation('Hello', 'fr', config);
+    await expect(store.testTranslation('Hello\neveryone', 'fr', config)).resolves.toBe('Bonjour\nà tous');
     await store.testTranslation('Hello', 'fr', config);
     expect(store.translationUsage.map(({ tokens }) => tokens)).toEqual([null, { input: 0, output: 4, total: 4 }]);
+    expect(store.translationUsage[1]).toMatchObject({ input: 'Hello\neveryone', output });
+});
+
+it('records the source and translated text even when Google does not report tokens', async () => {
+    const store = useAdvancedSettingsStore();
+    mocks.execute.mockResolvedValue({
+        status: 200,
+        data: '{"data":{"translations":[{"translatedText":"你好"}]}}'
+    });
+    await expect(store.testTranslation('Hello', 'zh-CN', { type: 'google', key: 'sample-key' })).resolves.toBe('你好');
+    expect(store.translationUsage[0]).toMatchObject({
+        provider: 'google', input: 'Hello', output: '你好', tokens: null
+    });
 });
 
 it('distinguishes an invalid endpoint, an unreachable service and an unusable response', async () => {
