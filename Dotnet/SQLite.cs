@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace VRCX
 {
@@ -71,6 +72,16 @@ namespace VRCX
             try { return m_Accounts.PrepareBackup(); }
             finally { m_ConnectionLock.ExitWriteLock(); }
         }
+
+        public Task<string> BackupAccountDatabase(string scope, string name) => Task.Run(() =>
+        {
+            string sourcePath;
+            m_ConnectionLock.EnterReadLock();
+            try { sourcePath = m_Accounts.GetAccountBackupSource(scope); }
+            finally { m_ConnectionLock.ExitReadLock(); }
+
+            return AccountDatabaseStorage.CreateAccountBackup(sourcePath, name);
+        });
 
         internal void ArchiveGameLogs(IEnumerable<ArchivedGameLog> entries)
         {

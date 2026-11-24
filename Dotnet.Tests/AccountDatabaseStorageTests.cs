@@ -69,6 +69,34 @@ public sealed class AccountDatabaseStorageTests : IDisposable
     }
 
     [Fact]
+    public void UserBackupsCaptureLiveWalAndOnlyTheSelectedAccount()
+    {
+        using var storage = new AccountDatabaseStorage(Path.Combine(folder, "missing.sqlite3"), null);
+        var a = storage.OpenAccount(AccountA, AccountDatabaseStorage.OfficialEndpoint);
+        var b = storage.OpenAccount(AccountB, AccountDatabaseStorage.OfficialEndpoint);
+        var source = storage.GetConnection(a);
+        Execute(source, "PRAGMA wal_autocheckpoint = 0; CREATE TABLE entries (name TEXT); INSERT INTO entries VALUES ('A first')");
+        Execute(storage.GetConnection(b), "CREATE TABLE other_account (name TEXT)");
+        Execute(storage.GetDeviceConnection(), "CREATE TABLE device_secret (name TEXT)");
+        var sourcePath = storage.GetAccountBackupSource(a);
+        Assert.True(File.Exists(sourcePath + "-wal"));
+
+        var first = AccountDatabaseStorage.CreateAccountBackup(sourcePath, "资料备份");
+        Execute(source, "INSERT INTO entries VALUES ('A later')");
+        var second = AccountDatabaseStorage.CreateAccountBackup(sourcePath, "资料备份");
+        Assert.NotEqual(first, second);
+        Assert.Equal(Path.Combine(Path.GetDirectoryName(storage.BackupPath)!, "backups"), Path.GetDirectoryName(first));
+        using var firstCopy = Open(first, true);
+        using var secondCopy = Open(second, true);
+        Assert.Equal(1L, Scalar(firstCopy, "SELECT COUNT(*) FROM entries"));
+        Assert.Equal(2L, Scalar(secondCopy, "SELECT COUNT(*) FROM entries"));
+        Assert.Equal(AccountA, Scalar(secondCopy, "SELECT user_id FROM account_storage_owner"));
+        Assert.Equal(0L, Scalar(secondCopy, "SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('other_account', 'device_secret')"));
+        Assert.Throws<ArgumentException>(() => storage.GetAccountBackupSource(AccountDatabaseStorage.UnassignedScope));
+        Assert.Throws<ArgumentException>(() => AccountDatabaseStorage.CreateAccountBackup(sourcePath, "../unsafe"));
+    }
+
+    [Fact]
     public void BacksUpWalAndMigratesOnlyProvenRowsIntoSeparateFiles()
     {
         var path = Path.Combine(folder, "old.sqlite3");

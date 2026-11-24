@@ -59,6 +59,43 @@ namespace VRCX
             return BackupPath;
         }
 
+        internal string GetAccountBackupSource(string scope)
+        {
+            if (scope == UnassignedScope || !scopes.ContainsKey(scope))
+                throw new ArgumentException("Unknown account database scope", nameof(scope));
+            return Path.Combine(root, scope + ".sqlite3");
+        }
+
+        internal static string CreateAccountBackup(string sourcePath, string name)
+        {
+            name = name?.Trim();
+            if (string.IsNullOrEmpty(name) || !Regex.IsMatch(name, @"\A[\p{L}\p{M}\p{N} _.()-]{1,80}\z"))
+                throw new ArgumentException("Invalid database backup name", nameof(name));
+
+            var folder = Path.Combine(Path.GetDirectoryName(sourcePath), "backups");
+            Directory.CreateDirectory(folder);
+            var backupId = Guid.NewGuid().ToString("N");
+            var timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            var path = Path.Combine(folder, $"account-{timestamp}-{name}-{backupId[..8]}.sqlite3");
+            using var source = OpenDatabase(sourcePath, true);
+            WriteVerifiedBackup(source, path);
+            return path;
+        }
+
+        private static void WriteVerifiedBackup(SQLiteConnection source, string path)
+        {
+            var temporaryPath = Path.Combine(Path.GetDirectoryName(path), $"backup-{Guid.NewGuid():N}.tmp");
+            try
+            {
+                Execute(source, "VACUUM main INTO @file", ("@file", temporaryPath));
+                PublishVerifiedDatabase(temporaryPath, path);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+            }
+        }
+
         internal AccountDatabaseStorage(string legacyPath, SQLiteConnection legacyConnection)
         {
             root = Path.GetFullPath(legacyPath) + ".accounts";
@@ -757,19 +794,10 @@ namespace VRCX
                 return;
             }
             Directory.CreateDirectory(root);
-            var temporaryPath = Path.Combine(root, $"backup-{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using var empty = legacy == null ? new SQLiteConnection("Data Source=:memory:", true) : null;
-                empty?.Open();
-                Execute(legacy ?? empty, "VACUUM main INTO @file", ("@file", temporaryPath));
-                PublishVerifiedDatabase(temporaryPath, BackupPath);
-                backupReady = true;
-            }
-            finally
-            {
-                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
-            }
+            using var empty = legacy == null ? new SQLiteConnection("Data Source=:memory:", true) : null;
+            empty?.Open();
+            WriteVerifiedBackup(legacy ?? empty, BackupPath);
+            backupReady = true;
         }
 
         private static void PublishVerifiedDatabase(string temporaryPath, string path)
@@ -785,7 +813,7 @@ namespace VRCX
         {
             using var backup = OpenDatabase(path, true);
             if (!string.Equals(Scalar(backup, "PRAGMA quick_check") as string, "ok", StringComparison.Ordinal))
-                throw new InvalidOperationException("Legacy SQLite backup verification failed");
+                throw new InvalidOperationException("SQLite backup verification failed");
         }
 
         private static SQLiteConnection OpenDatabase(string path, bool readOnly, bool useWal = true)

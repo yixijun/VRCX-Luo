@@ -223,6 +223,20 @@
                     {{ t('view.settings.advanced.advanced.sqlite_table_size.account_archive_open') }}
                 </Button>
             </SettingsItem>
+            <SettingsItem
+                :label="t(backupKey('account_backup'))"
+                :description="t(backupKey('account_backup_description'))">
+                <Button
+                    size="sm"
+                    variant="outline"
+                    :disabled="!canBackupAccount || backingUpAccount"
+                    :aria-busy="backingUpAccount"
+                    @click="promptAccountBackup">
+                    <LoaderCircle v-if="backingUpAccount" class="motion-safe:animate-spin" aria-hidden="true" />
+                    <DatabaseBackup v-else aria-hidden="true" />
+                    {{ t(backupKey(backingUpAccount ? 'account_backup_progress' : 'account_backup_create')) }}
+                </Button>
+            </SettingsItem>
             <SettingsItem :label="t('view.settings.advanced.advanced.sqlite_table_size.refresh')">
                 <Button size="sm" variant="outline" @click="getSqliteTableSizes">{{
                     t('view.settings.advanced.advanced.sqlite_table_size.refresh')
@@ -433,7 +447,7 @@
 </template>
 
 <script setup>
-    import { Trash2, TriangleAlert } from 'lucide-vue-next';
+    import { DatabaseBackup, LoaderCircle, Trash2, TriangleAlert } from 'lucide-vue-next';
     import { computed, reactive, ref } from 'vue';
     import { Button } from '@/components/ui/button';
     import { Switch } from '@/components/ui/switch';
@@ -451,6 +465,7 @@
         useGeneralSettingsStore,
         useGroupStore,
         useInstanceStore,
+        useModalStore,
         usePhotonStore,
         useUiStore,
         useUserStore,
@@ -462,12 +477,53 @@
     import { clearVRCXCache } from '@/coordinators/vrcxCoordinator';
     import { openExternalLink, openFolderGeneric } from '@/shared/utils';
     import { toast } from 'vue-sonner';
+    import sqliteService from '@/services/sqlite';
+    import { watchState } from '@/services/watchState';
     import { CRASH_RECOVERY_POLICY } from '@/shared/crashRecovery';
     import PhotonSettings from '../PhotonSettings.vue';
     import RegistryBackupDialog from '../../../Tools/dialogs/RegistryBackupDialog.vue';
     import SettingsGroup from '../SettingsGroup.vue';
     import SettingsItem from '../SettingsItem.vue';
     const { t } = useI18n();
+    const modalStore = useModalStore();
+    const backupKey = (key) => `view.settings.advanced.advanced.sqlite_table_size.${key}`;
+    const backingUpAccount = ref(false);
+    const canBackupAccount = computed(() =>
+        watchState.isLoggedIn && sqliteService.hasPrimaryScope &&
+        typeof window.SQLite?.BackupAccountDatabase === 'function'
+    );
+
+    async function promptAccountBackup() {
+        if (!canBackupAccount.value || backingUpAccount.value) return;
+        const scope = sqliteService.scope;
+        backingUpAccount.value = true;
+        try {
+            const { ok, value } = await modalStore.prompt({
+                title: t('prompt.backup_name.header'),
+                description: t(backupKey('account_backup_name_hint')),
+                inputValue: t(backupKey('account_backup')),
+                pattern: /^(?=.*\S)[\p{L}\p{M}\p{N} _.()-]{1,80}$/u,
+                errorMessage: t(backupKey('account_backup_name_hint'))
+            });
+            if (!ok) return;
+            if (!canBackupAccount.value || sqliteService.scope !== scope) {
+                toast.error(t(backupKey('account_backup_account_changed')));
+                return;
+            }
+            const path = await SQLite.BackupAccountDatabase(scope, value.trim());
+            toast.success(t(backupKey('account_backup_success')), {
+                action: {
+                    label: t(backupKey('account_backup_show')),
+                    onClick: () => openFolderGeneric(path)
+                }
+            });
+        } catch (error) {
+            console.error('[AccountDatabase] Could not create backup', error);
+            toast.error(t(backupKey('account_backup_failed')));
+        } finally {
+            backingUpAccount.value = false;
+        }
+    }
 
     async function openAccountArchive() {
         try {
