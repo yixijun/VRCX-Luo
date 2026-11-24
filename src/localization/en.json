@@ -1802,10 +1802,10 @@
                         "enable_tooltip": "Fetches video titles for use with gameLog and duration for overlay progress bar"
                     },
                     "translation_api": {
-                        "header": "Enable Content Translation",
+                        "header": "Translation Service",
                         "enable": "Enable",
-                        "translation_api_key": "Translate API Key",
-                        "enable_tooltip": "Translate user bios and world descriptions on demand."
+                        "translation_api_key": "Configure translation",
+                        "enable_tooltip": "Translate user bios, world descriptions, and Chatbox drafts."
                     },
                     "video_progress_pie": {
                         "header": "Progress Pie Overlay for Videos",
@@ -3358,12 +3358,15 @@
             "save": "Save"
         },
         "translation_api": {
-            "header": "Bio Translation API",
-            "description": "Enter your Google translate API Key",
+            "header": "Translation Service",
+            "subtitle": "For bios, world descriptions, and quick chat.",
+            "description": "Google Translate API key",
+            "target_language": "Default target language",
+            "connection": "Connection settings",
             "guide": "Guide",
             "mode": "Provider",
             "mode_google": "Google Translate",
-            "mode_openai": "OpenAI",
+            "mode_openai": "OpenAI-compatible",
             "mode_claude": "Claude (Anthropic)",
             "claude_key": "API key",
             "msg_claude_key_required": "Enter the Claude API key.",
@@ -3374,6 +3377,7 @@
                 "unavailable": "The provider did not report token usage."
             },
             "test": "Test",
+            "testing": "Testing…",
             "save": "Save",
             "msg_fill_endpoint_model": "Please fill endpoint and model",
             "msg_settings_saved": "Translation settings saved",
@@ -3386,11 +3390,11 @@
             "openai": {
                 "endpoint": "API Endpoint",
                 "api_key": "API Key (Optional)",
-                "model": "Model Name",
+                "model": "Model",
                 "prompt_optional": "Prompt (Optional)"
             },
             "fetch_models": "Fetch Models",
-            "fetching_models": "Fetching...",
+            "fetching_models": "Fetching…",
             "msg_endpoint_required": "Please fill in the endpoint first",
             "msg_models_fetched": "Found {count} models",
             "msg_no_models_found": "No models found"

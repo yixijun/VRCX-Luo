@@ -1,185 +1,154 @@
 <template>
     <Dialog :open="isTranslationApiDialogVisible" @update:open="(open) => (open ? null : closeDialog())">
-        <DialogContent>
-            <DialogHeader>
-                <DialogTitle>{{ t('dialog.translation_api.header') }}</DialogTitle>
+        <DialogContent
+            class="flex max-h-[min(46rem,calc(100dvh-1.5rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(42rem,calc(100vw-1.5rem))]">
+            <DialogHeader class="shrink-0 flex-row items-center gap-3 border-b px-4 py-3.5 pr-14 text-start sm:px-5 sm:pr-14">
+                <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                    <Languages class="size-5" aria-hidden="true" />
+                </span>
+                <div class="min-w-0 space-y-0.5">
+                    <DialogTitle class="text-lg leading-snug">{{ t('dialog.translation_api.header') }}</DialogTitle>
+                    <p class="text-xs leading-relaxed text-muted-foreground">
+                        {{ t('dialog.translation_api.subtitle') }}
+                    </p>
+                </div>
             </DialogHeader>
-            <div class="options-container-item">
-                <span class="name">{{ t('view.settings.appearance.appearance.bio_language') }}</span>
-                <Select :model-value="bioLanguage" @update:modelValue="setBioLanguage">
-                    <SelectTrigger size="sm" style="float: right">
-                        <SelectValue :placeholder="String(getLanguageName(bioLanguage) || bioLanguage || '')" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectGroup>
-                            <SelectItem v-for="language in languageCodes" :key="language" :value="language">
-                                {{ getLanguageName(language) }}
-                            </SelectItem>
-                        </SelectGroup>
-                    </SelectContent>
-                </Select>
-            </div>
-            <br />
-            <FieldGroup class="mb-3">
-                <Field>
-                    <FieldLabel>{{ t('dialog.translation_api.mode') }}</FieldLabel>
-                    <FieldContent>
-                        <Select
-                            :model-value="provider"
-                            @update:modelValue="handleTranslationApiTypeChange">
-                            <SelectTrigger size="sm" style="width: 100%">
-                                <SelectValue :placeholder="t('dialog.translation_api.mode')" />
+
+            <div class="min-h-0 min-w-0 space-y-3.5 overflow-y-auto overscroll-contain bg-muted/20 px-4 py-4 sm:px-5">
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <Field class="min-w-0 gap-1.5">
+                        <FieldLabel for="translation-provider">{{ t('dialog.translation_api.mode') }}</FieldLabel>
+                        <Select :model-value="provider" @update:modelValue="handleTranslationApiTypeChange">
+                            <SelectTrigger id="translation-provider" class="w-full">
+                                <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectGroup>
-                                    <SelectItem value="google" :text-value="t('dialog.translation_api.mode_google')">
-                                        {{ t('dialog.translation_api.mode_google') }}
-                                    </SelectItem>
-                                    <SelectItem value="openai" :text-value="t('dialog.translation_api.mode_openai')">
-                                        {{ t('dialog.translation_api.mode_openai') }}
-                                    </SelectItem>
-                                    <SelectItem value="claude" :text-value="t('dialog.translation_api.mode_claude')">
-                                        {{ t('dialog.translation_api.mode_claude') }}
-                                    </SelectItem>
-                                </SelectGroup>
+                                <SelectItem v-for="option in providers" :key="option" :value="option">
+                                    {{ t('dialog.translation_api.mode_' + option) }}
+                                </SelectItem>
                             </SelectContent>
                         </Select>
-                    </FieldContent>
-                </Field>
-            </FieldGroup>
-
-            <template v-if="provider === 'google'">
-                <FieldGroup>
-                    <Field>
-                        <FieldLabel>{{ t('dialog.translation_api.description') }}</FieldLabel>
-                        <FieldContent>
-                            <InputGroupField
-                                v-model="form.key"
-                                type="password"
-                                show-password
-                                placeholder="AIzaSy..."
-                                clearable />
-                        </FieldContent>
                     </Field>
-                </FieldGroup>
-            </template>
+                    <Field class="min-w-0 gap-1.5">
+                        <FieldLabel for="translation-language">{{ t('dialog.translation_api.target_language') }}</FieldLabel>
+                        <Select :model-value="bioLanguage" @update:modelValue="setBioLanguage">
+                            <SelectTrigger id="translation-language" class="w-full">
+                                <SelectValue :placeholder="String(getLanguageName(bioLanguage) || bioLanguage || '')" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem v-for="language in languageCodes" :key="language" :value="language">
+                                    {{ getLanguageName(language) }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </Field>
+                </div>
 
-            <template v-else>
-                <FieldGroup>
-                    <Field>
-                        <FieldLabel>{{ t('dialog.translation_api.openai.endpoint') }}</FieldLabel>
-                        <FieldContent>
+                <section class="space-y-3 rounded-xl border bg-card p-3.5 sm:p-4" aria-labelledby="translation-connection-heading">
+                    <h3 id="translation-connection-heading" class="text-sm font-semibold">
+                        {{ t('dialog.translation_api.connection') }}
+                    </h3>
+                    <div class="grid gap-3" :class="{ 'sm:grid-cols-2': provider !== 'google' }">
+                        <Field v-if="provider !== 'google'" class="min-w-0 gap-1.5">
+                            <FieldLabel for="translation-endpoint">{{ t('dialog.translation_api.openai.endpoint') }}</FieldLabel>
                             <InputGroupField
+                                id="translation-endpoint"
                                 v-model="form.endpoint"
                                 :placeholder="provider === 'claude' ? claudeTranslationDefaults.endpoint : 'https://api.openai.com/v1'"
                                 clearable />
-                        </FieldContent>
-                    </Field>
-
-                    <Field>
-                        <FieldLabel>{{
-                            t(provider === 'claude' ? 'dialog.translation_api.claude_key' : 'dialog.translation_api.openai.api_key')
-                        }}</FieldLabel>
-                        <FieldContent>
+                        </Field>
+                        <Field class="min-w-0 gap-1.5">
+                            <FieldLabel for="translation-key">{{ t(providerFields.keyLabel) }}</FieldLabel>
                             <InputGroupField
+                                id="translation-key"
+                                :key="provider"
                                 v-model="form.key"
                                 type="password"
                                 show-password
-                                :placeholder="provider === 'claude' ? 'sk-ant-...' : 'sk-...'"
+                                :placeholder="providerFields.keyPlaceholder"
                                 clearable />
-                        </FieldContent>
-                    </Field>
+                        </Field>
+                    </div>
 
-                    <Field>
-                        <FieldLabel>{{ t('dialog.translation_api.openai.model') }}</FieldLabel>
-                        <FieldContent>
-                            <div class="flex gap-2 items-start">
-                                <div class="flex-1">
-                                    <Select
-                                        v-if="availableModels.length > 0"
-                                        v-model="form.model">
-                                        <SelectTrigger size="sm" style="width: 100%">
+                    <template v-if="provider !== 'google'">
+                        <Field class="min-w-0 gap-1.5">
+                            <FieldLabel for="translation-model">{{ t('dialog.translation_api.openai.model') }}</FieldLabel>
+                            <div class="flex flex-col gap-2 sm:flex-row">
+                                <div class="min-w-0 flex-1">
+                                    <Select v-if="availableModels.length > 0" v-model="form.model">
+                                        <SelectTrigger id="translation-model" class="w-full">
                                             <SelectValue :placeholder="t('dialog.translation_api.openai.model')" />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            <SelectGroup>
-                                                <SelectItem
-                                                    v-for="model in availableModels"
-                                                    :key="model"
-                                                    :value="model">
-                                                    {{ model }}
-                                                </SelectItem>
-                                            </SelectGroup>
+                                            <SelectItem v-for="model in availableModels" :key="model" :value="model">
+                                                {{ model }}
+                                            </SelectItem>
                                         </SelectContent>
                                     </Select>
-                                    <InputGroupField
-                                        v-else
-                                        v-model="form.model"
-                                        clearable
-                                        class="w-full" />
+                                    <InputGroupField v-else id="translation-model" v-model="form.model" clearable />
                                 </div>
                                 <Button
                                     variant="outline"
-                                    size="sm"
-                                    @click="fetchModels"
-                                    :disabled="isFetchingModels || !form.endpoint.trim()">
-                                    {{
-                                        isFetchingModels
-                                            ? t('dialog.translation_api.fetching_models')
-                                            : t('dialog.translation_api.fetch_models')
-                                    }}
+                                    class="shrink-0 self-start"
+                                    :disabled="isFetchingModels || !form.endpoint.trim()"
+                                    :aria-busy="isFetchingModels"
+                                    @click="fetchModels">
+                                    <LoaderCircle v-if="isFetchingModels" class="motion-safe:animate-spin" aria-hidden="true" />
+                                    {{ t(isFetchingModels ? 'dialog.translation_api.fetching_models' : 'dialog.translation_api.fetch_models') }}
                                 </Button>
                             </div>
-                        </FieldContent>
-                    </Field>
+                        </Field>
+                        <Field class="min-w-0 gap-1.5">
+                            <FieldLabel for="translation-prompt">{{ t('dialog.translation_api.openai.prompt_optional') }}</FieldLabel>
+                            <InputGroupTextareaField id="translation-prompt" v-model="form.prompt" :rows="2" clearable />
+                        </Field>
+                    </template>
+                </section>
 
-                    <Field>
-                        <FieldLabel>{{ t('dialog.translation_api.openai.prompt_optional') }}</FieldLabel>
-                        <FieldContent>
-                            <InputGroupTextareaField v-model="form.prompt" :rows="3" clearable />
-                        </FieldContent>
-                    </Field>
-                </FieldGroup>
-            </template>
-
-            <section aria-labelledby="translation-usage-heading" class="rounded-lg border bg-muted/30 px-3 py-2.5">
-                <h3 id="translation-usage-heading" class="text-sm font-medium">
-                    {{ t('dialog.translation_api.usage.heading') }}
-                </h3>
-                <p v-if="!translationUsage.length" class="mt-1 text-xs text-muted-foreground">
-                    {{ t('dialog.translation_api.usage.empty') }}
-                </p>
-                <ul v-else class="mt-1 max-h-44 divide-y overflow-y-auto pr-1">
-                    <li v-for="entry in translationUsage" :key="entry.id" class="grid gap-0.5 py-2 text-xs">
-                        <div class="flex flex-wrap items-baseline justify-between gap-x-3">
-                            <span class="font-medium">
-                                {{ t(`dialog.translation_api.mode_${entry.provider}`) }}
-                                <span v-if="entry.model" class="break-all text-muted-foreground">· {{ entry.model }}</span>
+                <section class="rounded-xl border bg-card" aria-labelledby="translation-usage-heading">
+                    <div class="flex items-center gap-2 px-3.5 py-2.5 sm:px-4">
+                        <Activity class="size-4 text-muted-foreground" aria-hidden="true" />
+                        <h3 id="translation-usage-heading" class="text-sm font-semibold">
+                            {{ t('dialog.translation_api.usage.heading') }}
+                        </h3>
+                    </div>
+                    <p v-if="!translationUsage.length" class="px-3.5 pb-3 text-xs leading-relaxed text-muted-foreground sm:px-4">
+                        {{ t('dialog.translation_api.usage.empty') }}
+                    </p>
+                    <ul v-else class="divide-y border-t">
+                        <li
+                            v-for="entry in translationUsage"
+                            :key="entry.id"
+                            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3.5 py-2.5 text-xs sm:px-4">
+                            <div class="min-w-0 space-y-0.5">
+                                <div class="font-medium">
+                                    {{ t('dialog.translation_api.mode_' + entry.provider) }}
+                                    <span v-if="entry.model" class="break-all font-normal text-muted-foreground">· {{ entry.model }}</span>
+                                </div>
+                                <div class="text-muted-foreground">
+                                    {{ formatUsageTime(entry.completedAt) }} · {{ getLanguageName(entry.targetLang) }}
+                                    <template v-if="entry.isTest"> · {{ t('dialog.translation_api.test') }}</template>
+                                </div>
+                            </div>
+                            <span v-if="entry.tokens" class="tabular-nums">
+                                {{
+                                    t('dialog.translation_api.usage.tokens', {
+                                        input: formatTokens(entry.tokens.input),
+                                        output: formatTokens(entry.tokens.output),
+                                        total: formatTokens(entry.tokens.total)
+                                    })
+                                }}
                             </span>
-                            <span class="text-muted-foreground tabular-nums">{{ formatUsageTime(entry.completedAt) }}</span>
-                        </div>
-                        <span class="text-muted-foreground">
-                            {{ getLanguageName(entry.targetLang) }}
-                            <template v-if="entry.isTest"> · {{ t('dialog.translation_api.test') }}</template>
-                        </span>
-                        <span v-if="entry.tokens" class="tabular-nums">
-                            {{
-                                t('dialog.translation_api.usage.tokens', {
-                                    input: formatTokens(entry.tokens.input),
-                                    output: formatTokens(entry.tokens.output),
-                                    total: formatTokens(entry.tokens.total)
-                                })
-                            }}
-                        </span>
-                        <span v-else class="text-muted-foreground">{{ t('dialog.translation_api.usage.unavailable') }}</span>
-                    </li>
-                </ul>
-            </section>
+                            <span v-else class="text-muted-foreground">{{ t('dialog.translation_api.usage.unavailable') }}</span>
+                        </li>
+                    </ul>
+                </section>
+            </div>
 
-            <DialogFooter>
+            <DialogFooter class="shrink-0 flex-row flex-wrap justify-end border-t px-4 py-3 sm:px-5">
                 <Button
-                    variant="outline"
                     v-if="provider === 'google'"
+                    variant="outline"
                     @click="
                         openExternalLink(
                             'https://translatepress.com/docs/automatic-translation/generate-google-api-key/'
@@ -189,11 +158,13 @@
                 </Button>
                 <Button
                     v-else
+                    id="translation-test"
                     variant="outline"
                     :disabled="isTesting"
                     :aria-busy="isTesting"
                     @click="testProviderTranslation">
-                    {{ t('dialog.translation_api.test') }}
+                    <LoaderCircle v-if="isTesting" class="motion-safe:animate-spin" aria-hidden="true" />
+                    {{ t(isTesting ? 'dialog.translation_api.testing' : 'dialog.translation_api.test') }}
                 </Button>
                 <Button @click="saveTranslationApiConfig">
                     {{ t('dialog.translation_api.save') }}
@@ -204,9 +175,10 @@
 </template>
 
 <script setup>
-    import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+    import { Activity, Languages, LoaderCircle } from 'lucide-vue-next';
+    import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-    import { Field, FieldContent, FieldGroup, FieldLabel } from '@/components/ui/field';
+    import { Field, FieldLabel } from '@/components/ui/field';
     import { computed, reactive, ref, watch } from 'vue';
     import { InputGroupField, InputGroupTextareaField } from '@/components/ui/input-group';
     import { Button } from '@/components/ui/button';
@@ -259,7 +231,14 @@
 
     const emit = defineEmits(['update:isTranslationApiDialogVisible']);
 
+    const fieldsByProvider = {
+        google: { keyLabel: 'dialog.translation_api.description', keyPlaceholder: 'AIzaSy...' },
+        openai: { keyLabel: 'dialog.translation_api.openai.api_key', keyPlaceholder: 'sk-...' },
+        claude: { keyLabel: 'dialog.translation_api.claude_key', keyPlaceholder: 'sk-ant-...' }
+    };
+    const providers = Object.keys(fieldsByProvider);
     const provider = ref('google');
+    const providerFields = computed(() => fieldsByProvider[provider.value]);
     const legacyForm = reactive({
         endpoint: '',
         model: '',
@@ -271,11 +250,11 @@
     const usageTimeFormatter = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'medium' }));
 
     function handleTranslationApiTypeChange(value) {
-        provider.value = String(value);
+        if (providers.includes(value)) provider.value = value;
     }
 
     const loadFormFromStore = () => {
-        provider.value = translationApiType.value || 'google';
+        provider.value = providers.includes(translationApiType.value) ? translationApiType.value : 'google';
         Object.assign(legacyForm, {
             endpoint: translationApiEndpoint.value || 'https://api.openai.com/v1/chat/completions',
             model: translationApiModel.value || '',

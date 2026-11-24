@@ -1821,10 +1821,10 @@
                         "enable_tooltip": "获取视频标题以供日志记录使用，会一并获取进度条的时间"
                     },
                     "translation_api": {
-                        "header": "个人简介翻译 API",
+                        "header": "翻译服务",
                         "enable": "启用",
-                        "translation_api_key": "输入 API 密钥",
-                        "enable_tooltip": "用于翻译玩家的个人简介"
+                        "translation_api_key": "配置翻译服务",
+                        "enable_tooltip": "在主程序中翻译个人简介、世界简介和聊天草稿。"
                     },
                     "video_progress_pie": {
                         "header": "视频进度圆饼叠加界面",
@@ -3380,12 +3380,15 @@
             "save": "保存"
         },
         "translation_api": {
-            "header": "个人简介翻译 API",
-            "description": "输入你的 Google 翻译 API 密钥",
+            "header": "翻译服务",
+            "subtitle": "用于个人简介、世界简介和快捷聊天。",
+            "description": "Google 翻译 API 密钥",
+            "target_language": "默认目标语言",
+            "connection": "连接配置",
             "guide": "查看教程（英语）",
             "mode": "提供商",
             "mode_google": "Google 翻译",
-            "mode_openai": "OpenAI",
+            "mode_openai": "OpenAI 兼容",
             "mode_claude": "Claude（Anthropic）",
             "claude_key": "API 密钥",
             "msg_claude_key_required": "请填写 Claude API 密钥。",
@@ -3396,6 +3399,7 @@
                 "unavailable": "服务未返回 token 用量。"
             },
             "test": "测试",
+            "testing": "测试中…",
             "save": "保存",
             "msg_fill_endpoint_model": "请填写端点和模型",
             "msg_settings_saved": "翻译设置已保存",
@@ -3408,11 +3412,11 @@
             "openai": {
                 "endpoint": "API 端点",
                 "api_key": "API 密钥（可选）",
-                "model": "要使用的大语言模型名称",
+                "model": "模型",
                 "prompt_optional": "提示词（可选）"
             },
-            "fetch_models": "获取大语言模型列表",
-            "fetching_models": "获取中...",
+            "fetch_models": "获取模型",
+            "fetching_models": "获取中…",
             "msg_endpoint_required": "请先填写端点地址",
             "msg_models_fetched": "找到 {count} 个可用的大语言模型",
             "msg_no_models_found": "未找到任何可用的大语言模型"

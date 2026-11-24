@@ -1509,10 +1509,10 @@
                         "enable_tooltip": "擷取影片標題，以便與 GameLog 搭配使用，並擷取時間長度，以便覆蓋進度條"
                     },
                     "translation_api": {
-                        "header": "Google 翻譯 API",
+                        "header": "翻譯服務",
                         "enable": "啟用",
-                        "translation_api_key": "Google 翻譯 API 金鑰",
-                        "enable_tooltip": "翻譯使用者個人簡介"
+                        "translation_api_key": "設定翻譯服務",
+                        "enable_tooltip": "在主程式中翻譯個人簡介、世界簡介及聊天草稿。"
                     },
                     "video_progress_pie": {
                         "header": "影片進度圓餅嵌入介面",
@@ -2746,12 +2746,15 @@
             "save": "儲存"
         },
         "translation_api": {
-            "header": "Google 翻譯 API",
-            "description": "輸入你的 Google 翻譯 API 金鑰",
+            "header": "翻譯服務",
+            "subtitle": "用於個人簡介、世界簡介及快速聊天。",
+            "description": "Google 翻譯 API 金鑰",
+            "target_language": "預設目標語言",
+            "connection": "連線設定",
             "guide": "使用指南",
             "mode": "服務提供者",
             "mode_google": "Google 翻譯",
-            "mode_openai": "OpenAI",
+            "mode_openai": "OpenAI 相容",
             "mode_claude": "Claude（Anthropic）",
             "claude_key": "API 金鑰",
             "msg_claude_key_required": "請輸入 Claude API 金鑰。",
@@ -2762,6 +2765,7 @@
                 "unavailable": "服務未回傳 token 用量。"
             },
             "test": "測試",
+            "testing": "測試中…",
             "save": "儲存",
             "msg_fill_endpoint_model": "請填寫 API 端點與模型",
             "msg_settings_saved": "翻譯設定已儲存",
@@ -2774,7 +2778,7 @@
             "openai": {
                 "endpoint": "API 端點",
                 "api_key": "API 金鑰（選填）",
-                "model": "模型名稱",
+                "model": "模型",
                 "prompt_optional": "提示詞（選填）"
             },
             "fetch_models": "取得模型",

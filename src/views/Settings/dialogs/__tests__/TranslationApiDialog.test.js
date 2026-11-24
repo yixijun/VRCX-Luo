@@ -194,7 +194,7 @@ describe('TranslationApiDialog.vue', () => {
         test('renders bio language selector', () => {
             const wrapper = mountComponent();
             expect(wrapper.text()).toContain(
-                'view.settings.appearance.appearance.bio_language'
+                'dialog.translation_api.target_language'
             );
         });
 
@@ -328,7 +328,7 @@ describe('TranslationApiDialog.vue', () => {
         translationApiKey.value = 'openai-key';
         const wrapper = mountComponent();
 
-        wrapper.findAllComponents({ name: 'Select' })[1].vm.$emit('update:modelValue', 'claude');
+        wrapper.findAllComponents({ name: 'Select' })[0].vm.$emit('update:modelValue', 'claude');
         await nextTick();
         const [endpoint, key, model] = wrapper.findAll('[data-testid="input-field"]');
         expect(endpoint.element.value).toBe('https://api.anthropic.com/v1');
@@ -468,10 +468,11 @@ describe('TranslationApiDialog.vue', () => {
             let finish;
             mocks.testTranslation.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
             const wrapper = mountComponent();
-            const testBtn = wrapper.get('button[aria-busy]');
+            const testBtn = wrapper.get('#translation-test');
 
             await testBtn.trigger('click');
             expect(testBtn.attributes('disabled')).toBeDefined();
+            expect(testBtn.text()).toContain('dialog.translation_api.testing');
             await testBtn.trigger('click');
             expect(mocks.testTranslation).toHaveBeenCalledOnce();
 
@@ -489,7 +490,7 @@ describe('TranslationApiDialog.vue', () => {
                 Object.assign(new Error('Private response text'), { reason: 'http', status: 401 })
             );
             const wrapper = mountComponent();
-            await wrapper.get('button[aria-busy]').trigger('click');
+            await wrapper.get('#translation-test').trigger('click');
             await flushPromises();
 
             expect(mocks.toast.error).toHaveBeenCalledExactlyOnceWith(
