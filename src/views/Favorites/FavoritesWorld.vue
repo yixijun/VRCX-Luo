@@ -231,10 +231,14 @@
                     <div class="flex flex-col h-full min-h-0 pl-[26px]">
                         <FavoritesContentHeader
                             v-model:edit-mode="worldEditMode"
+                            v-model:selected-ids="selectedFavoriteWorlds"
                             :edit-mode-disabled="isSearchActive"
                             :edit-mode-visible="worldEditMode && !isSearchActive"
                             :is-all-selected="isAllWorldsSelected"
                             :has-selection="hasWorldSelection"
+                            :move-source="activeRemoteGroup"
+                            :move-groups="favoriteWorldGroups"
+                            :move-items="currentRemoteFavorites"
                             @toggle-select-all="toggleSelectAllWorlds"
                             @clear-selection="clearSelectedWorlds"
                             @copy-selection="copySelectedWorlds"

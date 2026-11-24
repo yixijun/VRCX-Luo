@@ -17,18 +17,17 @@ function getCurrentUserId() {
 /**
  *
  */
-function refetchActiveFavoriteQueries() {
-    queryCache
-        .invalidateActive(queryKeys.favoriteScope())
-        .catch((err) => {
-            console.error('Failed to refresh favorite queries:', err);
-        });
+export function refetchActiveFavoriteQueries() {
+    queryCache.invalidateActive(queryKeys.favoriteScope()).catch((err) => {
+        console.error('Failed to refresh favorite queries:', err);
+    });
 }
 
 const favoriteReq = {
-    getFavoriteLimits() {
+    getFavoriteLimits({ fresh = false } = {}) {
         return request('auth/user/favoritelimits', {
-            method: 'GET'
+            method: 'GET',
+            ...(fresh ? { dedupeGet: false } : {})
         }).then((json) => {
             const args = {
                 json
@@ -40,10 +39,11 @@ const favoriteReq = {
     /**
      * @type {import('../types/api/favorite').GetFavorites}
      */
-    getFavorites(params) {
+    getFavorites(params, { fresh = false } = {}) {
         return request('favorites', {
             method: 'GET',
-            params
+            params,
+            ...(fresh ? { dedupeGet: false } : {})
         }).then((json) => {
             const args = {
                 json,
@@ -56,35 +56,59 @@ const favoriteReq = {
     /**
      * @type {import('../types/api/favorite').AddFavorite}
      */
-    addFavorite(params) {
+    addFavorite(params, { shouldApply, silentSuccess = false } = {}) {
         return request('favorites', {
             method: 'POST',
-            params
+            params,
+            ...(silentSuccess ? { silentSuccess } : {})
         }).then((json) => {
             const args = {
                 json,
                 params
             };
-            handleFavoriteAdd(args);
-            refetchActiveFavoriteQueries();
+            if (!shouldApply || shouldApply(json)) {
+                handleFavoriteAdd(args);
+                refetchActiveFavoriteQueries();
+            }
             return args;
         });
     },
 
     /**
      * @param {{ objectId: string }} params
+     * @param {{ favoriteRecordId?: string, shouldApply?: (json: any) => boolean, refreshQueries?: boolean, silentSuccess?: boolean }} [options]
      * @returns { Promise<{json: any, params}> }
      */
-    deleteFavorite(params) {
-        return request(`favorites/${params.objectId}`, {
-            method: 'DELETE'
+    deleteFavorite(
+        params,
+        {
+            favoriteRecordId,
+            shouldApply,
+            refreshQueries = true,
+            silentSuccess = false
+        } = {}
+    ) {
+        const deleteId = favoriteRecordId
+            ? encodeURIComponent(favoriteRecordId)
+            : params.objectId;
+        return request(`favorites/${deleteId}`, {
+            method: 'DELETE',
+            ...(silentSuccess ? { silentSuccess } : {})
         }).then((json) => {
             const args = {
                 json,
                 params
             };
-            handleFavoriteDelete(params.objectId);
-            refetchActiveFavoriteQueries();
+            if (!shouldApply || shouldApply(json)) {
+                if (favoriteRecordId) {
+                    handleFavoriteDelete(params.objectId, favoriteRecordId);
+                } else {
+                    handleFavoriteDelete(params.objectId);
+                }
+                if (refreshQueries) {
+                    refetchActiveFavoriteQueries();
+                }
+            }
             return args;
         });
     },

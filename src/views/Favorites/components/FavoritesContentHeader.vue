@@ -28,17 +28,39 @@
                 @click="$emit('copy-selection')">
                 {{ t('view.favorite.copy') }}
             </Button>
+            <Button
+                v-if="moveSource && accountHub.viewMode === 'primary'"
+                size="sm"
+                variant="outline"
+                :disabled="!hasSelection"
+                @click="showBatchMove = true">
+                <ArrowRightLeft />
+                {{ t('view.favorite.batch_move.action') }}
+            </Button>
             <Button size="sm" variant="outline" :disabled="!hasSelection" @click="$emit('bulk-unfavorite')">
                 {{ t('view.favorite.bulk_unfavorite') }}
             </Button>
         </div>
     </div>
+    <FavoritesBatchMoveDialog
+        v-if="showBatchMove"
+        :source="moveSource"
+        :groups="moveGroups"
+        :items="moveItems"
+        :selected-ids="selectedIds"
+        @update:selected-ids="$emit('update:selectedIds', $event)"
+        @close="showBatchMove = false" />
 </template>
 
 <script setup>
+    import { ArrowRightLeft } from 'lucide-vue-next';
     import { Button } from '@/components/ui/button';
     import { Switch } from '@/components/ui/switch';
+    import { accountHub } from '@/services/accountHub';
+    import { onDeactivated, ref } from 'vue';
     import { useI18n } from 'vue-i18n';
+
+    import FavoritesBatchMoveDialog from '../dialogs/FavoritesBatchMoveDialog.vue';
 
     defineProps({
         editMode: { type: Boolean, default: false },
@@ -46,10 +68,25 @@
         editModeVisible: { type: Boolean, default: false },
         isAllSelected: { type: Boolean, default: false },
         hasSelection: { type: Boolean, default: false },
-        showCopyButton: { type: Boolean, default: true }
+        showCopyButton: { type: Boolean, default: true },
+        moveSource: { type: Object, default: null },
+        moveGroups: { type: Array, default: () => [] },
+        moveItems: { type: Array, default: () => [] },
+        selectedIds: { type: Array, default: () => [] }
     });
 
-    defineEmits(['update:editMode', 'toggle-select-all', 'clear-selection', 'copy-selection', 'bulk-unfavorite']);
+    defineEmits([
+        'update:editMode',
+        'update:selectedIds',
+        'toggle-select-all',
+        'clear-selection',
+        'copy-selection',
+        'bulk-unfavorite'
+    ]);
 
     const { t } = useI18n();
+    const showBatchMove = ref(false);
+    onDeactivated(() => {
+        showBatchMove.value = false;
+    });
 </script>

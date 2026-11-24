@@ -65,6 +65,9 @@ export function handleFavoriteAdd(args) {
     const friendStore = useFriendStore();
     const avatarStore = useAvatarStore();
     const generalSettingsStore = useGeneralSettingsStore();
+    const tag = Array.isArray(args.params.tags)
+        ? args.params.tags[0]
+        : args.params.tags;
 
     handleFavorite({
         json: args.json,
@@ -80,7 +83,7 @@ export function handleFavoriteAdd(args) {
         args.params.type === 'avatar' &&
         !avatarStore.cachedAvatars.has(args.params.favoriteId)
     ) {
-        refreshFavoriteAvatars(args.params.tags);
+        refreshFavoriteAvatars(tag);
     }
 
     if (
@@ -89,7 +92,7 @@ export function handleFavoriteAdd(args) {
             (key) => !key.startsWith('local:')
         ) ||
             generalSettingsStore.localFavoriteFriendsGroups.includes(
-                'friend:' + args.params.tags
+                'friend:' + tag
             ))
     ) {
         friendStore.updateLocalFavoriteFriends();
@@ -144,12 +147,21 @@ export function handleFavoriteAtDelete(ref) {
 /**
  *
  * @param {string} objectId
+ * @param {string} [favoriteRecordId]
  * @returns {void}
  */
-export function handleFavoriteDelete(objectId) {
+export function handleFavoriteDelete(objectId, favoriteRecordId) {
     const favoriteStore = useFavoriteStore();
     const ref = favoriteStore.getCachedFavoritesByObjectId(objectId);
-    if (typeof ref === 'undefined') {
+    if (favoriteRecordId && ref?.id !== favoriteRecordId) {
+        const stale = favoriteStore.cachedFavorites.get(favoriteRecordId);
+        if (stale?.favoriteId === objectId) {
+            favoriteStore.cachedFavorites.delete(favoriteRecordId);
+            favoriteStore.countFavoriteGroups();
+        }
+        return;
+    }
+    if (!ref) {
         return;
     }
     handleFavoriteAtDelete(ref);
@@ -363,6 +375,11 @@ export async function applyFavorite(type, objectId) {
                     }
                 }
             }
+        }
+        // A deleted or replaced membership must not be projected after its
+        // related world/avatar details have finished loading.
+        if (favoriteStore.getCachedFavoritesByObjectId(objectId) !== favorite) {
+            return;
         }
         if (isTypeChanged) {
             if (type === 'friend') {

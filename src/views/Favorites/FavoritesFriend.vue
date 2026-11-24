@@ -208,10 +208,14 @@
                     <div class="flex flex-col h-full min-h-0 pl-[26px]">
                         <FavoritesContentHeader
                             v-model:edit-mode="friendEditMode"
+                            v-model:selected-ids="selectedFavoriteFriends"
                             :edit-mode-disabled="isSearchActive || (!activeRemoteGroup && !activeLocalGroupName)"
                             :edit-mode-visible="friendEditMode && !isSearchActive"
                             :is-all-selected="isAllFriendsSelected"
                             :has-selection="hasFriendSelection"
+                            :move-source="activeRemoteGroup"
+                            :move-groups="favoriteFriendGroups"
+                            :move-items="currentFriendFavorites"
                             :show-copy-button="!isLocalGroupSelected"
                             @toggle-select-all="toggleSelectAllFriends"
                             @clear-selection="clearSelectedFriends"

@@ -271,10 +271,14 @@
                     <div class="flex flex-col h-full min-h-0 pl-[26px]">
                         <FavoritesContentHeader
                             v-model:edit-mode="avatarEditMode"
+                            v-model:selected-ids="selectedFavoriteAvatars"
                             :edit-mode-disabled="isSearchActive || !activeRemoteGroup"
                             :edit-mode-visible="avatarEditMode && !isSearchActive && activeRemoteGroup"
                             :is-all-selected="isAllAvatarsSelected"
                             :has-selection="hasAvatarSelection"
+                            :move-source="activeRemoteGroup"
+                            :move-groups="favoriteAvatarGroups"
+                            :move-items="currentRemoteFavorites"
                             @toggle-select-all="toggleSelectAllAvatars"
                             @clear-selection="clearSelectedAvatars"
                             @copy-selection="copySelectedAvatars"

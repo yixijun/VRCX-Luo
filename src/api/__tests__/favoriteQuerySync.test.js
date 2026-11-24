@@ -59,4 +59,81 @@ describe('favorite query sync', () => {
         expect(mockInvalidateActive).toHaveBeenCalledTimes(4);
         expect(mockInvalidateActive).toHaveBeenCalledWith(['favorite']);
     });
+
+    test('batch deletion uses the selected favorite record in the request', async () => {
+        mockRequest.mockResolvedValue({ ok: true });
+
+        await favoriteRequest.deleteFavorite(
+            { objectId: 'wrld_1' },
+            { favoriteRecordId: 'fvrt_1', shouldApply: () => true }
+        );
+
+        expect(mockRequest).toHaveBeenCalledWith(
+            'favorites/fvrt_1',
+            expect.objectContaining({ method: 'DELETE' })
+        );
+        expect(mockHandleFavoriteDelete).toHaveBeenCalledWith(
+            'wrld_1',
+            'fvrt_1'
+        );
+        expect(mockInvalidateActive).toHaveBeenCalledWith(['favorite']);
+    });
+
+    test('batch preflight requests bypass in-flight GET reuse', async () => {
+        mockRequest.mockResolvedValue([]);
+        const params = { n: 100, offset: 0 };
+
+        await favoriteRequest.getFavorites(params, { fresh: true });
+        await favoriteRequest.getFavoriteLimits({ fresh: true });
+
+        expect(mockRequest).toHaveBeenCalledWith('favorites', {
+            method: 'GET',
+            params,
+            dedupeGet: false
+        });
+        expect(mockRequest).toHaveBeenCalledWith('auth/user/favoritelimits', {
+            method: 'GET',
+            dedupeGet: false
+        });
+    });
+
+    test.each(['add', 'delete'])(
+        'a late batch %s response leaves the active account cache untouched',
+        async (mutation) => {
+            let finishRequest;
+            mockRequest.mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        finishRequest = resolve;
+                    })
+            );
+            let isCurrent = true;
+            const options = {
+                favoriteRecordId: 'fvrt_1',
+                shouldApply: () => isCurrent
+            };
+
+            const response =
+                mutation === 'add'
+                    ? favoriteRequest.addFavorite(
+                          {
+                              type: 'world',
+                              favoriteId: 'wrld_1',
+                              tags: 'worlds2'
+                          },
+                          options
+                      )
+                    : favoriteRequest.deleteFavorite(
+                          { objectId: 'wrld_1' },
+                          options
+                      );
+            isCurrent = false;
+            finishRequest({ ok: true });
+            await response;
+
+            expect(mockHandleFavoriteAdd).not.toHaveBeenCalled();
+            expect(mockHandleFavoriteDelete).not.toHaveBeenCalled();
+            expect(mockInvalidateActive).not.toHaveBeenCalled();
+        }
+    );
 });

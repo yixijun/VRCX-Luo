@@ -1,7 +1,10 @@
 import { BaseAvatar, BaseWorld } from '../common';
 
 // API functions
-export type GetFavorites = (params: { n: number; offset: number }) => Promise<{
+export type GetFavorites = (
+    params: { n: number; offset: number },
+    options?: { fresh?: boolean }
+) => Promise<{
     json: GetFavoritesResponseList;
     params: { n: number; offset: number };
 }>;
@@ -30,16 +33,18 @@ export type GetFavoriteWorlds = (params: {
     };
 }>;
 
-export type AddFavorite = (params: {
-    type: string;
-    favoriteId: string;
-    tags: string;
-}) => Promise<{
+export type AddFavorite = (
+    params: { type: string; favoriteId: string; tags: string | string[] },
+    options?: {
+        shouldApply?: (favorite: AddFavoriteResponse) => boolean;
+        silentSuccess?: boolean;
+    }
+) => Promise<{
     json: AddFavoriteResponse;
     params: {
         type: string;
         favoriteId: string;
-        tags: string;
+        tags: string | string[];
     };
 }>;
 
@@ -80,6 +85,6 @@ interface GetFavoriteWorldsResponseItem extends BaseWorld {
 interface AddFavoriteResponse {
     favoriteId: string;
     id: string;
-    type: 'world' | 'friend' | 'avatar';
+    type: 'world' | 'vrcPlusWorld' | 'friend' | 'avatar';
     tags: string[];
 }

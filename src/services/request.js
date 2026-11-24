@@ -110,7 +110,7 @@ export function parseResponse(response) {
 /**
  * @template T
  * @param {string} endpoint
- * @param {RequestInit & RequestUploadOptions & { params?: any, customMsg?: string }} [options]
+ * @param {RequestInit & RequestUploadOptions & { params?: any, customMsg?: string, dedupeGet?: boolean, silentSuccess?: boolean }} [options]
  * @returns {Promise<T>}
  */
 export function request(endpoint, options) {
@@ -122,10 +122,16 @@ export function request(endpoint, options) {
         return Promise.reject(createLoggedOutRequestError(endpoint));
     }
     let req;
-    const init = buildRequestInit(endpoint, options);
+    const {
+        dedupeGet = true,
+        silentSuccess = false,
+        ...requestOptions
+    } = options ?? {};
+    const init = buildRequestInit(endpoint, requestOptions);
     // auth/user depends on mutable cookies and per-attempt Authorization.
     // Sharing it by URL can give one account another account's 2FA challenge.
-    const canMergeGet = init.method === 'GET' && endpoint !== 'auth/user';
+    const canMergeGet =
+        dedupeGet && init.method === 'GET' && endpoint !== 'auth/user';
     if (init.method === 'GET') {
         // don't retry recent 404/403
         if (failedGetRequests.has(endpoint)) {
@@ -245,7 +251,7 @@ export function request(endpoint, options) {
                 } else if (data.OK === String(data.OK)) {
                     text = data.OK;
                 }
-                if (text) {
+                if (text && !silentSuccess) {
                     toast.success(options.customMsg ? options.customMsg : text);
                 }
                 return data;
