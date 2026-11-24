@@ -47,33 +47,39 @@
                             <span>{{ t('view.search.user.sort_by_last_logged_in') }}</span>
                         </label>
                     </div>
-                    <div class="flex-1 overflow-y-auto min-h-0">
+                    <div class="@container/player-results min-h-0 flex-1 overflow-y-auto">
                         <div v-if="isSearchUserLoading" class="flex items-center justify-center h-full">
                             <Spinner class="text-2xl" />
                         </div>
                         <ItemGroup
                             v-else-if="searchUserResults.length > 0"
-                            class="gap-0 divide-y divide-border/65 overflow-hidden rounded-xl border bg-card">
+                            class="grid grid-cols-1 gap-2.5 @3xl/player-results:grid-cols-2">
                             <div v-for="user in searchUserResults" :key="user.id" role="listitem">
                                 <Item
                                     as="button"
                                     type="button"
                                     size="sm"
-                                    class="w-full cursor-pointer flex-nowrap gap-3 rounded-none px-3 py-2 text-start hover:bg-accent/65 focus-visible:ring-inset active:bg-accent x-hover-list"
+                                    variant="outline"
+                                    class="h-full min-h-17 w-full cursor-pointer flex-nowrap gap-3 rounded-xl bg-card px-3.5 py-2.5 text-start hover:border-primary/35 hover:bg-accent/55 focus-visible:ring-inset active:bg-accent x-hover-list"
                                     @click="showUserDialog(user.id)">
-                                    <Avatar class="size-9">
+                                    <Avatar class="size-10 ring-1 ring-border/75">
                                         <AvatarImage :src="userImage(user, true)" loading="lazy" />
                                         <AvatarFallback>
                                             <User class="size-4 text-muted-foreground" aria-hidden="true" />
                                         </AvatarFallback>
                                     </Avatar>
-                                    <ItemContent class="min-w-0 gap-0.5">
-                                        <ItemTitle class="w-full flex-wrap gap-x-2 gap-y-1">
+                                    <ItemContent class="min-w-0 gap-1">
+                                        <ItemTitle class="w-full min-w-0">
                                             <UserIdentityInline
                                                 :user="user"
                                                 :image-resolver="userImage"
+                                                :title="user.displayName"
                                                 name-class="text-foreground"
                                                 avatar-class="hidden" />
+                                        </ItemTitle>
+                                        <div
+                                            v-if="user.$trustLevel || user.$languages?.length"
+                                            class="flex flex-wrap items-center gap-x-2 gap-y-1">
                                             <Badge
                                                 v-if="user.$trustLevel"
                                                 variant="secondary"
@@ -93,7 +99,7 @@
                                                     :class="languageClass(item.key)"
                                                     :title="item.value" />
                                             </span>
-                                        </ItemTitle>
+                                        </div>
                                         <ItemDescription v-if="user.bio" class="line-clamp-1 text-xs">
                                             {{ replaceBioSymbols(user.bio) }}
                                         </ItemDescription>
