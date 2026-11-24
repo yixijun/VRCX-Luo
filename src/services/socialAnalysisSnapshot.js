@@ -1,4 +1,5 @@
 import { analysisDay } from './socialAnalysisDates';
+import { analysisExtraSchemas, projectAnalysisExtras } from './socialAnalysisExtra';
 
 export const analysisSchemas = Object.freeze({
     world_activity: 'day TEXT, world_key TEXT, visits INTEGER, minutes INTEGER',
@@ -16,7 +17,8 @@ export const analysisSchemas = Object.freeze({
     world_favorites: 'world_key TEXT, saved_day TEXT',
     room_visits:
         'visit_key TEXT, world_key TEXT, day TEXT, started_at TEXT, minutes INTEGER',
-    room_encounters: 'visit_key TEXT, person_key TEXT, minutes INTEGER'
+    room_encounters: 'visit_key TEXT, person_key TEXT, minutes INTEGER',
+    ...analysisExtraSchemas
 });
 
 const minutes = (ms) => Math.round(ms / 60_000);
@@ -431,6 +433,7 @@ export function createSocialAnalysisSnapshot(
         });
     }
 
+    Object.assign(tables, projectAnalysisExtras(source.extra, { entity, entities, local, includesDay }));
     const catalog = Object.fromEntries(
         Object.entries(tables).map(([name, rows]) => [
             name,
@@ -442,11 +445,16 @@ export function createSocialAnalysisSnapshot(
             enabled.encounters ||
             enabled.friends ||
             enabled.favorites ||
-            enabled.calendar) && {
+            enabled.calendar ||
+            enabled.discover ||
+            enabled.timeline ||
+            enabled.socialCounts ||
+            enabled.album) && {
             fromDay,
             throughDay
         }),
         timezone: 'device-local calendar days',
+        ...source.extra?.coverage,
         skippedEvents: omitted,
         truncatedSources: source.truncated,
         suppressedRows,

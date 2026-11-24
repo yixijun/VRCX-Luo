@@ -392,6 +392,10 @@ declare global {
         GetScreenshotAlbumZipProgress(jobId: string): Promise<number>;
         SendVrchatChatbox(message: string, port: number, notify: boolean): Promise<boolean>;
         OpenSocialAnalysisSnapshot(snapshot: string): Promise<string>;
+        StartSocialAnalysisMcp(): Promise<string>;
+        PollSocialAnalysisMcp(pipe: string): Promise<string>;
+        ReplySocialAnalysisMcp(pipe: string, id: string, data: string): Promise<void>;
+        StopSocialAnalysisMcp(pipe: string): Promise<void>;
         QuerySocialAnalysisSnapshot(id: string, sql: string): Promise<string>;
         CloseSocialAnalysisSnapshot(id: string): Promise<void>;
         SendSocialAnalysisRequest(id: string, endpoint: string, provider: string, key: string, body: string, local: boolean): Promise<string>;

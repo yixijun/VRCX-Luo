@@ -94,7 +94,12 @@ export async function openSocialAnalysisSession({
     getPresence,
     getGroups,
     getKnownEvents,
+    getFavoriteWorlds = () => ({ ready: false, ids: [] }),
+    getReferenceEntries = () => [],
     entityName,
+    requestAction,
+    closeActions,
+    albumOnly = false,
     signal,
     archived = null
 }) {
@@ -102,7 +107,7 @@ export async function openSocialAnalysisSession({
     signal.throwIfAborted();
     if (archived && archived.mode !== config.mode)
         throw new Error('history_mode_changed');
-    const catalog = analysisDataCatalog(config.mode);
+    const catalog = analysisDataCatalog(config.mode, { albumOnly });
     const registry = createAnalysisEntities(entityName);
     let closed = false;
     const assertAccount = (requestSignal) => {
@@ -110,15 +115,35 @@ export async function openSocialAnalysisSession({
         if (closed || !isAnalysisAccountCurrent(account))
             throw new Error('account_changed');
     };
-    const agent = createSocialAnalysisAgent({
+    const agent = config.model && createSocialAnalysisAgent({
         catalog,
         config,
         priorTurns: archived?.turns,
+        actions: Boolean(requestAction),
         transport: (body, requestSignal) => {
             assertAccount(requestSignal);
             return sendRequest(config, body, requestSignal);
         }
     });
+
+    function actionEntity(alias) {
+        if (registry.exposedAliases.has(alias) || registry.referenceAliases.has(alias))
+            return registry.entities.get(alias);
+        return null;
+    }
+
+    function resolveReference(kind, label) {
+        assertAccount(signal);
+        const normalized = (value) => value.trim().normalize('NFC').toLowerCase();
+        const name = normalized(label);
+        const matches = getReferenceEntries(kind).filter(([, candidate]) =>
+            typeof candidate === 'string' && normalized(candidate) === name);
+        if (matches.length !== 1) return { error: matches.length ? 'ambiguous_reference' : 'unknown_reference' };
+        const [id, displayName] = matches[0];
+        const alias = registry.entity(kind, id, displayName);
+        registry.referenceAliases.add(alias);
+        return { alias };
+    }
 
     function preview(text, names) {
         if (closed || !isAnalysisAccountCurrent(account)) return '';
@@ -147,7 +172,7 @@ export async function openSocialAnalysisSession({
         );
     }
 
-    async function ask(question, { signal: requestSignal, onEvent }) {
+    async function withQuery(requestSignal, perform) {
         const now = Date.now();
         let snapshot = null;
         async function releaseSnapshot() {
@@ -175,7 +200,8 @@ export async function openSocialAnalysisSession({
                         sourceRange,
                         enabled,
                         friendIds,
-                        requestSignal
+                        requestSignal,
+                        range
                     );
                     assertAccount(requestSignal);
                     if (enabled.presence) {
@@ -197,6 +223,12 @@ export async function openSocialAnalysisSession({
                             range,
                             () => assertAccount(requestSignal)
                         );
+                    }
+                    if (enabled.discover || enabled.groupRooms || enabled.worldDirectory || enabled.album) {
+                        const { readAnalysisExtras } = await import('./socialAnalysisExtraSources');
+                        const extra = await readAnalysisExtras(selection, { getGroups, getFavoriteWorlds, getKnownWorlds },
+                            () => assertAccount(requestSignal));
+                        source.extra = { ...source.extra, ...extra, coverage: { ...source.extra.coverage, ...extra.coverage } };
                     }
                     const rows = createSocialAnalysisSnapshot(source, {
                         mode: config.mode,
@@ -227,23 +259,31 @@ export async function openSocialAnalysisSession({
         }
 
         try {
-            return await agent.ask(question, {
-                signal: requestSignal,
-                onEvent,
-                query
-            });
+            return await perform(query);
         } finally {
             await releaseSnapshot();
         }
     }
     return {
         account,
+        catalog,
         close: () => {
             closed = true;
+            closeActions?.(registry);
         },
         mode: config.mode,
         preview,
-        ask,
+        ask: (question, { signal: requestSignal, onEvent }) =>
+            withQuery(requestSignal, (query) => agent.ask(question, {
+                signal: requestSignal,
+                onEvent,
+                query,
+                action: requestAction && ((name, args) =>
+                    requestAction(name, args, { account, owner: registry, signal: requestSignal, entity: actionEntity, source: 'ai' }))
+            })),
+        query: (sql, input, requestSignal) => withQuery(requestSignal, (query) => query(sql, input)),
+        actionEntity,
+        resolveReference,
         entity: (alias) =>
             registry.exposedAliases.has(alias)
                 ? registry.entities.get(alias)

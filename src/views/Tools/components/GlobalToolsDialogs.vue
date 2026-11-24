@@ -11,6 +11,7 @@
         v-model:isEditInviteMessagesDialogVisible="editInviteMessages"
         @close="closeDialog('editInviteMessages')" />
     <RegistryBackupDialog />
+    <SocialAnalysisActionDialog />
     <AutoChangeStatusDialog
         :isAutoChangeStatusDialogVisible="autoChangeStatus"
         @close="closeDialog('autoChangeStatus')" />
@@ -30,6 +31,7 @@
     import BatchAddFriendsDialog from '../dialogs/BatchAddFriendsDialog.vue';
     import ProfileCompletionDialog from '../dialogs/ProfileCompletionDialog.vue';
     import RegistryBackupDialog from '../dialogs/RegistryBackupDialog.vue';
+    import SocialAnalysisActionDialog from './SocialAnalysisActionDialog.vue';
     import BlockedGroupsDialog from '../dialogs/BlockedGroupsDialog.vue';
     import EditInviteMessageDialog from '../dialogs/EditInviteMessagesDialog.vue';
     import ExportAvatarsListDialog from '../dialogs/ExportAvatarsListDialog.vue';

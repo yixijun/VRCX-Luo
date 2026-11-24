@@ -26,6 +26,13 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         ["friend_presence_totals"] = ["state", "friends"],
         ["my_groups"] = ["group_key", "member_count", "size_band"],
         ["group_calendar_events"] = ["event_key", "group_key", "day", "start_period", "start_minute", "duration_minutes", "followed", "category", "access_level"],
+        ["public_events"] = ["event_key", "group_key", "day", "start_period", "category"],
+        ["live_group_rooms"] = ["group_key", "world_key", "people_band"],
+        ["world_directory"] = ["world_key", "pc", "quest", "ios", "capacity", "people_band", "tag_mask"],
+        ["world_collection"] = ["world_key"],
+        ["play_timeline"] = ["day", "start_period", "room_entries", "minutes", "incomplete_entries"],
+        ["social_counts"] = ["day", "kind", "count"],
+        ["screenshot_activity"] = ["day", "photos", "starred"],
         ["world_favorites"] = ["world_key", "saved_day"],
         ["room_visits"] = ["visit_key", "world_key", "day", "started_at", "minutes"],
         ["room_encounters"] = ["visit_key", "person_key", "minutes"]
@@ -33,7 +40,8 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
     private static readonly HashSet<string> CloudTables = new(StringComparer.OrdinalIgnoreCase)
     {
         "world_activity", "shared_activity", "person_activity", "friend_activity",
-        "friend_presence", "friend_presence_totals", "my_groups", "group_calendar_events"
+        "friend_presence", "friend_presence_totals", "my_groups", "group_calendar_events",
+        "public_events", "live_group_rooms", "world_directory", "world_collection", "play_timeline", "social_counts"
     };
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -122,6 +130,10 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
                     "start_minute" => value is DBNull || !cloud && value is int minute && minute <= 1439,
                     "followed" => value is DBNull or 0 or 1,
                     "category" => value is int category && category <= 12,
+                    "kind" => value is int kind && kind <= 6,
+                    "people_band" => value is DBNull || value is int band && band <= 4,
+                    "tag_mask" => value is DBNull || value is int mask && mask <= 63,
+                    "pc" or "quest" or "ios" => value is DBNull or 0 or 1,
                     "access_level" => value is 0 || !cloud && value is 1,
                     _ => true
                 };

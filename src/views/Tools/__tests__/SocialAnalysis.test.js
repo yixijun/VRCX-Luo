@@ -76,6 +76,17 @@ vi.mock('@/stores/world', () => ({
 vi.mock('@/stores/friend', () => ({
     useFriendStore: () => ({ friends: friendStates })
 }));
+vi.mock('@/stores/favorite', () => ({
+    useFavoriteStore: () => ({ localWorldFavoritesList: [], favoriteWorlds: [] })
+}));
+vi.mock('@/api/world', () => ({ default: { getWorlds: vi.fn() } }));
+vi.mock('@/services/socialAnalysisMcp', () => ({
+    analysisMcpState: { value: 'off' },
+    analysisMcpConfiguration: vi.fn(),
+    analysisMcpOptions: vi.fn(),
+    startAnalysisMcp: vi.fn(),
+    stopAnalysisMcp: vi.fn()
+}));
 vi.mock('@/stores/group', () => ({
     useGroupStore: () => ({
         currentUserGroupsInit: true,
@@ -103,11 +114,13 @@ vi.mock('vue-router', () => ({
     onBeforeRouteLeave: vi.fn(),
     useRouter: () => ({ push: mock.push })
 }));
+vi.mock('@/plugins/router', () => ({ router: {} }));
 
 function render() {
     return mount(SocialAnalysis, {
         attachTo: document.body,
         global: {
+            stubs: { SocialAnalysisMcpButton: true },
             plugins: [
                 createI18n({ legacy: false, locale: 'en', messages: { en } })
             ]
@@ -281,6 +294,36 @@ it.each(['继续。', 'Retry button'])(
 function activeSnapshot() {
     return JSON.parse(mock.open.mock.lastCall[0]);
 }
+
+it('loads only count projections for playtime, friend changes and notifications', async () => {
+    const date = new Date(2026, 10, 24, 20).toISOString();
+    mock.execute.mockImplementation(async (receive, sql) => {
+        if (sql.includes('FROM gamelog_location')) receive([date, 3_600_000]);
+        if (sql.includes('_friend_log_history')) receive([date, 0]);
+        if (sql.includes('_notifications_v2')) receive([date, 2]);
+    });
+    mock.send.mockResolvedValueOnce(openAiTool({
+        datasets: ['play_timeline', 'social_counts'],
+        from: '2026-11-22',
+        through: '2026-11-24',
+        sql: 'SELECT SUM(minutes) FROM play_timeline'
+    })).mockResolvedValueOnce(JSON.stringify({
+        data: JSON.stringify({ choices: [{ message: { content: '60 recorded minutes' } }] })
+    }));
+    const wrapper = render();
+    await flushPromises();
+    await wrapper.get('textarea').setValue('How much did I play?');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('60 recorded minutes');
+    expect(activeSnapshot().tables).toEqual({
+        play_timeline: [['2026-11-24', 3, 1, 60, 0]],
+        social_counts: [['2026-11-23', 0, 1], ['2026-11-23', 2, 1]]
+    });
+    expect(mock.execute.mock.calls.map(([, sql]) => sql).join('\n')).not.toMatch(/SELECT\s+\*|display_name|sender_user_id|message/);
+    wrapper.unmount();
+});
 
 it('opens a conversation with the configured cloud model, sends once, and clears on logout', async () => {
     const wrapper = render();

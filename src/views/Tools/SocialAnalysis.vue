@@ -17,6 +17,7 @@
                     {{ t(key(displayMode)) }}
                 </span>
                 <div class="ms-auto flex items-center gap-1">
+                    <SocialAnalysisMcpButton v-if="account" />
                     <SocialAnalysisHistory
                         v-if="account"
                         :items="historyItems"
@@ -193,20 +194,20 @@
     import { showWorldDialog } from '@/coordinators/worldCoordinator';
     import { showGroupDialog } from '@/coordinators/groupCoordinator';
     import { createSocialAnalysisHistory } from '@/services/socialAnalysisHistory';
+    import { cancelAnalysisActions, requestAnalysisAction } from '@/services/socialAnalysisActions';
+    import { analysisStoreSources } from '@/services/socialAnalysisStoreSources';
     import {
         activeAnalysisAccount,
         configuredAnalysisModel,
         isAnalysisAccountCurrent,
         openSocialAnalysisSession
     } from '@/services/socialAnalysisSession';
-    import { watchState } from '@/services/watchState';
-    import { useFriendStore } from '@/stores/friend';
-    import { useGroupStore } from '@/stores/group';
     import { useAdvancedSettingsStore } from '@/stores/settings/advanced';
     import { useModalStore } from '@/stores/modal';
     import { useUserStore } from '@/stores/user';
     import { useWorldStore } from '@/stores/world';
     import SocialAnalysisHistory from './components/SocialAnalysisHistory.vue';
+    import SocialAnalysisMcpButton from './components/SocialAnalysisMcpButton.vue';
     import SocialAnalysisTurn from './components/SocialAnalysisTurn.vue';
 
     const router = useRouter();
@@ -217,8 +218,6 @@
     const history = createSocialAnalysisHistory();
     const userStore = useUserStore();
     const worldStore = useWorldStore();
-    const friendStore = useFriendStore();
-    const groupStore = useGroupStore();
     const account = computed(activeAnalysisAccount);
     const config = computed(() => configuredAnalysisModel(settings));
     const operation = shallowRef(null);
@@ -440,24 +439,9 @@
                 account: currentAccount,
                 config: config.value,
                 archived: archivedChat,
-                getFriendIds: () =>
-                    userStore.currentUser.id === currentAccount.userId
-                        ? (userStore.currentUser.friends ?? []).filter((id) => id !== currentAccount.userId)
-                        : [],
-                getKnownWorlds: () => worldStore.cachedWorlds,
-                getGroups: () => ({ ready: groupStore.currentUserGroupsInit, groups: groupStore.currentUserGroups }),
-                getKnownEvents: () => (groupStore.groupDialog.visible ? (groupStore.groupDialog.calendar ?? []) : []),
-                getPresence: (ids) => ({
-                    ready: watchState.isFriendsLoaded && userStore.currentUser.id === currentAccount.userId,
-                    states: [...ids].map((id) => [id, friendStore.friends.get(id)?.state])
-                }),
-                entityName: (kind, id) => {
-                    if (kind === 'person')
-                        return userStore.cachedUsers.get(id)?.displayName ?? friendStore.friends.get(id)?.name;
-                    if (kind === 'group')
-                        return groupStore.currentUserGroups.get(id)?.name ?? groupStore.cachedGroups.get(id)?.name;
-                    if (kind === 'world') return worldStore.cachedWorlds.get(id)?.name;
-                },
+                requestAction: requestAnalysisAction,
+                closeActions: cancelAnalysisActions,
+                ...analysisStoreSources(currentAccount),
                 signal: controller.signal
             });
             if (operation.value !== controller || !isAnalysisAccountCurrent(currentAccount)) {

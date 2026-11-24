@@ -1,0 +1,164 @@
+const alias = (kind) => ({ type: 'string', pattern: `^${kind}_[a-f0-9]{12}$` });
+const text = (maxLength) => ({ type: 'string', minLength: 1, maxLength });
+const options = (...values) => ({ type: 'string', enum: values });
+const define = (name, description, properties = {}, required = []) => ({
+    name,
+    description,
+    parameters: {
+        type: 'object',
+        properties,
+        required,
+        additionalProperties: false
+    }
+});
+
+export const analysisActionTools = [
+    define(
+        'propose_create_room',
+        'Request local confirmation to create a VRChat room. Resolve a world_key first. The app displays room details before creating it.',
+        {
+            world: alias('world'),
+            access: options(
+                'invite',
+                'invite+',
+                'friends',
+                'friends+',
+                'public'
+            ),
+            region: options('us', 'use', 'eu', 'jp')
+        },
+        ['world', 'access', 'region']
+    ),
+    define(
+        'propose_invite_friends',
+        'Request local confirmation to send room invites to current friends. Only use friend keys requested by the user. Use created for the last room created here.',
+        {
+            people: {
+                type: 'array',
+                items: alias('person'),
+                minItems: 1,
+                maxItems: 12,
+                uniqueItems: true
+            },
+            room: options('current', 'created')
+        },
+        ['people', 'room']
+    ),
+    define(
+        'propose_friend_cleanup',
+        'Show a local checklist of candidates for removal. Provide an inactivity threshold, or specific friend keys explicitly requested by the user. Inactivity only uses cached last-seen records and excludes favorites.',
+        {
+            inactive_days: { type: 'integer', minimum: 30, maximum: 365 },
+            people: {
+                type: 'array',
+                items: alias('person'),
+                minItems: 1,
+                maxItems: 12,
+                uniqueItems: true
+            }
+        }
+    ),
+    define(
+        'propose_group_announcement',
+        'Draft a group announcement for local confirmation. The user reviews the destination, visibility and full text before publication.',
+        {
+            group: alias('group'),
+            title: text(64),
+            body: text(1024),
+            visibility: options('group', 'public'),
+            notify: { type: 'boolean' }
+        },
+        ['group', 'title', 'body', 'visibility', 'notify']
+    ),
+    define(
+        'check_action_status',
+        'Check the result of an action previously proposed in this session. Pending means nothing has been applied yet.',
+        { id: { type: 'string', pattern: '^[0-9a-f-]{36}$' } },
+        ['id']
+    )
+];
+
+export const analysisReferenceTool = define(
+    'resolve_named_reference',
+    'When the user explicitly supplies a friend or joined group name, look up that exact name on this device and return an alias. Do not guess names or use this tool to enumerate the account.',
+    { kind: options('person', 'group'), name: text(100) },
+    ['kind', 'name']
+);
+
+export function analysisReadTools(catalog) {
+    return [
+        define(
+            'describe_database',
+            'Discover the available de-identified datasets. This does not load any account records.'
+        ),
+        define(
+            'query_database',
+            'Select catalog datasets and query them together using read-only SQLite. Only the selected tables are available.',
+            {
+                datasets: {
+                    type: 'array',
+                    items: { type: 'string', enum: Object.keys(catalog) },
+                    minItems: 1,
+                    uniqueItems: true
+                },
+                from: {
+                    type: 'string',
+                    description:
+                        'Optional inclusive local start date (YYYY-MM-DD). Omit when selecting only current datasets.'
+                },
+                through: {
+                    type: 'string',
+                    description:
+                        'Optional inclusive local end date (YYYY-MM-DD). Omit when selecting only current datasets.'
+                },
+                search: {
+                    ...text(80),
+                    description:
+                        'Optional public world keywords. Only supported with world_directory.'
+                },
+                sql: {
+                    ...text(6_000),
+                    description: 'A single read-only SQLite statement.'
+                }
+            },
+            ['datasets', 'sql']
+        )
+    ];
+}
+
+export function validateAnalysisTool(tool, args) {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+    const { properties, required } = tool.parameters;
+    if (required.some((key) => !Object.hasOwn(args, key))) return false;
+    return Object.entries(args).every(([key, value]) => {
+        if (!Object.hasOwn(properties, key)) return false;
+        const schema = properties[key];
+        if (schema.type === 'array') {
+            return (
+                Array.isArray(value) &&
+                value.length >= schema.minItems &&
+                value.length <= (schema.maxItems ?? 20) &&
+                new Set(value).size === value.length &&
+                value.every((item) => validPrimitive(schema.items, item))
+            );
+        }
+        return validPrimitive(schema, value);
+    });
+}
+
+function validPrimitive(schema, value) {
+    if (schema.type === 'boolean') return typeof value === 'boolean';
+    if (schema.type === 'integer')
+        return (
+            Number.isInteger(value) &&
+            value >= schema.minimum &&
+            value <= schema.maximum
+        );
+    return (
+        typeof value === 'string' &&
+        value.trim().length >= (schema.minLength ?? 0) &&
+        value.length <= (schema.maxLength ?? 200) &&
+        (!schema.enum || schema.enum.includes(value)) &&
+        (!schema.pattern || new RegExp(schema.pattern).test(value))
+    );
+}

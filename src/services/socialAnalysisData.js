@@ -40,6 +40,39 @@ const datasets = {
         tables: ['group_calendar_events'],
         description: `Events starting in the selected local-date range from the account calendar or followed events. Defaults to the next 14 days, supports up to 31 days per query and 90 days ahead. Join my_groups by group_key to find events from joined groups. followed=1 means followed; NULL means unknown. start_period: 0 before 06:00, 1 from 06:00, 2 from 12:00, 3 from 18:00. start_minute and duration_minutes are local-only. access_level: 0 public, 1 restricted. Cloud events only include public entries. Titles are represented by event_key. Categories in numeric order starting at 0: ${calendarCategories.join(', ')}.`
     },
+    public_events: {
+        flag: 'discover',
+        tables: ['public_events'],
+        description: 'A bounded discovery sample of public upcoming events. Columns include the local start period (six-hour blocks) and the same category codes as group_calendar. This feed is not an exhaustive calendar.'
+    },
+    live_group_rooms: {
+        flag: 'groupRooms',
+        undated: true,
+        tables: ['live_group_rooms'],
+        description: 'Public rooms of groups the account has joined, sampled on demand. people_band: 0 empty, 1 1–9, 2 10–24, 3 25–49, 4 at least 50, NULL unknown.'
+    },
+    world_directory: {
+        flag: 'worldDirectory',
+        undated: true,
+        tables: ['world_directory', 'world_collection'],
+        description: 'A bounded sample of public worlds. Supply search for public world keywords if needed. world_directory has PC, Quest and iOS compatibility flags, capacity and online population band (0 empty, 1 1–9, 2 10–24, 3 25–49, 4 at least 50). tag_mask bits 1 social, 2 game, 4 chill, 8 sleep, 16 avatar, 32 music. world_collection lists current world favorites with no save date or folder name. JOIN on world_key. An absent visit row means no visible record in the chosen range, not proof the user never visited.'
+    },
+    play_timeline: {
+        flag: 'timeline',
+        tables: ['play_timeline'],
+        description: 'Own recorded world presence split by local calendar day and six-hour period. room_entries counts recorded arrivals, not game launches. Minutes exclude visits with missing duration.'
+    },
+    social_counts: {
+        flag: 'socialCounts',
+        tables: ['social_counts'],
+        description: 'Weekly totals by local Monday. kind: 0 friend added, 1 friend removed, 2 group invitation, 3 friend request, 4 room invitation, 5 room join request, 6 other received notifications. No identities or message text.'
+    },
+    screenshot_activity: {
+        flag: 'album',
+        tables: ['screenshot_activity'],
+        localOnly: true,
+        description: 'On-device album counts and current stars by local capture day (filename date or file-time fallback). This is a device album, possibly shared by accounts. No images, names or metadata.'
+    },
     world_favorites: {
         flag: 'favorites',
         tables: ['world_favorites'],
@@ -49,9 +82,9 @@ const datasets = {
     }
 };
 
-export function analysisDataCatalog(mode) {
+export function analysisDataCatalog(mode, { albumOnly = false } = {}) {
     const entries = Object.entries(datasets).filter(
-        ([, entry]) => !entry.localOnly || mode === 'local'
+        ([name, entry]) => albumOnly ? name === 'screenshot_activity' : !entry.localOnly || mode === 'local'
     );
     return Object.fromEntries(
         entries.map(([name, entry]) => {
@@ -74,7 +107,7 @@ export function analysisDataCatalog(mode) {
 
 export function selectAnalysisData(
     catalog,
-    { datasets: requested, from, through },
+    { datasets: requested, from, through, search },
     now = Date.now()
 ) {
     if (
@@ -90,6 +123,9 @@ export function selectAnalysisData(
     const enabled = Object.fromEntries(
         names.map((name) => [datasets[name].flag, true])
     );
+    if (search !== undefined && (!enabled.worldDirectory || typeof search !== 'string' || search.length > 80))
+        return null;
+    const worldSearch = search?.trim() ?? '';
     const bounds = recentAnalysisRange(now);
 
     function parseDay(value) {
@@ -102,16 +138,17 @@ export function selectAnalysisData(
     // Current presence always reflects the device cache. Historical date limits apply only to historical datasets.
     if (names.every((name) => datasets[name].undated)) {
         if (from !== undefined || through !== undefined) return null;
-        return { enabled, range: bounds, key: names.join('|') };
+        return { enabled, range: bounds, key: JSON.stringify([names, worldSearch]), worldSearch };
     }
+    const future = enabled.calendar || enabled.discover;
     const start =
         from === undefined
-            ? new Date(enabled.calendar ? now : Date.parse(bounds.from))
+            ? new Date(future ? now : Date.parse(bounds.from))
             : parseDay(from);
     const defaultEnd = new Date(
-        enabled.calendar && start ? start.getTime() : now
+        future && start ? start.getTime() : now
     );
-    if (enabled.calendar) defaultEnd.setDate(defaultEnd.getDate() + 13);
+    if (future) defaultEnd.setDate(defaultEnd.getDate() + 13);
     const lastDay = through === undefined ? defaultEnd : parseDay(through);
     if (!start || !lastDay) return null;
     start.setHours(0, 0, 0, 0);
@@ -120,7 +157,7 @@ export function selectAnalysisData(
         return null;
     lastDay.setDate(lastDay.getDate() + 1);
     const maxEnd = new Date(bounds.to);
-    if (enabled.calendar) {
+    if (future) {
         maxEnd.setDate(maxEnd.getDate() + 90);
         const spanLimit = new Date(start.getTime());
         spanLimit.setDate(spanLimit.getDate() + 31);
@@ -128,7 +165,7 @@ export function selectAnalysisData(
     }
     if (lastDay > maxEnd) return null;
     const range = { from: start.toISOString(), to: lastDay.toISOString() };
-    return { enabled, range, key: JSON.stringify([names, range]) };
+    return { enabled, range, key: JSON.stringify([names, range, worldSearch]), worldSearch };
 }
 
 export function analysisSourceRange(selection, mode, now) {

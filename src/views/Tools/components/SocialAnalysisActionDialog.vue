@@ -1,0 +1,123 @@
+<template>
+    <Dialog :open="Boolean(proposal)" @update:open="close">
+        <DialogContent
+            v-if="proposal"
+            class="max-h-[85vh] overflow-y-auto sm:max-w-lg"
+            :show-close-button="!proposal.running">
+            <DialogHeader>
+                <DialogTitle>{{ t(key(proposal.name)) }}</DialogTitle>
+                <DialogDescription>{{
+                    t(key('review'), { source: proposal.source === 'mcp' ? 'MCP' : 'AI' })
+                }}</DialogDescription>
+            </DialogHeader>
+            <div class="space-y-3 text-sm">
+                <dl v-if="proposal.plan.label" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border p-3">
+                    <dt class="text-muted-foreground">{{ t(key('target')) }}</dt>
+                    <dd class="break-words font-medium">{{ proposal.plan.label }}</dd>
+                    <template v-if="proposal.plan.access">
+                        <dt class="text-muted-foreground">{{ t(key('access')) }}</dt>
+                        <dd>{{ accessName(proposal.plan.access) }}</dd>
+                    </template>
+                    <template v-if="proposal.plan.region">
+                        <dt class="text-muted-foreground">{{ t(key('region')) }}</dt>
+                        <dd>{{ proposal.plan.region.toUpperCase() }}</dd>
+                    </template>
+                    <template v-if="proposal.plan.visibility">
+                        <dt class="text-muted-foreground">{{ t(key('access')) }}</dt>
+                        <dd>{{ t(key(proposal.plan.visibility)) }}</dd>
+                        <dt class="text-muted-foreground">{{ t(key('notification')) }}</dt>
+                        <dd>{{ t(key(proposal.plan.notify ? 'send' : 'skip')) }}</dd>
+                    </template>
+                </dl>
+                <div v-if="proposal.plan.title" class="rounded-lg border p-3">
+                    <p class="mb-2 break-words font-semibold">{{ proposal.plan.title }}</p>
+                    <p class="whitespace-pre-wrap break-words">{{ proposal.plan.body }}</p>
+                </div>
+                <p v-if="proposal.plan.inactiveDays" class="text-muted-foreground">
+                    {{ t(key('inactivity'), { days: proposal.plan.inactiveDays }) }}
+                </p>
+                <div v-if="proposal.plan.targets" class="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
+                    <label
+                        v-for="target in proposal.plan.targets"
+                        :key="target.id"
+                        class="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted">
+                        <Checkbox
+                            :model-value="selected.has(target.id)"
+                            :disabled="proposal.running"
+                            @update:model-value="(checked) => toggle(target.id, checked)" />
+                        <span class="break-words">{{ target.name }}</span>
+                    </label>
+                </div>
+            </div>
+            <DialogFooter>
+                <Button variant="outline" :disabled="proposal.running" @click="close(false)">{{
+                    t(key('cancel'))
+                }}</Button>
+                <Button
+                    :variant="proposal.name === 'propose_friend_cleanup' ? 'destructive' : 'default'"
+                    :disabled="proposal.running || (proposal.plan.targets && !selected.size)"
+                    @click="approve">
+                    {{ t(key(proposal.running ? 'applying' : 'apply')) }}
+                </Button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
+</template>
+
+<script setup>
+    import { onBeforeUnmount, ref, watch } from 'vue';
+    import { useI18n } from 'vue-i18n';
+    import { toast } from 'vue-sonner';
+    import { Button } from '@/components/ui/button';
+    import { Checkbox } from '@/components/ui/checkbox';
+    import {
+        Dialog,
+        DialogContent,
+        DialogDescription,
+        DialogFooter,
+        DialogHeader,
+        DialogTitle
+    } from '@/components/ui/dialog';
+    import {
+        approveAnalysisAction,
+        declineAnalysisAction,
+        pendingAnalysisAction as proposal
+    } from '@/services/socialAnalysisActions';
+    import { stopAnalysisMcp } from '@/services/socialAnalysisMcp';
+
+    const { t, te } = useI18n();
+    const key = (name) => `view.tools.social_analysis.actions.${name}`;
+    const selected = ref(new Set());
+    watch(
+        () => proposal.value?.id,
+        () => {
+            selected.value = new Set();
+        }
+    );
+    onBeforeUnmount(() => {
+        close(false);
+        void stopAnalysisMcp().catch(() => {});
+    });
+
+    function accessName(access) {
+        const translation = key(access);
+        return te(translation) ? t(translation) : access;
+    }
+
+    function toggle(id, checked) {
+        if (checked === true) selected.value.add(id);
+        else selected.value.delete(id);
+    }
+
+    function close(open) {
+        if (!open && proposal.value) declineAnalysisAction(proposal.value);
+    }
+
+    async function approve() {
+        const result = await approveAnalysisAction(proposal.value, new Set(selected.value));
+        if (!result) return;
+        if (result.status === 'completed') toast.success(t(key('completed')));
+        else if (result.status === 'partial') toast.warning(t(key('partial'), result));
+        else toast.error(t(key('unsuccessful')));
+    }
+</script>

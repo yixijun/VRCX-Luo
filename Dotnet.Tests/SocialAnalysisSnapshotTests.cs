@@ -100,6 +100,29 @@ public class SocialAnalysisSnapshotTests
         Assert.Equal(3, result.RootElement.GetProperty("rows")[0][0].GetInt64());
     }
 
+    [Fact]
+    public void NewCloudDatasetsCanJoinOnAliasesButCannotIncludeAlbumRows()
+    {
+        using var snapshot = new SocialAnalysisSnapshot("""
+            {"mode":"cloud","tables":{
+                "world_directory":[["world_010203040506",0,1,0,40,2,32]],
+                "world_collection":[["world_010203040506"]],
+                "live_group_rooms":[["group_010203040506","world_010203040506",2]],
+                "public_events":[["event_010203040506","group_010203040506","2026-11-26",3,9]],
+                "play_timeline":[["2026-11-24",3,1,30,0]],
+                "social_counts":[["2026-11-23",2,4]]}}
+            """);
+        using var result = JsonDocument.Parse(snapshot.Query("""
+            SELECT count(*) FROM world_directory JOIN world_collection USING(world_key)
+            JOIN live_group_rooms USING(world_key) JOIN public_events USING(group_key)
+            WHERE quest = 1 AND tag_mask & 32 = 32
+            """));
+        Assert.Equal(1, result.RootElement.GetProperty("rows")[0][0].GetInt64());
+        Assert.Throws<ArgumentException>(() => new SocialAnalysisSnapshot("""
+            {"mode":"cloud","tables":{"screenshot_activity":[["2026-11-24",10,2]]}}
+            """));
+    }
+
     [Theory]
     [InlineData("UPDATE world_activity SET visits=0")]
     [InlineData("DELETE FROM world_activity")]

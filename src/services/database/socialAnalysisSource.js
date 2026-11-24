@@ -1,6 +1,8 @@
 import sqliteService from '../sqlite';
 import { computeUserPrefix } from '../accountDatabaseScope';
 import { watchState } from '../watchState';
+import { analysisDay } from '../socialAnalysisDates';
+import { projectPlayTimeline } from '../socialAnalysisExtra';
 import { dbVars } from './index';
 
 const sourceLimit = 35_000;
@@ -27,7 +29,8 @@ export async function readSocialAnalysisSource(
     range,
     enabled,
     friendIds,
-    signal
+    signal,
+    requestedRange = range
 ) {
     const connection = sqliteService.forScope(account.scope);
     const prefix = computeUserPrefix(account.userId);
@@ -104,5 +107,51 @@ export async function readSocialAnalysisSource(
         ORDER BY created_at DESC, world_id DESC LIMIT @limit`
           )
         : [];
-    return { visits, encounters, friends, favorites, truncated };
+    const extra = { coverage: {} };
+    const requestDates = { '@from': requestedRange.from, '@to': requestedRange.to };
+    if (enabled.timeline) {
+        const locations = await read('playTimeline', `
+            SELECT created_at, time FROM gamelog_location
+            WHERE created_at < @to AND (created_at >= @from OR id = (
+                SELECT id FROM gamelog_location WHERE created_at < @from ORDER BY created_at DESC, id DESC LIMIT 1
+            ))
+            ORDER BY created_at DESC, id DESC LIMIT @limit`, requestDates);
+        extra.playTimeline = projectPlayTimeline(locations, requestedRange);
+        extra.coverage.playTimeline = { status: truncated.includes('playTimeline') ? 'partial' : 'recorded_logs' };
+    }
+    if (enabled.socialCounts) {
+        const history = await read('friendChanges', `
+            SELECT created_at, CASE type WHEN 'Friend' THEN 0 ELSE 1 END
+            FROM ${prefix}_friend_log_history
+            WHERE created_at >= @from AND created_at < @to AND type IN ('Friend', 'Unfriend')
+            ORDER BY created_at DESC, id DESC LIMIT @limit`, requestDates);
+        const notifications = await read('notificationCounts', `
+            SELECT created_at, CASE type
+                WHEN 'group.invite' THEN 2 WHEN 'friendRequest' THEN 3
+                WHEN 'invite' THEN 4 WHEN 'requestInvite' THEN 5 ELSE 6 END
+            FROM (
+                SELECT n.created_at, n.type FROM ${prefix}_notifications n
+                WHERE n.created_at >= @from AND n.created_at < @to AND NOT EXISTS (
+                    SELECT 1 FROM ${prefix}_notifications_v2 v2 WHERE v2.id = n.id
+                )
+                UNION ALL
+                SELECT created_at, type FROM ${prefix}_notifications_v2 WHERE created_at >= @from AND created_at < @to
+            ) ORDER BY created_at DESC LIMIT @limit`, requestDates);
+        const totals = new Map();
+        for (const [when, kind] of [...history, ...notifications]) {
+            const week = new Date(when);
+            if (!Number.isFinite(week.getTime())) continue;
+            week.setDate(week.getDate() - (week.getDay() + 6) % 7);
+            const start = analysisDay(week.getTime());
+            const key = start + kind;
+            if (!totals.has(key)) totals.set(key, [start, kind, 0]);
+            totals.get(key)[2]++;
+        }
+        extra.socialCounts = [...totals.values()];
+        extra.coverage.socialCounts = {
+            status: truncated.some((name) => ['friendChanges', 'notificationCounts'].includes(name))
+                ? 'partial' : 'recorded_logs'
+        };
+    }
+    return { visits, encounters, friends, favorites, truncated, extra };
 }
