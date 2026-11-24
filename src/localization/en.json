@@ -987,6 +987,11 @@
                 "invalid_status": "Each status must fit within {max} characters.",
                 "interval": "Interval (seconds)",
                 "include_playing": "Include the VRChat world player",
+                "include_device_info": "Broadcast device info",
+                "device_preview": "Preview device info",
+                "device_reading": "Reading device info…",
+                "device_hint": "While rotation is running, your hardware models and live usage will appear in the VRChat chatbox.",
+                "device_unavailable": "Could not read device info.",
                 "playing_prefix": "Now playing · ",
                 "rotation_hint": "Rotation sends silently and stops when you quit VRChat or sign out."
             },

@@ -45,6 +45,7 @@ const DOTNET_CAPABILITIES = Object.freeze({
         'GetLastScreenshot',
         'GetLaunchCommand',
         'GetGameProcessStartTime',
+        'GetChatboxDeviceInfo',
         'GetMemoryCleanupSnapshot',
         'GetDashboardActions',
         'SetVrWorkspaceCapture',

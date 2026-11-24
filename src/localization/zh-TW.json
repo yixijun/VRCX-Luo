@@ -805,6 +805,11 @@
                 "invalid_status": "每則狀態最多 {max} 個字元。",
                 "interval": "間隔（秒）",
                 "include_playing": "加入房間播放器標題",
+                "include_device_info": "廣播裝置資訊",
+                "device_preview": "預覽裝置資訊",
+                "device_reading": "正在讀取裝置資訊…",
+                "device_hint": "開始輪播後，裝置型號和即時使用率會顯示在 VRChat 聊天泡泡中。",
+                "device_unavailable": "無法讀取裝置資訊。",
                 "playing_prefix": "正在播放 · ",
                 "rotation_hint": "輪播靜音傳送，離開 VRChat 或登出時停止。"
             },

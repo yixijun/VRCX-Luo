@@ -994,6 +994,11 @@
                 "invalid_status": "每条状态最多 {max} 个字符。",
                 "interval": "间隔（秒）",
                 "include_playing": "加入房间播放器标题",
+                "include_device_info": "广播设备信息",
+                "device_preview": "预览设备信息",
+                "device_reading": "正在读取设备信息…",
+                "device_hint": "开始轮播后，设备型号和实时占用会显示在 VRChat 聊天气泡中。",
+                "device_unavailable": "无法读取设备信息。",
                 "playing_prefix": "正在播放 · ",
                 "rotation_hint": "轮播静音发送，退出 VRChat 或注销时停止。"
             },

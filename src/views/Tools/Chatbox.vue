@@ -72,7 +72,7 @@
                     v-if="chatbox.result"
                     role="status"
                     class="text-xs"
-                    :class="chatbox.result === 'failed' ? 'text-destructive' : 'text-muted-foreground'">
+                    :class="chatbox.result === 'sent' ? 'text-muted-foreground' : 'text-destructive'">
                     {{ t(key(chatbox.result)) }}
                 </p>
 
@@ -115,14 +115,7 @@
                     <Button v-if="chatbox.running" size="sm" variant="outline" @click="chatbox.stopRotation()">{{
                         t(key('stop_rotation'))
                     }}</Button>
-                    <Button
-                        v-else
-                        size="sm"
-                        variant="secondary"
-                        :disabled="!canRotate"
-                        @click="
-                            chatbox.startRotation(statuses, interval, includePlaying ? t(key('playing_prefix')) : '')
-                        ">
+                    <Button v-else size="sm" variant="secondary" :disabled="!canRotate" @click="startRotation">
                         {{ t(key('start_rotation')) }}
                     </Button>
                 </div>
@@ -156,6 +149,35 @@
                         }}</label
                     >
                 </div>
+                <div v-if="supportsDeviceBroadcast" class="space-y-2 rounded-lg border bg-muted/25 p-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="flex items-center gap-2 text-sm font-medium">
+                            <Switch v-model="includeDeviceInfo" :disabled="chatbox.running" />
+                            {{ t(key('include_device_info')) }}
+                        </label>
+                        <Button
+                            v-if="includeDeviceInfo"
+                            variant="outline"
+                            size="sm"
+                            :disabled="loadingDevicePreview"
+                            @click="previewDeviceInfo">
+                            <Monitor />
+                            {{ t(key(loadingDevicePreview ? 'device_reading' : 'device_preview')) }}
+                        </Button>
+                    </div>
+                    <p v-if="includeDeviceInfo" class="text-xs text-muted-foreground">{{ t(key('device_hint')) }}</p>
+                    <template v-if="includeDeviceInfo && !loadingDevicePreview">
+                        <pre
+                            v-if="devicePreview"
+                            class="rounded-md bg-background/75 px-3 py-2 font-mono text-xs wrap-break-word whitespace-pre-wrap"
+                            role="status"
+                            >{{ devicePreview }}</pre
+                        >
+                        <p v-else-if="devicePreview === ''" class="text-xs text-destructive" role="alert">
+                            {{ t(key('device_unavailable')) }}
+                        </p>
+                    </template>
+                </div>
                 <p class="text-xs text-muted-foreground">{{ t(key('rotation_hint')) }}</p>
             </section>
         </div>
@@ -163,7 +185,7 @@
 </template>
 
 <script setup>
-    import { ArrowLeft, Languages, Repeat2, Send, SlidersHorizontal } from 'lucide-vue-next';
+    import { ArrowLeft, Languages, Monitor, Repeat2, Send, SlidersHorizontal } from 'lucide-vue-next';
     import { computed, ref, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useRouter } from 'vue-router';
@@ -190,11 +212,15 @@
     const game = useGameStore();
     const chatbox = useChatboxStore();
     const advanced = useAdvancedSettingsStore();
+    const supportsDeviceBroadcast = WINDOWS;
 
     const message = ref('');
     const rotationText = ref('');
     const interval = ref(15);
     const includePlaying = ref(false);
+    const includeDeviceInfo = ref(false);
+    const loadingDevicePreview = ref(false);
+    const devicePreview = ref(null);
     const showConnection = ref(false);
     const targetLanguage = ref('');
     const translated = ref('');
@@ -219,11 +245,29 @@
             !chatbox.sending &&
             intervalValid.value &&
             !invalidStatus.value &&
-            (statuses.value.length > 0 || includePlaying.value)
+            (statuses.value.length > 0 || includePlaying.value || includeDeviceInfo.value)
     );
     const language = computed(() => targetLanguage.value || advanced.bioLanguage);
 
     watch([draft, language], () => (translated.value = ''));
+
+    function startRotation() {
+        chatbox.startRotation(
+            statuses.value,
+            interval.value,
+            includePlaying.value ? t(key('playing_prefix')) : '',
+            includeDeviceInfo.value
+        );
+    }
+
+    async function previewDeviceInfo() {
+        loadingDevicePreview.value = true;
+        try {
+            devicePreview.value = await chatbox.readDeviceMessage();
+        } finally {
+            loadingDevicePreview.value = false;
+        }
+    }
 
     async function sendDraft() {
         if (!canSend.value) return;

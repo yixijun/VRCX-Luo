@@ -4,6 +4,7 @@ import { reactive } from 'vue';
 import { watchState } from '../../services/watchState';
 import { useGameStore } from '../game';
 import { useGameLogStore } from '../gameLog';
+import { formatChatboxDeviceInfo } from '../chatboxDeviceInfo';
 import {
     isChatboxTextValid,
     normalizeChatboxText,
@@ -19,6 +20,7 @@ vi.mock('worker-timers', () => ({
 
 describe('Chatbox', () => {
     const send = vi.fn();
+    const readDevice = vi.fn();
     let game;
     let gameLog;
     let chatbox;
@@ -26,7 +28,15 @@ describe('Chatbox', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         send.mockReset().mockResolvedValue(true);
-        vi.stubGlobal('AppApi', { SendVrchatChatbox: send });
+        readDevice
+            .mockReset()
+            .mockResolvedValue(
+                JSON.stringify({ cpuName: 'Test CPU', cpuLoad: 15 })
+            );
+        vi.stubGlobal('AppApi', {
+            SendVrchatChatbox: send,
+            GetChatboxDeviceInfo: readDevice
+        });
         game = reactive({ isGameRunning: true });
         gameLog = reactive({ nowPlaying: {} });
         vi.mocked(useGameStore).mockReturnValue(game);
@@ -72,6 +82,7 @@ describe('Chatbox', () => {
             ['Second', 9000, false],
             ['Playing · World song', 9000, false]
         ]);
+        expect(readDevice).not.toHaveBeenCalled();
         watchState.isLoggedIn = false;
         expect(chatbox.running).toBe(false);
         await vi.advanceTimersByTimeAsync(30_000);
@@ -104,5 +115,70 @@ describe('Chatbox', () => {
         chatbox.startRotation(['Status'], 0, '');
         expect(chatbox.running).toBe(false);
         expect(send).not.toHaveBeenCalled();
+    });
+
+    it('previews locally and refreshes device info on each device-only rotation', async () => {
+        await expect(chatbox.readDeviceMessage()).resolves.toBe(
+            'CPU: Test CPU · 15%'
+        );
+        expect(send).not.toHaveBeenCalled();
+
+        chatbox.startRotation([], 3, '', true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).toHaveBeenLastCalledWith(
+            'CPU: Test CPU · 15%',
+            9000,
+            false
+        );
+        readDevice.mockResolvedValue(
+            JSON.stringify({ cpuName: 'Test CPU', cpuLoad: 35 })
+        );
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(send).toHaveBeenLastCalledWith(
+            'CPU: Test CPU · 35%',
+            9000,
+            false
+        );
+        expect(readDevice).toHaveBeenCalledTimes(3);
+    });
+
+    it('drops a sample when rotation is stopped before the sample finishes', async () => {
+        const sample = Promise.withResolvers();
+        readDevice.mockReturnValueOnce(sample.promise);
+        chatbox.startRotation([], 3, '', true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(readDevice).toHaveBeenCalledOnce();
+        chatbox.stopRotation();
+        sample.resolve(JSON.stringify({ cpuLoad: 20 }));
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(send).not.toHaveBeenCalled();
+    });
+
+    it('keeps CPU, GPU and memory data within the Chatbox message limits', () => {
+        const gib = 1024 ** 3;
+        const text = formatChatboxDeviceInfo(
+            {
+                cpuName: ` CPU\0\r\n${'选🙂'.repeat(60)}`,
+                cpuLoad: 0,
+                gpuName: `Graphics ${'🙂'.repeat(60)}`,
+                gpuLoad: 57,
+                vramTotal: 12 * gib,
+                vramUsed: 6 * gib,
+                ramTotal: 32 * gib,
+                ramUsed: 16 * gib
+            },
+            144
+        );
+
+        expect(isChatboxTextValid(text)).toBe(true);
+        expect(text.split('\n')).toHaveLength(4);
+        expect(text).toContain(' · 0%');
+        expect(text).toContain(' · 57%');
+        expect(text).toContain('VRAM: 6.0/12.0 GiB');
+        expect(text).toContain('RAM: 16.0/32.0 GiB');
+        expect(text.isWellFormed()).toBe(true);
+        expect(
+            formatChatboxDeviceInfo({ vramTotal: 12 * gib, gpuLoad: null }, 144)
+        ).toBe('VRAM: —/12.0 GiB');
     });
 });

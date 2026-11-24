@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { onScopeDispose, ref, watch } from 'vue';
 import * as workerTimers from 'worker-timers';
 import { watchState } from '../services/watchState';
+import { formatChatboxDeviceInfo } from './chatboxDeviceInfo';
 import { useGameStore } from './game';
 import { useGameLogStore } from './gameLog';
 
@@ -52,6 +53,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
     const result = ref('');
     let rotation = null;
     let timer = null;
+    let deviceRequest;
 
     function clearRotationTimer() {
         if (timer !== null) workerTimers.clearTimeout(timer);
@@ -107,8 +109,24 @@ export const useChatboxStore = defineStore('Chatbox', () => {
 
     async function sendMessage(text) {
         const sent = await sendPacket(normalizeChatboxText(text), notify.value);
-        if (sent && rotation) scheduleNext(rotation);
+        if (sent && rotation) {
+            rotation.manualRevision++;
+            scheduleNext(rotation);
+        }
         return sent;
+    }
+
+    function readDeviceMessage() {
+        if (!deviceRequest) {
+            deviceRequest = Promise.resolve()
+                .then(() => AppApi.GetChatboxDeviceInfo())
+                .then((json) =>
+                    formatChatboxDeviceInfo(JSON.parse(json), chatboxLimit)
+                )
+                .catch(() => '')
+                .finally(() => (deviceRequest = undefined));
+        }
+        return deviceRequest;
     }
 
     async function rotate(config) {
@@ -121,16 +139,30 @@ export const useChatboxStore = defineStore('Chatbox', () => {
             playing.videoName
                 ? shortenTitle(`${config.titlePrefix}${playing.videoName}`)
                 : '';
-        const messages = title ? [...config.messages, title] : config.messages;
+        const messages = [...config.messages];
+        if (title) messages.push(title);
+        if (config.includeDeviceInfo) messages.push(null);
         if (!sending.value && messages.length) {
             const index = config.index % messages.length;
-            if (await sendPacket(messages[index], false))
-                config.index = (index + 1) % messages.length;
+            const manualRevision = config.manualRevision;
+            const message = messages[index] ?? (await readDeviceMessage());
+            if (rotation !== config || manualRevision !== config.manualRevision)
+                return;
+            if (!sending.value) {
+                if (!message) result.value = 'device_unavailable';
+                if (!message || (await sendPacket(message, false)))
+                    config.index = (index + 1) % messages.length;
+            }
         }
         scheduleNext(config);
     }
 
-    function startRotation(messages, interval, titlePrefix) {
+    function startRotation(
+        messages,
+        interval,
+        titlePrefix,
+        includeDeviceInfo = false
+    ) {
         if (
             rotation ||
             sending.value ||
@@ -138,15 +170,17 @@ export const useChatboxStore = defineStore('Chatbox', () => {
             !watchState.isLoggedIn ||
             !isOscPortValid(port.value) ||
             !isRotationIntervalValid(interval) ||
-            (!messages.length && !titlePrefix) ||
+            (!messages.length && !titlePrefix && !includeDeviceInfo) ||
             !messages.every(isChatboxTextValid)
         )
             return;
         rotation = {
             messages: [...messages],
             titlePrefix,
+            includeDeviceInfo,
             interval,
-            index: 0
+            index: 0,
+            manualRevision: 0
         };
         running.value = true;
         void rotate(rotation);
@@ -169,6 +203,7 @@ export const useChatboxStore = defineStore('Chatbox', () => {
         running,
         sending,
         result,
+        readDeviceMessage,
         sendMessage,
         startRotation,
         stopRotation
