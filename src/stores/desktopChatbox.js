@@ -63,7 +63,7 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
                     : '';
                 success = await window.AppApi.SetDesktopChatboxHotkey(
                     active,
-                    Boolean(advanced.translationApi),
+                    settings.value.translationEnabled,
                     appearance.appLanguage,
                     palette,
                     settings.value.shortcut.key,
@@ -84,7 +84,7 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
         [
             enabled,
             () => watchState.isLoggedIn,
-            () => Boolean(advanced.translationApi),
+            () => settings.value.translationEnabled,
             () => appearance.appLanguage,
             () => settings.value.shortcut.key,
             () => settings.value.shortcut.modifiers,
@@ -121,12 +121,30 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
                 configRepository.getBool(settingKey, false),
                 configRepository.getString(optionsKey, '{}')
             ]);
+            let options;
             try {
-                settings.value = normalizeDesktopChatboxSettings(
-                    JSON.parse(savedOptions)
-                );
+                options = JSON.parse(savedOptions);
             } catch {
                 // A malformed options entry should not disable the existing shortcut.
+            }
+            settings.value = normalizeDesktopChatboxSettings(options);
+            if (typeof options?.translationEnabled !== 'boolean') {
+                try {
+                    const translationEnabled = await configRepository.getBool(
+                        'VRCX_translationAPI',
+                        false
+                    );
+                    settings.value = normalizeDesktopChatboxSettings({
+                        ...settings.value,
+                        translationEnabled
+                    });
+                    await configRepository.setString(
+                        optionsKey,
+                        JSON.stringify(settings.value)
+                    );
+                } catch {
+                    settingsSaveFailed.value = true;
+                }
             }
             enabled.value = Boolean(savedEnabled);
         } catch {
@@ -180,20 +198,33 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
 
         if (operation === 'send')
             return (await useChatboxStore().sendMessage(draft)) ? 'sent' : '';
-        if (operation === 'translate' && advanced.translationApi) {
+        if (operation === 'translate' && settings.value.translationEnabled) {
             const options = settings.value;
-            const translation = await advanced.translateText(
-                draft,
-                options.target === 'inherit'
-                    ? advanced.bioLanguage
-                    : options.target
+            const targets = options.targets.map((target) =>
+                target === 'inherit' ? advanced.bioLanguage : target
             );
-            if (typeof translation !== 'string' || translation.length > 4096)
+            const translations = await Promise.all(
+                targets.map(async (language) => {
+                    const result = await advanced.translateFloatingChatboxText(
+                        draft,
+                        language
+                    );
+                    const text =
+                        typeof result === 'string' && result.length <= 4096
+                            ? normalizeChatboxText(result)
+                            : '';
+                    return { language, text };
+                })
+            );
+            if (
+                !enabled.value ||
+                !watchState.isLoggedIn ||
+                !settings.value.translationEnabled ||
+                translations.some(({ text }) => !text || text.includes('\0'))
+            )
                 return '';
-            const translated = normalizeChatboxText(translation);
-            if (!translated || translated.includes('\0')) return '';
             const formatted = normalizeChatboxText(
-                formatDesktopChatboxTranslation(draft, translated, options)
+                formatDesktopChatboxTranslation(draft, translations, options)
             );
             return formatted.length <= 4096 ? formatted : '';
         }

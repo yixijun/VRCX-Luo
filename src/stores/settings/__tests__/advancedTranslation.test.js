@@ -123,6 +123,22 @@ it('keeps normal translation disabled while reporting test failures once to the 
     expect(mocks.error).not.toHaveBeenCalled();
 });
 
+it('uses the configured provider and the popup target even when profile translation is disabled', async () => {
+    const store = useAdvancedSettingsStore();
+    store.translationApiType = 'openai';
+    store.translationApiPrompt = 'Keep the original tone.';
+    mocks.execute.mockResolvedValue({
+        status: 200,
+        data: JSON.stringify({ choices: [{ message: { content: 'Bonjour' } }] })
+    });
+
+    await expect(store.translateFloatingChatboxText('Hello', 'fr')).resolves.toBe('Bonjour');
+    const request = JSON.parse(mocks.execute.mock.lastCall[0].body);
+    expect(request.messages[0].content).toContain('Keep the original tone.');
+    expect(request.messages[0].content).toContain('into fr.');
+    expect(store.translationApi).toBe(false);
+});
+
 it('distinguishes an invalid endpoint, an unreachable service and an unusable response', async () => {
     const store = useAdvancedSettingsStore();
     const draft = { type: 'openai', endpoint: 'missing-scheme.test/v1' };

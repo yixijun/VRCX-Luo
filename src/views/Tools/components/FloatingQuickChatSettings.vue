@@ -39,23 +39,33 @@
                     <h3 class="text-sm font-medium">{{ t(key('translation')) }}</h3>
                     <p class="text-xs text-muted-foreground">{{ t(key('translation_hint')) }}</p>
                 </div>
-                <Button size="sm" variant="outline" @click="translationDialog = true">
+                <Button size="sm" variant="outline" @click="openTranslationSettings">
                     {{ t(key('configure_provider')) }}
                 </Button>
             </div>
             <label class="flex items-center gap-2 text-sm">
-                <Switch :model-value="advanced.translationApi" @update:model-value="advanced.setTranslationApi()" />
-                {{ t(key('enable_translation_service')) }}
+                <Switch
+                    :model-value="chatbox.settings.translationEnabled"
+                    :disabled="!chatbox.ready"
+                    @update:model-value="chatbox.updateSettings({ translationEnabled: $event })" />
+                {{ t(key('enable_popup_translation')) }}
             </label>
             <div class="grid gap-3 sm:grid-cols-2">
-                <div class="grid gap-1.5">
-                    <label for="quick-chat-target" class="text-xs font-medium">{{ t(key('target_language')) }}</label>
+                <div class="grid min-w-0 gap-1.5">
+                    <label for="quick-chat-target" class="text-xs font-medium">{{ t(key('target_languages')) }}</label>
                     <Select
-                        :model-value="chatbox.settings.target"
+                        :model-value="chatbox.settings.targets"
                         :disabled="!chatbox.ready"
-                        @update:model-value="chatbox.updateSettings({ target: $event })">
-                        <SelectTrigger id="quick-chat-target" class="w-full">
-                            <SelectValue />
+                        multiple
+                        @update:model-value="updateTargets">
+                        <SelectTrigger
+                            id="quick-chat-target"
+                            class="w-full"
+                            :title="targetLabel"
+                            aria-describedby="quick-chat-target-hint">
+                            <SelectValue>
+                                <span class="truncate">{{ targetLabel }}</span>
+                            </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="inherit">{{ t(key('inherit_language')) }}</SelectItem>
@@ -64,8 +74,11 @@
                             </SelectItem>
                         </SelectContent>
                     </Select>
+                    <p id="quick-chat-target-hint" class="text-xs text-muted-foreground">
+                        {{ t(key('target_languages_hint')) }}
+                    </p>
                 </div>
-                <div class="grid gap-1.5">
+                <div class="grid self-start gap-1.5">
                     <label for="quick-chat-format" class="text-xs font-medium">{{ t(key('output_format')) }}</label>
                     <Select
                         :model-value="chatbox.settings.format"
@@ -92,7 +105,13 @@
                     aria-describedby="quick-chat-template-hint" />
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <p id="quick-chat-template-hint" class="text-xs text-muted-foreground">
-                        {{ t(key('template_hint'), { original: '{original}', translation: '{translation}' }) }}
+                        {{
+                            t(key('template_hint'), {
+                                original: '{original}',
+                                translation: '{translation}',
+                                language: '{translation:en}'
+                            })
+                        }}
                     </p>
                     <Button
                         size="sm"
@@ -126,14 +145,13 @@
         <p v-if="chatbox.settingsSaveFailed" role="status" class="text-xs text-destructive">
             {{ t(key('settings_save_failed')) }}
         </p>
-
-        <TranslationApiDialog v-if="translationDialog" v-model:isTranslationApiDialogVisible="translationDialog" />
     </section>
 </template>
 
 <script setup>
-    import { computed, defineAsyncComponent, ref, watch } from 'vue';
+    import { computed, ref, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
+    import { useRouter } from 'vue-router';
     import { Button } from '@/components/ui/button';
     import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Switch } from '@/components/ui/switch';
@@ -146,11 +164,12 @@
         desktopChatboxFormats,
         formatDesktopChatboxShortcut,
         formatDesktopChatboxTranslation,
-        readDesktopChatboxShortcut
+        readDesktopChatboxShortcut,
+        validDesktopChatboxTemplate
     } from '@/stores/desktopChatboxSettings';
 
-    const TranslationApiDialog = defineAsyncComponent(() => import('../../Settings/dialogs/TranslationApiDialog.vue'));
     const { t } = useI18n();
+    const router = useRouter();
     const key = (label) => `view.tools.floating_windows.${label}`;
     const chatbox = useDesktopChatboxStore();
     const advanced = useAdvancedSettingsStore();
@@ -166,12 +185,20 @@
     ];
     const recording = ref(null);
     const invalidShortcut = ref(null);
-    const translationDialog = ref(false);
     const template = ref('');
-    const validTemplate = computed(() => template.value.includes('{translation}') && !template.value.includes('\0'));
-    const templatePreview = computed(() =>
-        formatDesktopChatboxTranslation('你好！', 'Hello!', { format: 'custom', template: template.value })
+    const validTemplate = computed(() => validDesktopChatboxTemplate(template.value));
+    const targetLabel = computed(() =>
+        chatbox.settings.targets
+            .map((language) => (language === 'inherit' ? t(key('inherit_language')) : getLanguageName(language)))
+            .join(', ')
     );
+    const templatePreview = computed(() => {
+        const translations = chatbox.settings.targets.map((target) => {
+            const language = target === 'inherit' ? advanced.bioLanguage : target;
+            return { language, text: t(key('sample_translation'), { language: getLanguageName(language) }) };
+        });
+        return formatDesktopChatboxTranslation('你好！', translations, { format: 'custom', template: template.value });
+    });
     watch(
         () => chatbox.settings.template,
         (value) => {
@@ -179,6 +206,16 @@
         },
         { immediate: true }
     );
+
+    function openTranslationSettings() {
+        return router.push({ name: 'settings', query: { tab: 'integrations', item: 'translation-api' } });
+    }
+
+    function updateTargets(targets) {
+        const reset = targets.includes('inherit') && !chatbox.settings.targets.includes('inherit');
+        const languages = reset ? ['inherit'] : targets.filter((target) => target !== 'inherit');
+        return chatbox.updateSettings({ targets: languages.length ? languages : ['inherit'] });
+    }
 
     function startRecording(field) {
         invalidShortcut.value = null;

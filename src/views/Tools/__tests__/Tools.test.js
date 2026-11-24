@@ -21,7 +21,8 @@ const desktopChatbox = reactive({
     settings: {
         shortcut: { key: 89, modifiers: 0 },
         sendShortcut: { key: 13, modifiers: 2 },
-        target: 'inherit',
+        translationEnabled: true,
+        targets: ['inherit'],
         format: 'translation',
         template: '{original}\n{translation}',
         autoSize: true
@@ -43,7 +44,9 @@ vi.mock('vue-router', async (importOriginal) => {
 });
 
 vi.mock('vue-i18n', () => ({
-    useI18n: () => ({ t: (key) => key })
+    useI18n: () => ({
+        t: (key, values) => key.endsWith('.sample_translation') ? values.language : key
+    })
 }));
 
 vi.mock('pinia', async (importOriginal) => {
@@ -58,7 +61,7 @@ vi.mock('../../../stores', () => ({
     useFriendStore: () => ({ friends }),
     useGalleryStore: () => ({ showGalleryPage }),
     useToolsStore: () => ({ openDialog }),
-    useAdvancedSettingsStore: () => ({ showVRChatConfig, translationApi: false, setTranslationApi: vi.fn() }),
+    useAdvancedSettingsStore: () => ({ showVRChatConfig, bioLanguage: 'en' }),
     useLaunchStore: () => ({ showLaunchOptions }),
     useVrcxStore: () => ({ showRegistryBackupDialog })
 }));
@@ -268,11 +271,29 @@ describe('FloatingWindows.vue', () => {
         const wrapper = mount(FloatingWindows);
         await wrapper.get('[data-slot="collapsible-trigger"]').trigger('click');
         await wrapper.get('#quick-chat-template').setValue('【{translation}】\n{original}');
-        expect(wrapper.text()).toContain('【Hello!】');
+        expect(wrapper.text()).toContain('【English (en)】');
         const apply = wrapper.findAll('button').find((button) => button.text() === 'view.tools.floating_windows.apply_template');
         await apply.trigger('click');
         expect(desktopChatbox.updateSettings).toHaveBeenCalledExactlyOnceWith({
             format: 'custom', template: '【{translation}】\n{original}'
+        });
+        wrapper.unmount();
+    });
+
+    test('toggles translation for the popup and navigates to the integration setting', async () => {
+        const wrapper = mount(FloatingWindows);
+        await wrapper.get('[data-slot="collapsible-trigger"]').trigger('click');
+        const toggle = wrapper.findAll('[role="switch"]').find(
+            (node) => node.element.parentElement.textContent.includes('enable_popup_translation')
+        );
+        await toggle.trigger('click');
+        expect(desktopChatbox.updateSettings).toHaveBeenCalledExactlyOnceWith({ translationEnabled: false });
+        expect(desktopChatbox.setEnabled).not.toHaveBeenCalled();
+
+        const configure = wrapper.findAll('button').find((button) => button.text().endsWith('.configure_provider'));
+        await configure.trigger('click');
+        expect(push).toHaveBeenCalledExactlyOnceWith({
+            name: 'settings', query: { tab: 'integrations', item: 'translation-api' }
         });
         wrapper.unmount();
     });

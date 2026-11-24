@@ -1002,9 +1002,10 @@
                 "invalid_shortcut": "这个按键组合不可用，请换一个。",
                 "translation": "翻译设置",
                 "translation_hint": "使用主程序的 Google 翻译或 OpenAI 兼容服务。点「翻译」后才会将草稿发给该服务。",
-                "configure_provider": "配置翻译服务",
-                "enable_translation_service": "启用主程序的翻译服务",
-                "target_language": "浮窗翻译目标语言",
+                "configure_provider": "前往翻译服务设置",
+                "enable_popup_translation": "启用浮窗翻译",
+                "target_languages": "翻译目标语言",
+                "target_languages_hint": "可多选，译文按选择顺序输出。",
                 "inherit_language": "跟随主程序",
                 "output_format": "翻译后的输出格式",
                 "formats": {
@@ -1014,7 +1015,8 @@
                     "custom": "自定义模板"
                 },
                 "template": "输出模板",
-                "template_hint": "用 {original} 插入原文，{translation} 插入译文。模板需包含译文占位符。",
+                "template_hint": "用 {original} 插入原文，{translation} 插入全部译文，或用 {language} 插入指定语言的译文。",
+                "sample_translation": "{language}译文",
                 "apply_template": "使用自定义模板",
                 "template_preview": "示例预览",
                 "auto_size": "自动调整浮窗大小",

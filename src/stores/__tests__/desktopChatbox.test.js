@@ -34,9 +34,8 @@ vi.mock('../game', () => ({ useGameStore: vi.fn() }));
 vi.mock('../gameLog', () => ({ useGameLogStore: vi.fn() }));
 vi.mock('../settings/advanced', () => ({
     useAdvancedSettingsStore: () => ({
-        translationApi: true,
         bioLanguage: 'ja',
-        translateText: mocks.translate
+        translateFloatingChatboxText: mocks.translate
     })
 }));
 vi.mock('../settings/appearance', () => ({
@@ -48,7 +47,7 @@ describe('desktop Chatbox', () => {
 
     beforeEach(() => {
         vi.resetAllMocks();
-        mocks.getBool.mockResolvedValue(false);
+        mocks.getBool.mockImplementation(async (key) => key === 'VRCX_translationAPI');
         mocks.getString.mockResolvedValue('{}');
         mocks.configureHost.mockResolvedValue(true);
         mocks.readColors.mockReturnValue({
@@ -122,6 +121,7 @@ describe('desktop Chatbox', () => {
 
     it('refreshes the native palette when the app theme or its stylesheet changes', async () => {
         watchState.isLoggedIn = true;
+        await store.init();
         await store.setEnabled(true);
         await nextTick();
         mocks.readColors.mockReturnValue({
@@ -172,6 +172,7 @@ describe('desktop Chatbox', () => {
 
     it('returns a translation without sending it until explicitly requested', async () => {
         watchState.isLoggedIn = true;
+        await store.init();
         await store.setEnabled(true);
         mocks.translate.mockResolvedValue('こんにちは');
         mocks.send.mockResolvedValue(true);
@@ -190,9 +191,13 @@ describe('desktop Chatbox', () => {
         watchState.isLoggedIn = true;
         mocks.getBool.mockResolvedValue(true);
         mocks.getString.mockResolvedValue(
-            '{"shortcut":{"key":75,"modifiers":3},"autoSize":false}'
+            '{"shortcut":{"key":75,"modifiers":3},"autoSize":false,"target":"ja"}'
         );
         await store.init();
+        expect(JSON.parse(mocks.setString.mock.lastCall[1])).toMatchObject({
+            translationEnabled: true,
+            targets: ['ja']
+        });
         await vi.waitFor(() =>
             expect(mocks.configureHost).toHaveBeenLastCalledWith(
                 true,
@@ -241,7 +246,8 @@ describe('desktop Chatbox', () => {
             watchState.isLoggedIn = true;
             await store.setEnabled(true);
             await store.updateSettings({
-                target: 'en',
+                translationEnabled: true,
+                targets: ['en'],
                 format,
                 template: 'EN: {translation} / {original}'
             });
@@ -253,6 +259,48 @@ describe('desktop Chatbox', () => {
             expect(mocks.send).not.toHaveBeenCalled();
         }
     );
+
+    it('keeps an explicitly disabled popup translation off after loading legacy global settings', async () => {
+        watchState.isLoggedIn = true;
+        mocks.getString.mockResolvedValue('{"translationEnabled":false}');
+        await store.init();
+        await store.setEnabled(true);
+        await vi.waitFor(() =>
+            expect(mocks.configureHost).toHaveBeenLastCalledWith(
+                true, false, 'zh-CN', expect.any(String), 89, 0, true, 13, 2
+            )
+        );
+        await expect(store.run('translate', '你好')).resolves.toBe('');
+        expect(mocks.translate).not.toHaveBeenCalled();
+        expect(mocks.getBool).not.toHaveBeenCalledWith('VRCX_translationAPI', false);
+    });
+
+    it('combines several translations in selection order for preview', async () => {
+        watchState.isLoggedIn = true;
+        await store.setEnabled(true);
+        await store.updateSettings({
+            translationEnabled: true,
+            targets: ['ja', 'en', 'ja'],
+            format: 'original-first'
+        });
+        mocks.translate.mockImplementation(async (_, language) =>
+            language === 'ja' ? 'こんにちは' : 'Hello'
+        );
+        await expect(store.run('translate', '你好')).resolves.toBe(
+            '你好\nこんにちは\nHello'
+        );
+        expect(mocks.translate.mock.calls).toEqual([['你好', 'ja'], ['你好', 'en']]);
+        expect(mocks.send).not.toHaveBeenCalled();
+
+        await store.updateSettings({
+            format: 'custom',
+            template: '{translation:en} / {translation:ja}'
+        });
+        await expect(store.run('translate', '你好')).resolves.toBe('Hello / こんにちは');
+
+        mocks.translate.mockResolvedValueOnce(null);
+        await expect(store.run('translate', '你好')).resolves.toBe('');
+    });
 
     it('ignores requests when disabled or logged out', async () => {
         watchState.isLoggedIn = true;

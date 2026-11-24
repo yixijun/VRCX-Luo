@@ -10,7 +10,8 @@ export const desktopChatboxFormats = [
 export const desktopChatboxDefaults = Object.freeze({
     shortcut: Object.freeze({ key: 89, modifiers: 0 }),
     sendShortcut: Object.freeze({ key: 13, modifiers: 2 }),
-    target: 'inherit',
+    translationEnabled: false,
+    targets: Object.freeze(['inherit']),
     format: 'translation',
     template: '{original}\n{translation}',
     autoSize: true
@@ -69,7 +70,26 @@ export function formatDesktopChatboxShortcut({ key, modifiers }) {
     return names.join('+');
 }
 
+const translationToken = /\{translation(?::([\w-]+))?\}/g;
+
+export function validDesktopChatboxTemplate(template) {
+    return (
+        typeof template === 'string' &&
+        template.length <= 500 &&
+        !template.includes('\0') &&
+        Array.from(template.matchAll(translationToken)).some(
+            ([, language]) => !language || languageCodes.includes(language)
+        )
+    );
+}
+
 export function normalizeDesktopChatboxSettings(value) {
+    const targets = Array.isArray(value?.targets)
+        ? value.targets
+        : [value?.target];
+    const explicitTargets = [
+        ...new Set(targets.filter((target) => languageCodes.includes(target)))
+    ];
     return {
         shortcut: validDesktopChatboxShortcut(value?.shortcut)
             ? { key: value.shortcut.key, modifiers: value.shortcut.modifiers }
@@ -80,19 +100,16 @@ export function normalizeDesktopChatboxSettings(value) {
                   modifiers: value.sendShortcut.modifiers
               }
             : desktopChatboxDefaults.sendShortcut,
-        target: languageCodes.includes(value?.target)
-            ? value.target
-            : desktopChatboxDefaults.target,
+        translationEnabled: value?.translationEnabled === true,
+        targets: explicitTargets.length
+            ? explicitTargets
+            : desktopChatboxDefaults.targets,
         format: desktopChatboxFormats.includes(value?.format)
             ? value.format
             : desktopChatboxDefaults.format,
-        template:
-            typeof value?.template === 'string' &&
-            value.template.length <= 500 &&
-            !value.template.includes('\0') &&
-            value.template.includes('{translation}')
-                ? value.template
-                : desktopChatboxDefaults.template,
+        template: validDesktopChatboxTemplate(value?.template)
+            ? value.template
+            : desktopChatboxDefaults.template,
         autoSize:
             typeof value?.autoSize === 'boolean'
                 ? value.autoSize
@@ -102,9 +119,10 @@ export function normalizeDesktopChatboxSettings(value) {
 
 export function formatDesktopChatboxTranslation(
     original,
-    translation,
+    translations,
     settings
 ) {
+    const translation = translations.map(({ text }) => text).join('\n');
     switch (settings.format) {
         case 'original-first':
             return `${original}\n${translation}`;
@@ -112,8 +130,13 @@ export function formatDesktopChatboxTranslation(
             return `${translation}\n${original}`;
         case 'custom':
             return settings.template.replace(
-                /\{(original|translation)\}/g,
-                (_, token) => (token === 'original' ? original : translation)
+                /\{(?:(original)|translation(?::([\w-]+))?)\}/g,
+                (placeholder, isOriginal, language) => {
+                    if (isOriginal) return original;
+                    if (!language) return translation;
+                    if (!languageCodes.includes(language)) return placeholder;
+                    return translations.find((result) => result.language === language)?.text ?? '';
+                }
             );
         default:
             return translation;

@@ -926,6 +926,18 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         return requestTranslation(text, targetLang, overrides, true);
     }
 
+    async function translateFloatingChatboxText(text, targetLang) {
+        const customPrompt = translationApiPrompt.value.trim();
+        const overrides = customPrompt
+            ? { prompt: `${customPrompt}\n\nTranslate the user message into ${targetLang}. Only return the translated text.` }
+            : undefined;
+        try {
+            return await requestTranslation(text, targetLang, overrides, true);
+        } catch {
+            return null;
+        }
+    }
+
     async function requestTranslation(text, targetLang, overrides, quiet = false) {
         const provider =
             overrides?.type || translationApiType.value || 'google';
@@ -1303,6 +1315,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         handleSetAppLauncherSettings,
         lookupYouTubeVideo,
         translateText,
+        translateFloatingChatboxText,
         testTranslation,
         fetchAvailableModels,
         resetUGCFolder,

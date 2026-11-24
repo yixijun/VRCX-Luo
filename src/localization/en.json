@@ -995,9 +995,10 @@
                 "invalid_shortcut": "This key combination is unavailable. Choose another.",
                 "translation": "Translation settings",
                 "translation_hint": "Uses the main app’s Google or OpenAI-compatible service. Only pressing Translate sends your draft to that service.",
-                "configure_provider": "Configure translation service",
-                "enable_translation_service": "Enable the main app’s translation service",
-                "target_language": "Popup target language",
+                "configure_provider": "Open translation service settings",
+                "enable_popup_translation": "Enable popup translation",
+                "target_languages": "Target languages",
+                "target_languages_hint": "Select one or more languages. Translations appear in the order you select them.",
                 "inherit_language": "Follow app setting",
                 "output_format": "Translation output format",
                 "formats": {
@@ -1007,7 +1008,8 @@
                     "custom": "Custom template"
                 },
                 "template": "Output template",
-                "template_hint": "Use {original} for the source and {translation} for the translation. Include the translation placeholder.",
+                "template_hint": "Use {original} for the source, {translation} for all translations, or a token like {language} for a specific language.",
+                "sample_translation": "{language} translation",
                 "apply_template": "Use custom template",
                 "template_preview": "Example preview",
                 "auto_size": "Resize popup automatically",

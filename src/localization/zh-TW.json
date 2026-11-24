@@ -813,9 +813,10 @@
                 "invalid_shortcut": "這個按鍵組合無法使用，請換一個。",
                 "translation": "翻譯設定",
                 "translation_hint": "使用主程式的 Google 翻譯或 OpenAI 相容服務。按「翻譯」後才會將草稿傳送給該服務。",
-                "configure_provider": "設定翻譯服務",
-                "enable_translation_service": "啟用主程式的翻譯服務",
-                "target_language": "浮動視窗翻譯目標語言",
+                "configure_provider": "前往翻譯服務設定",
+                "enable_popup_translation": "啟用浮動視窗翻譯",
+                "target_languages": "翻譯目標語言",
+                "target_languages_hint": "可複選，譯文依選取順序輸出。",
                 "inherit_language": "跟隨主程式",
                 "output_format": "翻譯後的輸出格式",
                 "formats": {
@@ -825,7 +826,8 @@
                     "custom": "自訂範本"
                 },
                 "template": "輸出範本",
-                "template_hint": "用 {original} 插入原文，{translation} 插入譯文。範本須包含譯文預留位置。",
+                "template_hint": "用 {original} 插入原文，{translation} 插入全部譯文，或用 {language} 插入指定語言的譯文。",
+                "sample_translation": "{language}譯文",
                 "apply_template": "使用自訂範本",
                 "template_preview": "範例預覽",
                 "auto_size": "自動調整浮動視窗大小",
