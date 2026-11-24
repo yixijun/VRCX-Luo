@@ -50,6 +50,7 @@
     import { chooseVrUploadFiles } from './services/vrWorkspaceFilePicker';
     console.log(`isLinux: ${LINUX}`);
 
+    import { useDesktopChatboxStore } from './stores/desktopChatbox';
     const isMacOS = computed(() => navigator.platform.includes('Mac'));
 
     const theme = computed(() => {
@@ -62,13 +63,15 @@
 
     if (typeof window !== 'undefined') {
         window.$pinia = store;
+    const desktopChatbox = useDesktopChatboxStore();
         window.closeVrWorkspace = () => setVrWorkspaceActive(false);
         window.chooseVrUploadFiles = chooseVrUploadFiles;
         // Bridge: attach coordinator functions to store for C# IPC callbacks
         window.$bridge = {
             updateIsGameRunning: runUpdateIsGameRunningFlow,
             updateIsHmdAfk: runUpdateIsHmdAfkFlow,
-            addGameLogEvent
+            addGameLogEvent,
+            runDesktopChatbox: desktopChatbox.run
         };
         store.game.updateIsGameRunning = runUpdateIsGameRunningFlow;
         store.game.updateIsHmdAfk = runUpdateIsHmdAfkFlow;
@@ -84,6 +87,7 @@
         await store.auth.migrateStoredUsers();
         store.auth.autoLoginAfterMounted();
         store.vrcx.checkAutoBackupRestoreVrcRegistry();
+        void desktopChatbox.init();
         runCheckVRChatDebugLoggingFlow();
     });
 </script>

@@ -1,0 +1,166 @@
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using CefSharp;
+
+namespace VRCX;
+
+internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
+{
+    private const int HotkeyMessage = 0x0312;
+    private const int HotkeyId = 0x5659;
+    private const uint ForegroundEvent = 0x0003;
+    private const uint NoRepeat = 0x4000;
+    private readonly IntPtr ownerHandle = owner.Handle;
+    private ForegroundChanged foregroundChanged;
+    private IntPtr foregroundHook;
+    private bool registered;
+    private bool canTranslate;
+    private string language;
+    private DesktopChatboxWindow composer;
+
+    internal bool Configure(bool enabled, bool translationAvailable, string appLanguage)
+    {
+        if (!enabled)
+        {
+            Dispose();
+            return true;
+        }
+
+        canTranslate = translationAvailable;
+        language = appLanguage;
+        if (foregroundHook != IntPtr.Zero)
+            return true;
+
+        foregroundChanged = (_, _, _, _, _, _, _) => UpdateRegistration();
+        // Observe foreground changes out of process. Only the single chatbox shortcut is registered.
+        foregroundHook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, foregroundChanged, 0, 0, 0);
+        if (foregroundHook == IntPtr.Zero)
+        {
+            foregroundChanged = null;
+            return false;
+        }
+
+        UpdateRegistration();
+        return true;
+    }
+
+    private void UpdateRegistration()
+    {
+        if (foregroundHook == IntPtr.Zero)
+            return;
+        var shouldRegister = IsVrchatMainWindow(GetForegroundWindow());
+        if (shouldRegister && !registered)
+            registered = RegisterHotKey(ownerHandle, HotkeyId, NoRepeat, (uint)Keys.Y);
+        else if (!shouldRegister)
+            Unregister();
+    }
+
+    internal bool HandleMessage(Message message)
+    {
+        if (message.Msg != HotkeyMessage || message.WParam.ToInt64() != HotkeyId)
+            return false;
+
+        var gameWindow = GetForegroundWindow();
+        if (!registered || !IsVrchatMainWindow(gameWindow) ||
+            owner.Browser?.CanExecuteJavascriptInMainFrame != true || owner.Browser.IsLoading)
+            return true;
+
+        Unregister();
+        if (composer is not null)
+        {
+            composer.ShowForGame();
+            return true;
+        }
+
+        var window = new DesktopChatboxWindow(
+            language,
+            canTranslate,
+            RunInRenderer,
+            Screen.FromHandle(gameWindow).WorkingArea);
+        composer = window;
+        var returnToGame = false;
+        window.FormClosing += (_, _) => returnToGame = GetForegroundWindow() == window.Handle;
+        window.FormClosed += (_, _) =>
+        {
+            composer = null;
+            if (foregroundHook == IntPtr.Zero)
+                return;
+            if (returnToGame && IsVrchatMainWindow(gameWindow))
+                SetForegroundWindow(gameWindow);
+            UpdateRegistration();
+        };
+        window.ShowForGame();
+        return true;
+    }
+
+    private async Task<string> RunInRenderer(string operation, string text)
+    {
+        if (owner.Browser?.CanExecuteJavascriptInMainFrame != true || owner.Browser.IsLoading)
+            return null;
+
+        var arguments = $"{JsonSerializer.Serialize(operation)}, {JsonSerializer.Serialize(text)}";
+        var response = await owner.Browser.EvaluateScriptAsPromiseAsync(
+            $"return window.$bridge?.runDesktopChatbox({arguments});", timeout: TimeSpan.FromSeconds(30));
+        return response.Success ? response.Result as string : null;
+    }
+
+    private static bool IsVrchatMainWindow(IntPtr window)
+    {
+        if (window == IntPtr.Zero || WinApi.GetWindowThreadProcessId(window, out var processId) == 0)
+            return false;
+        try
+        {
+            using var process = Process.GetProcessById((int)processId);
+            return process.ProcessName.Equals("VRChat", StringComparison.OrdinalIgnoreCase) &&
+                   process.MainWindowHandle == window;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private void Unregister()
+    {
+        if (!registered)
+            return;
+        UnregisterHotKey(ownerHandle, HotkeyId);
+        registered = false;
+    }
+
+    public void Dispose()
+    {
+        Unregister();
+        if (foregroundHook != IntPtr.Zero)
+        {
+            UnhookWinEvent(foregroundHook);
+            foregroundHook = IntPtr.Zero;
+            foregroundChanged = null;
+        }
+        composer?.Close();
+    }
+
+    private delegate void ForegroundChanged(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint eventThread, uint eventTime);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr window, int id);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, ForegroundChanged callback, uint processId, uint threadId, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWinEvent(IntPtr hook);
+}
