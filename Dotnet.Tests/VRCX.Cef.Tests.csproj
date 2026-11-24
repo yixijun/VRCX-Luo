@@ -20,6 +20,7 @@
     <Compile Include="..\Dotnet\AccountDatabaseStorage.cs" Link="AccountDatabaseStorage.cs" />
     <Compile Include="..\Dotnet\GameLogOwnership.cs" Link="GameLogOwnership.cs" />
     <Compile Include="..\Dotnet\GameLogLaunchMode.cs" Link="GameLogLaunchMode.cs" />
+    <Compile Include="..\Dotnet\VrchatChatbox.cs" Link="VrchatChatbox.cs" />
     <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotAlbum.cs" Link="ScreenshotAlbum.cs" />
     <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotAlbumFavorites.cs" Link="ScreenshotAlbumFavorites.cs" />
     <Compile Include="..\Dotnet\ScreenshotMetadata\ScreenshotPreview.cs" Link="ScreenshotPreview.cs" />

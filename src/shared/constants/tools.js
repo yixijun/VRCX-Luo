@@ -9,6 +9,16 @@ const toolCategories = [
 
 const toolDefinitions = [
     {
+        key: 'chatbox',
+        category: 'other',
+        iconKey: 'message-square',
+        navIcon: 'ri-chat-3-line',
+        titleKey: 'view.tools.chatbox.title',
+        descriptionKey: 'view.tools.chatbox.description',
+        navEligible: true,
+        action: { type: 'route', routeName: 'chatbox' }
+    },
+    {
         key: 'screenshot-album',
         category: 'image',
         iconKey: 'image',

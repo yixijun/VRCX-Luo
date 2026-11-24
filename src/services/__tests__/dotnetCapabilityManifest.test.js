@@ -59,6 +59,13 @@ describe('dotnet capability manifest', () => {
         expect(() => call('GetScreenshotAlbumZipProgress', ['job-id'])).not.toThrow();
     });
 
+    it('accepts only text, a port number, and a sound flag for Chatbox', () => {
+        const send = (args) => assertAllowedDotNetCall('AppApiElectron', 'SendVrchatChatbox', args);
+        expect(() => send(['你好', 9000, false])).not.toThrow();
+        expect(() => send(['你好', '9000', false])).toThrow();
+        expect(() => send(['你好', 9000, false, 'example.com'])).toThrow();
+    });
+
     it('allows known methods and rejects arbitrary method names', () => {
         expect(isAllowedDotNetMethod('AppApiElectron', 'GetVersion')).toBe(
             true

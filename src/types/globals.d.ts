@@ -386,6 +386,7 @@ declare global {
         ): Promise<string>;
         ExportScreenshotAlbumZip(photoIdsJson: string, destination: string, jobId: string): Promise<string>;
         GetScreenshotAlbumZipProgress(jobId: string): Promise<number>;
+        SendVrchatChatbox(message: string, port: number, notify: boolean): Promise<boolean>;
         FindScreenshotsBySearch(
             searchQuery: string,
             searchType?: number

@@ -128,6 +128,12 @@ const routes = [
             },
             { path: 'tools', name: 'tools', component: Tools },
             {
+                path: 'tools/chatbox',
+                name: 'chatbox',
+                component: () => import('./../views/Tools/Chatbox.vue'),
+                meta: { navKeys: ['tool-chatbox', 'tools'] }
+            },
+            {
                 path: 'tools/screenshot-album',
                 name: 'screenshot-album',
                 component: () => import('./../views/Tools/ScreenshotAlbum.vue'),
