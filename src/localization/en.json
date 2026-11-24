@@ -1201,7 +1201,7 @@
                     "auto_accept_invite_statuses_placeholder": "All Statuses",
                     "workflow": {
                         "title": "Status Rules",
-                        "priority_hint": "Checks enabled rules from top to bottom. The first match wins. If no rule matches, your status stays the same.",
+                        "priority_hint": "Runs the first enabled rule that meets all its conditions. Your status stays the same if none match.",
                         "loading": "Loading status rules…",
                         "empty": "No rules yet.",
                         "add_rule": "Add Rule",
@@ -1209,7 +1209,6 @@
                         "rule_enabled": "Enable rule",
                         "delete_rule": "Delete rule",
                         "condition_heading": "If",
-                        "all_conditions": "All conditions must match",
                         "presence": "Who Is in the Instance",
                         "any_presence": "Any Presence",
                         "with_others": "Other players are present",

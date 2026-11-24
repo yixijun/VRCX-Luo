@@ -106,17 +106,13 @@ vi.mock('@/components/ui/input', () => ({
     Input: { template: '<input />' }
 }));
 
-vi.mock('../../../Settings/components/SimpleSwitch.vue', () => ({
-    default: {
-        props: ['label'],
-        emits: ['change'],
-        template:
-            '<div data-testid="simple-switch" :data-label="label"><button class="emit-true" @click="$emit(\'change\', true)" /><button class="emit-false" @click="$emit(\'change\', false)" /></div>'
-    }
+vi.mock('@/components/ui/tooltip', () => ({
+    TooltipWrapper: { template: '<div><slot /></div>' }
 }));
 
 import AutoChangeStatusDialog from '../AutoChangeStatusDialog.vue';
 import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 
 const autoStateWorkflow = ref(null);
 const savedRule = {
@@ -143,7 +139,9 @@ function addButton(wrapper) {
 }
 
 function saveButton(wrapper) {
-    return wrapper.get('footer button');
+    return wrapper
+        .findAll('footer button')
+        .find((button) => button.text().endsWith('workflow.save'));
 }
 
 function ruleCards(wrapper) {
@@ -179,21 +177,17 @@ describe('AutoChangeStatusDialog.vue', () => {
         const wrapper = mountDialog();
 
         const autoAcceptSwitch = wrapper
-            .findAll('[data-testid="simple-switch"]')
-            .find((node) =>
-                node
-                    .attributes('data-label')
-                    ?.includes(
-                        'view.settings.general.automation.auto_invite_request_accept'
-                    )
+            .findAllComponents(Switch)
+            .find((control) =>
+                control.attributes('id')?.endsWith('-invite-enabled')
             );
 
-        await autoAcceptSwitch.find('.emit-false').trigger('click');
+        autoAcceptSwitch.vm.$emit('update:modelValue', false);
         expect(
             mocks.generalStore.setAutoAcceptInviteRequests
         ).toHaveBeenCalledWith('Off');
 
-        await autoAcceptSwitch.find('.emit-true').trigger('click');
+        autoAcceptSwitch.vm.$emit('update:modelValue', true);
         expect(
             mocks.generalStore.setAutoAcceptInviteRequests
         ).toHaveBeenCalledWith('All Favorites');

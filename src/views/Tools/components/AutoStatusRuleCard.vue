@@ -1,144 +1,168 @@
 <template>
     <li
-        class="min-w-0 rounded-xl border bg-card p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
+        class="rule-card min-w-0 rounded-xl border border-border/80 bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring"
         tabindex="-1"
         data-testid="auto-status-rule">
-        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <h3 class="text-sm font-semibold">
+        <div
+            class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-t-[inherit] border-b border-border/70 bg-muted/40 px-3 py-2 sm:px-4">
+            <h3 class="text-sm font-semibold tabular-nums">
                 {{ workflowText('rule_title', { number }) }}
             </h3>
-            <div class="flex flex-wrap items-center gap-1">
-                <FieldLabel :for="`${fieldId}-enabled`" class="mr-1">
-                    {{ workflowText('rule_enabled') }}
-                </FieldLabel>
-                <Switch
-                    :id="`${fieldId}-enabled`"
-                    :model-value="rule.enabled"
-                    :disabled="disabled"
-                    class="mr-2"
-                    @update:model-value="emit('update', { enabled: $event })" />
-                <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    data-move-up
-                    :aria-label="t('status_bar.move_up')"
-                    :title="t('status_bar.move_up')"
-                    :disabled="disabled || !canMoveUp"
-                    @click="emit('move', -1)">
-                    <ArrowUp />
-                </Button>
-                <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    data-move-down
-                    :aria-label="t('status_bar.move_down')"
-                    :title="t('status_bar.move_down')"
-                    :disabled="disabled || !canMoveDown"
-                    @click="emit('move', 1)">
-                    <ArrowDown />
-                </Button>
-                <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    :aria-label="workflowText('delete_rule')"
-                    :title="workflowText('delete_rule')"
-                    :disabled="disabled"
-                    @click="emit('delete')">
-                    <Trash2 />
-                </Button>
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <div class="flex min-w-0 items-center gap-2">
+                    <FieldLabel :for="`${fieldId}-enabled`" class="text-xs text-muted-foreground">
+                        {{ workflowText('rule_enabled') }}
+                    </FieldLabel>
+                    <Switch
+                        :id="`${fieldId}-enabled`"
+                        :model-value="rule.enabled"
+                        :disabled="disabled"
+                        @update:model-value="emit('update', { enabled: $event })" />
+                </div>
+                <div class="flex shrink-0 items-center border-l border-border/80 pl-1.5">
+                    <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        class="text-muted-foreground hover:text-foreground disabled:bg-transparent"
+                        data-move-up
+                        :aria-label="t('status_bar.move_up')"
+                        :title="t('status_bar.move_up')"
+                        :disabled="disabled || !canMoveUp"
+                        @click="emit('move', -1)">
+                        <ArrowUp />
+                    </Button>
+                    <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        class="text-muted-foreground hover:text-foreground disabled:bg-transparent"
+                        data-move-down
+                        :aria-label="t('status_bar.move_down')"
+                        :title="t('status_bar.move_down')"
+                        :disabled="disabled || !canMoveDown"
+                        @click="emit('move', 1)">
+                        <ArrowDown />
+                    </Button>
+                    <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive disabled:bg-transparent"
+                        :aria-label="workflowText('delete_rule')"
+                        :title="workflowText('delete_rule')"
+                        :disabled="disabled"
+                        @click="emit('delete')">
+                        <Trash2 />
+                    </Button>
+                </div>
             </div>
         </div>
 
-        <div class="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-            <fieldset :disabled="disabled" class="min-w-0 space-y-3 rounded-lg border px-3 pb-3">
-                <legend class="px-1 text-sm font-semibold">{{ workflowText('condition_heading') }}</legend>
-                <p class="text-xs text-muted-foreground">{{ workflowText('all_conditions') }}</p>
-                <Field class="gap-1.5">
-                    <FieldLabel :for="`${fieldId}-presence`">{{ workflowText('presence') }}</FieldLabel>
-                    <Select
-                        :model-value="rule.presence"
-                        :disabled="disabled"
-                        @update:model-value="emit('update', { presence: $event })">
-                        <SelectTrigger :id="`${fieldId}-presence`" size="sm" class="w-full">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem v-for="presence in AUTO_STATUS_PRESENCES" :key="presence" :value="presence">
-                                {{ presenceLabel(presence) }}
-                            </SelectItem>
-                        </SelectContent>
-                    </Select>
-                </Field>
-
-                <Field v-if="rule.presence === 'noFriends' || rule.presence === 'withFriends'" class="gap-1.5">
-                    <FieldLabel :for="`${fieldId}-groups`">
-                        {{ t('view.settings.general.automation.auto_change_status_groups') }}
-                    </FieldLabel>
-                    <Select
-                        :model-value="rule.favoriteGroups"
-                        :disabled="disabled"
-                        multiple
-                        @update:model-value="emit('update', { favoriteGroups: $event })">
-                        <SelectTrigger :id="`${fieldId}-groups`" size="sm" class="w-full">
-                            <SelectValue :placeholder="workflowText('all_friends')" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectGroup>
-                                <SelectItem v-for="group in favoriteFriendGroups" :key="group.key" :value="group.key">
-                                    {{ group.displayName }}
+        <div class="rule-stages grid gap-3 p-3 sm:p-4">
+            <fieldset :disabled="disabled" class="rule-condition-panel min-w-0">
+                <legend class="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">
+                    {{ workflowText('condition_heading') }}
+                </legend>
+                <div class="rule-conditions mt-2.5 grid gap-x-3 gap-y-2.5">
+                    <Field class="min-w-0 gap-1.5">
+                        <FieldLabel :for="`${fieldId}-presence`">{{ workflowText('presence') }}</FieldLabel>
+                        <Select
+                            :model-value="rule.presence"
+                            :disabled="disabled"
+                            @update:model-value="emit('update', { presence: $event })">
+                            <SelectTrigger :id="`${fieldId}-presence`" size="sm" class="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem v-for="presence in AUTO_STATUS_PRESENCES" :key="presence" :value="presence">
+                                    {{ presenceLabel(presence) }}
                                 </SelectItem>
-                            </SelectGroup>
-                            <template v-if="localFriendFavoriteGroups.length">
-                                <SelectSeparator v-if="favoriteFriendGroups.length" />
+                            </SelectContent>
+                        </Select>
+                    </Field>
+
+                    <Field class="min-w-0 gap-1.5">
+                        <FieldLabel :for="`${fieldId}-types`">
+                            {{ t('view.settings.general.automation.allowed_instance_types') }}
+                        </FieldLabel>
+                        <Select
+                            :model-value="rule.instanceTypes"
+                            :disabled="disabled"
+                            multiple
+                            @update:model-value="emit('update', { instanceTypes: $event })">
+                            <SelectTrigger :id="`${fieldId}-types`" size="sm" class="w-full">
+                                <SelectValue
+                                    :placeholder="t('view.settings.general.automation.instance_type_placeholder')" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem v-for="type in AUTO_STATUS_INSTANCE_TYPES" :key="type" :value="type">
+                                    {{ translateAccessType(type) }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </Field>
+
+                    <Field
+                        v-if="rule.presence === 'noFriends' || rule.presence === 'withFriends'"
+                        class="col-span-full min-w-0 gap-1.5">
+                        <FieldLabel :for="`${fieldId}-groups`">
+                            {{ t('view.settings.general.automation.auto_change_status_groups') }}
+                        </FieldLabel>
+                        <Select
+                            :model-value="rule.favoriteGroups"
+                            :disabled="disabled"
+                            multiple
+                            @update:model-value="emit('update', { favoriteGroups: $event })">
+                            <SelectTrigger :id="`${fieldId}-groups`" size="sm" class="w-full">
+                                <SelectValue :placeholder="workflowText('all_friends')" />
+                            </SelectTrigger>
+                            <SelectContent>
                                 <SelectGroup>
                                     <SelectItem
-                                        v-for="group in localFriendFavoriteGroups"
-                                        :key="`local:${group}`"
-                                        :value="`local:${group}`">
-                                        {{ group }}
+                                        v-for="group in favoriteFriendGroups"
+                                        :key="group.key"
+                                        :value="group.key">
+                                        {{ group.displayName }}
                                     </SelectItem>
                                 </SelectGroup>
-                            </template>
-                            <template v-if="missingFavoriteGroups.length">
-                                <SelectSeparator
-                                    v-if="favoriteFriendGroups.length || localFriendFavoriteGroups.length" />
-                                <SelectGroup>
-                                    <SelectItem v-for="group in missingFavoriteGroups" :key="group" :value="group">
-                                        {{ group }}
-                                    </SelectItem>
-                                </SelectGroup>
-                            </template>
-                        </SelectContent>
-                    </Select>
-                </Field>
-
-                <Field class="gap-1.5">
-                    <FieldLabel :for="`${fieldId}-types`">
-                        {{ t('view.settings.general.automation.allowed_instance_types') }}
-                    </FieldLabel>
-                    <Select
-                        :model-value="rule.instanceTypes"
-                        :disabled="disabled"
-                        multiple
-                        @update:model-value="emit('update', { instanceTypes: $event })">
-                        <SelectTrigger :id="`${fieldId}-types`" size="sm" class="w-full">
-                            <SelectValue
-                                :placeholder="t('view.settings.general.automation.instance_type_placeholder')" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem v-for="type in AUTO_STATUS_INSTANCE_TYPES" :key="type" :value="type">
-                                {{ translateAccessType(type) }}
-                            </SelectItem>
-                        </SelectContent>
-                    </Select>
-                </Field>
+                                <template v-if="localFriendFavoriteGroups.length">
+                                    <SelectSeparator v-if="favoriteFriendGroups.length" />
+                                    <SelectGroup>
+                                        <SelectItem
+                                            v-for="group in localFriendFavoriteGroups"
+                                            :key="`local:${group}`"
+                                            :value="`local:${group}`">
+                                            {{ group }}
+                                        </SelectItem>
+                                    </SelectGroup>
+                                </template>
+                                <template v-if="missingFavoriteGroups.length">
+                                    <SelectSeparator
+                                        v-if="favoriteFriendGroups.length || localFriendFavoriteGroups.length" />
+                                    <SelectGroup>
+                                        <SelectItem v-for="group in missingFavoriteGroups" :key="group" :value="group">
+                                            {{ group }}
+                                        </SelectItem>
+                                    </SelectGroup>
+                                </template>
+                            </SelectContent>
+                        </Select>
+                    </Field>
+                </div>
             </fieldset>
 
-            <fieldset :disabled="disabled" class="min-w-0 space-y-3 rounded-lg border px-3 pb-3">
-                <legend class="px-1 text-sm font-semibold">{{ workflowText('action_heading') }}</legend>
+            <div class="rule-connector relative grid place-items-center text-muted-foreground" aria-hidden="true">
+                <span
+                    class="rule-connector-icon relative grid size-6 place-items-center rounded-full border border-border bg-card">
+                    <ArrowRight class="size-3.5" />
+                </span>
+            </div>
+
+            <fieldset :disabled="disabled" class="min-w-0 space-y-2.5">
+                <legend class="mb-2.5 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+                    {{ workflowText('action_heading') }}
+                </legend>
                 <Field class="gap-1.5">
                     <FieldLabel :for="`${fieldId}-status`">{{ workflowText('target_status') }}</FieldLabel>
                     <Select
@@ -173,7 +197,7 @@
                     :maxlength="32"
                     :aria-label="t('view.settings.general.automation.status_description_placeholder')"
                     :placeholder="t('view.settings.general.automation.status_description_placeholder')"
-                    size="sm"
+                    class="min-h-8 text-sm"
                     @update:model-value="emit('update', { description: $event })" />
             </fieldset>
         </div>
@@ -181,7 +205,7 @@
 </template>
 
 <script setup>
-    import { ArrowDown, ArrowUp, Trash2 } from 'lucide-vue-next';
+    import { ArrowDown, ArrowRight, ArrowUp, Trash2 } from 'lucide-vue-next';
     import { computed, useId } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { Button } from '@/components/ui/button';
@@ -255,3 +279,48 @@
         return key.startsWith('group') ? `${t(accessTypeLocaleKeyMap.group)} ${label}` : label;
     }
 </script>
+
+<style scoped>
+    .rule-card {
+        container: auto-status-rule / inline-size;
+    }
+
+    .rule-condition-panel {
+        container: status-conditions / inline-size;
+    }
+
+    .rule-connector::before {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        top: 50%;
+        border-top: 1px solid var(--border);
+    }
+
+    .rule-connector-icon {
+        rotate: 90deg;
+    }
+
+    @container auto-status-rule (min-width: 32rem) {
+        .rule-stages {
+            grid-template-columns: minmax(0, 1.5fr) auto minmax(0, 1fr);
+        }
+
+        .rule-connector::before {
+            inset-inline: 50% auto;
+            inset-block: 0;
+            border-top: 0;
+            border-inline-start: 1px solid var(--border);
+        }
+
+        .rule-connector-icon {
+            rotate: none;
+        }
+    }
+
+    @container status-conditions (min-width: 24rem) {
+        .rule-conditions {
+            grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+        }
+    }
+</style>

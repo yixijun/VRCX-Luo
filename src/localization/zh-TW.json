@@ -940,7 +940,7 @@
                     "auto_accept_invite_statuses_placeholder": "所有狀態",
                     "workflow": {
                         "title": "狀態規則",
-                        "priority_hint": "從上到下檢查已啟用的規則，只執行第一條符合的規則。沒有符合的規則時保留目前狀態。",
+                        "priority_hint": "由上而下執行第一條符合所有條件的已啟用規則。沒有符合的規則時保留目前狀態。",
                         "loading": "正在載入狀態規則…",
                         "empty": "還沒有規則。",
                         "add_rule": "新增規則",
@@ -948,7 +948,6 @@
                         "rule_enabled": "啟用規則",
                         "delete_rule": "刪除規則",
                         "condition_heading": "如果",
-                        "all_conditions": "必須符合所有條件",
                         "presence": "房間內的玩家",
                         "any_presence": "不限",
                         "with_others": "房間內有其他玩家",
