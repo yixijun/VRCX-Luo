@@ -171,8 +171,8 @@ vi.mock('../../../composables/useUserDisplay', () => ({
 }));
 vi.mock('../../../components/UserIdentityInline.vue', () => ({
     default: {
-        props: ['user'],
-        template: '<span>{{ user.displayName }}</span>'
+        props: ['user', 'nameClass', 'nameStyle'],
+        template: '<span :class="nameClass" :style="nameStyle">{{ user.displayName }}</span>'
     }
 }));
 
@@ -310,6 +310,7 @@ vi.mock('@/components/ui/tooltip', () => ({
 }));
 
 vi.mock('lucide-vue-next', () => ({
+    ChevronRight: { template: '<i />' },
     Globe: { template: '<i />' },
     RefreshCw: { template: '<i />' },
     Settings: { template: '<i />' },
@@ -536,7 +537,7 @@ describe('Search.vue', () => {
         expect(mocks.useSearchAvatarApi.searchAvatar).not.toHaveBeenCalled();
     });
 
-    it('opens user dialog when clicking a user item', async () => {
+    it('uses theme text for the player name and opens details from the row button', async () => {
         mocks.searchUserResults.value = [
             {
                 id: 'usr_1',
@@ -551,7 +552,13 @@ describe('Search.vue', () => {
 
         const wrapper = mountSearch();
 
-        await wrapper.find('.item').trigger('click');
+        const row = wrapper.get('[data-testid="content-user"] button.item');
+        const name = row.get('.text-foreground');
+        expect(name.text()).toBe('Alice');
+        expect(name.attributes('style')).toBeUndefined();
+        expect(row.get('[data-slot="badge"]').text()).toBe('Known User');
+        expect(row.text()).toContain('Hi');
+        await row.trigger('click');
 
         expect(mocks.showUserDialog).toHaveBeenCalledWith('usr_1');
     });

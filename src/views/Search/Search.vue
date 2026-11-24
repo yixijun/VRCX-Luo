@@ -51,53 +51,59 @@
                         <div v-if="isSearchUserLoading" class="flex items-center justify-center h-full">
                             <Spinner class="text-2xl" />
                         </div>
-                        <template v-else-if="searchUserResults.length > 0">
-                            <Item
-                                v-for="user in searchUserResults"
-                                :key="user.id"
-                                size="sm"
-                                class="cursor-pointer gap-2 px-3 py-2 hover:bg-muted x-hover-list rounded-none"
-                                @click="showUserDialog(user.id)">
-                                <ItemMedia variant="image">
-                                    <Avatar>
+                        <ItemGroup
+                            v-else-if="searchUserResults.length > 0"
+                            class="gap-0 divide-y divide-border/65 overflow-hidden rounded-xl border bg-card">
+                            <div v-for="user in searchUserResults" :key="user.id" role="listitem">
+                                <Item
+                                    as="button"
+                                    type="button"
+                                    size="sm"
+                                    class="w-full cursor-pointer flex-nowrap gap-3 rounded-none px-3 py-2 text-start hover:bg-accent/65 focus-visible:ring-inset active:bg-accent x-hover-list"
+                                    @click="showUserDialog(user.id)">
+                                    <Avatar class="size-9">
                                         <AvatarImage :src="userImage(user, true)" loading="lazy" />
                                         <AvatarFallback>
-                                            <User class="size-5 text-muted-foreground" />
+                                            <User class="size-4 text-muted-foreground" aria-hidden="true" />
                                         </AvatarFallback>
                                     </Avatar>
-                                </ItemMedia>
-                                <ItemContent class="min-w-0">
-                                    <ItemTitle class="flex items-center gap-1.5 max-w-full">
-                                        <UserIdentityInline
-                                            :user="user"
-                                            :image-resolver="userImage"
-                                            :name-style="randomUserColours ? null : { color: user.$userColour }"
-                                            avatar-class="hidden" />
-                                        <span
-                                            v-if="randomUserColours"
-                                            class="shrink-0 text-xs font-normal"
-                                            :class="user.$trustClass">
-                                            {{ user.$trustLevel }}
-                                        </span>
-                                        <span
-                                            v-else
-                                            class="shrink-0 text-xs font-normal"
-                                            :style="{ color: user.$userColour }">
-                                            {{ user.$trustLevel }}
-                                        </span>
-                                        <span
-                                            v-for="item in user.$languages"
-                                            :key="item.key"
-                                            class="flags shrink-0"
-                                            :class="languageClass(item.key)"
-                                            :title="item.value" />
-                                    </ItemTitle>
-                                    <ItemDescription v-if="user.bio" class="line-clamp-1 text-xs!">
-                                        {{ replaceBioSymbols(user.bio) }}
-                                    </ItemDescription>
-                                </ItemContent>
-                            </Item>
-                        </template>
+                                    <ItemContent class="min-w-0 gap-0.5">
+                                        <ItemTitle class="w-full flex-wrap gap-x-2 gap-y-1">
+                                            <UserIdentityInline
+                                                :user="user"
+                                                :image-resolver="userImage"
+                                                name-class="text-foreground"
+                                                avatar-class="hidden" />
+                                            <Badge
+                                                v-if="user.$trustLevel"
+                                                variant="secondary"
+                                                class="px-1.5 py-0 text-[11px] leading-4">
+                                                <span
+                                                    class="size-1.5 rounded-full bg-current text-muted-foreground"
+                                                    :class="randomUserColours ? user.$trustClass : undefined"
+                                                    :style="randomUserColours ? undefined : { color: user.$userColour }"
+                                                    aria-hidden="true" />
+                                                {{ user.$trustLevel }}
+                                            </Badge>
+                                            <span v-if="user.$languages?.length" class="inline-flex items-center gap-1">
+                                                <span
+                                                    v-for="item in user.$languages"
+                                                    :key="item.key"
+                                                    class="flags shrink-0"
+                                                    :class="languageClass(item.key)"
+                                                    :title="item.value" />
+                                            </span>
+                                        </ItemTitle>
+                                        <ItemDescription v-if="user.bio" class="line-clamp-1 text-xs">
+                                            {{ replaceBioSymbols(user.bio) }}
+                                        </ItemDescription>
+                                    </ItemContent>
+                                    <ChevronRight
+                                        class="size-4 shrink-0 text-muted-foreground group-hover/item:text-foreground rtl:rotate-180"
+                                        aria-hidden="true" />
+                                </Item>
+                            </div>
+                        </ItemGroup>
                         <DataTableEmpty v-else type="nodata" />
                     </div>
                 </div>
@@ -527,7 +533,7 @@
 
 <script setup>
     import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-    import { RefreshCw, Settings, Trash2, User, Users } from 'lucide-vue-next';
+    import { ChevronRight, RefreshCw, Settings, Trash2, User, Users } from 'lucide-vue-next';
     import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
     import { DataTableEmpty } from '@/components/ui/data-table';
     import { Spinner } from '@/components/ui/spinner';
@@ -548,6 +554,7 @@
     import { useInfiniteScroll, useMagicKeys, whenever } from '@vueuse/core';
     import { toast } from 'vue-sonner';
     import { Button } from '@/components/ui/button';
+    import { Badge } from '@/components/ui/badge';
     import { Checkbox } from '@/components/ui/checkbox';
     import { InputGroupField } from '@/components/ui/input-group';
     import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
