@@ -396,7 +396,8 @@ declare global {
             modifiers: number,
             autoSize: boolean,
             sendKey: number,
-            sendModifiers: number
+            sendModifiers: number,
+            sendTranslation?: boolean
         ): Promise<boolean>;
         GetChatboxDeviceInfo(): Promise<string>;
         FindScreenshotsBySearch(

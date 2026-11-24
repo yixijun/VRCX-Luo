@@ -11,6 +11,7 @@ export const desktopChatboxDefaults = Object.freeze({
     shortcut: Object.freeze({ key: 89, modifiers: 0 }),
     sendShortcut: Object.freeze({ key: 13, modifiers: 2 }),
     translationEnabled: false,
+    sendTranslation: false,
     targets: Object.freeze(['inherit']),
     format: 'translation',
     template: '{original}\n{translation}',
@@ -101,6 +102,7 @@ export function normalizeDesktopChatboxSettings(value) {
               }
             : desktopChatboxDefaults.sendShortcut,
         translationEnabled: value?.translationEnabled === true,
+        sendTranslation: value?.sendTranslation === true,
         targets: explicitTargets.length
             ? explicitTargets
             : desktopChatboxDefaults.targets,

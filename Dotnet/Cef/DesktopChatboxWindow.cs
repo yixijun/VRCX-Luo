@@ -39,7 +39,8 @@ internal sealed class DesktopChatboxWindow : Form
 
     internal DesktopChatboxWindow(
         string language, bool canTranslate, Func<string, string, Task<string>> runInRenderer,
-        Rectangle workArea, DesktopChatboxPalette palette, bool autoSize, Keys sendShortcut)
+        Rectangle workArea, DesktopChatboxPalette palette, bool autoSize, Keys sendShortcut,
+        bool preferTranslation, Action<bool> rememberSendTranslation)
     {
         this.runInRenderer = runInRenderer;
         text = DesktopChatboxText.ForLanguage(language);
@@ -191,6 +192,7 @@ internal sealed class DesktopChatboxWindow : Form
         send = CreateButton(text.Send, 82, 34);
         send.Click += async (_, _) => await SendAsync();
         sendTranslation.CheckedChanged += (_, _) => ResetPreview();
+        sendTranslation.Click += (_, _) => rememberSendTranslation(sendTranslation.Checked);
         message.TextChanged += (_, _) => ResetPreview();
         previewTimer.Tick += async (_, _) => await RefreshPreviewAsync();
         footer.Controls.Add(sendTranslation, 0, 0);
@@ -200,6 +202,7 @@ internal sealed class DesktopChatboxWindow : Form
         layout.Controls.Add(footer, 0, 3);
         ActiveControl = message;
         ApplyPalette(palette);
+        sendTranslation.Checked = canTranslate && preferTranslation;
         UpdateState();
     }
 
@@ -224,11 +227,11 @@ internal sealed class DesktopChatboxWindow : Form
         Invalidate();
     }
 
-    internal void ApplyOptions(DesktopChatboxPalette next, bool canTranslate, bool resizeToText, Keys shortcut)
+    internal void ApplyOptions(
+        DesktopChatboxPalette next, bool canTranslate, bool resizeToText, Keys shortcut, bool preferTranslation)
     {
         ApplyPalette(next);
-        if (!canTranslate)
-            sendTranslation.Checked = false;
+        sendTranslation.Checked = canTranslate && preferTranslation;
         sendTranslation.Visible = canTranslate;
         var previousHint = SendShortcutHint;
         sendShortcut = shortcut;

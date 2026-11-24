@@ -19,6 +19,8 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
     private IntPtr foregroundHook;
     private bool registered;
     private bool canTranslate;
+    private bool savedSendTranslation;
+    private bool? latestSendTranslation;
     private bool autoSize;
     private int key;
     private int modifiers;
@@ -27,9 +29,12 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
     private DesktopChatboxPalette palette;
     private DesktopChatboxWindow composer;
 
+    // A new composer can open before the renderer has finished saving the latest click.
+    private bool PreferredSendTranslation => latestSendTranslation ?? savedSendTranslation;
+
     internal bool Configure(
         bool enabled, bool translationAvailable, string appLanguage, string paletteJson,
-        int virtualKey, int modifierKeys, bool resizeToText, int sendKey, int sendModifiers)
+        int virtualKey, int modifierKeys, bool resizeToText, int sendKey, int sendModifiers, bool sendTranslation)
     {
         if (!enabled)
         {
@@ -49,9 +54,10 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             ((sendModifiers & 4) != 0 ? Keys.Shift : Keys.None);
         autoSize = resizeToText;
         canTranslate = translationAvailable;
+        savedSendTranslation = sendTranslation;
         language = appLanguage;
         palette = DesktopChatboxPalette.FromJson(paletteJson);
-        composer?.ApplyOptions(palette, canTranslate, autoSize, sendShortcut);
+        composer?.ApplyOptions(palette, canTranslate, autoSize, sendShortcut, PreferredSendTranslation);
         if (foregroundHook != IntPtr.Zero)
             return UpdateRegistration();
 
@@ -116,7 +122,9 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             Screen.FromHandle(gameWindow).WorkingArea,
             palette,
             autoSize,
-            sendShortcut);
+            sendShortcut,
+            PreferredSendTranslation,
+            RememberSendTranslation);
         composer = window;
         var returnToGame = false;
         window.FormClosing += (_, _) => returnToGame = GetForegroundWindow() == window.Handle;
@@ -131,6 +139,19 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
         };
         window.ShowForGame();
         return true;
+    }
+
+    private async void RememberSendTranslation(bool value)
+    {
+        latestSendTranslation = value;
+        try
+        {
+            await RunInRenderer("set-send-translation", value ? "true" : "false");
+        }
+        catch
+        {
+            // The renderer may be closing. Keep the choice for this session.
+        }
     }
 
     private async Task<string> RunInRenderer(string operation, string text)

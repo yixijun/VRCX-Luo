@@ -82,7 +82,8 @@ describe('desktop Chatbox', () => {
             0,
             true,
             13,
-            2
+            2,
+            false
         );
 
         await store.setEnabled(true);
@@ -100,7 +101,8 @@ describe('desktop Chatbox', () => {
             0,
             true,
             13,
-            2
+            2,
+            false
         );
 
         watchState.isLoggedIn = false;
@@ -115,7 +117,8 @@ describe('desktop Chatbox', () => {
             0,
             true,
             13,
-            2
+            2,
+            false
         );
     });
 
@@ -139,7 +142,8 @@ describe('desktop Chatbox', () => {
                 0,
                 true,
                 13,
-                2
+                2,
+                false
             )
         );
 
@@ -162,7 +166,8 @@ describe('desktop Chatbox', () => {
                     0,
                     true,
                     13,
-                    2
+                    2,
+                    false
                 )
             );
         } finally {
@@ -208,7 +213,8 @@ describe('desktop Chatbox', () => {
                 3,
                 false,
                 13,
-                2
+                2,
+                false
             )
         );
         await Promise.all([
@@ -231,7 +237,8 @@ describe('desktop Chatbox', () => {
                 4,
                 true,
                 13,
-                0
+                0,
+                false
             )
         );
     });
@@ -267,7 +274,7 @@ describe('desktop Chatbox', () => {
         await store.setEnabled(true);
         await vi.waitFor(() =>
             expect(mocks.configureHost).toHaveBeenLastCalledWith(
-                true, false, 'zh-CN', expect.any(String), 89, 0, true, 13, 2
+                true, false, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, false
             )
         );
         await expect(store.run('translate', '你好')).resolves.toBe('');
@@ -300,6 +307,32 @@ describe('desktop Chatbox', () => {
 
         mocks.translate.mockResolvedValueOnce(null);
         await expect(store.run('translate', '你好')).resolves.toBe('');
+    });
+
+    it('saves the checkbox choice for the next launch and remembers unchecking it', async () => {
+        watchState.isLoggedIn = true;
+        await store.init();
+        await store.setEnabled(true);
+        await store.run('set-send-translation', 'true');
+        const [key, saved] = mocks.setString.mock.lastCall;
+        expect(key).toBe('VRCX_desktopChatboxOptions');
+        expect(JSON.parse(saved).sendTranslation).toBe(true);
+        expect(mocks.translate).not.toHaveBeenCalled();
+        expect(mocks.send).not.toHaveBeenCalled();
+
+        store.$dispose();
+        setActivePinia(createPinia());
+        store = useDesktopChatboxStore();
+        mocks.getString.mockResolvedValue(saved);
+        mocks.getBool.mockResolvedValue(true);
+        await store.init();
+        await vi.waitFor(() =>
+            expect(mocks.configureHost).toHaveBeenLastCalledWith(
+                true, true, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, true
+            )
+        );
+        await store.run('set-send-translation', 'false');
+        expect(JSON.parse(mocks.setString.mock.lastCall[1]).sendTranslation).toBe(false);
     });
 
     it('ignores requests when disabled or logged out', async () => {
