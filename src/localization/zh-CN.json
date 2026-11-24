@@ -986,14 +986,19 @@
             },
             "redirect_message": "此类功能现在将在本页面提供",
             "chatbox": {
+            "floating_windows": {
+                "title": "悬浮窗功能",
+                "description": "管理游戏内使用的悬浮窗",
+                "quick_chat": "游戏内快捷聊天（Y）",
+                "quick_chat_hint": "VRChat 桌面窗口位于前台时，按 Y 打开浮窗。翻译沿用已配置的目标语言，确认后通过 OSC 发送。",
+                "quick_chat_failed": "无法启用快捷聊天。",
+                "quick_chat_unavailable": "快捷聊天可在 Windows CEF 版使用。"
+            },
                 "title": "Chatbox",
                 "description": "向 VRChat 发送聊天气泡和轮播状态",
                 "game_running": "VRChat 正在运行",
                 "game_stopped": "VRChat 未运行",
                 "enable_osc": "请在 VRChat 圆形菜单的选项中启用 OSC。",
-                "desktop_hotkey": "游戏内快捷聊天（Y）",
-                "desktop_hotkey_hint": "VRChat 桌面窗口位于前台时，按 Y 打开浮窗。翻译沿用已配置的目标语言，确认后通过 OSC 发送。",
-                "desktop_hotkey_failed": "无法启用快捷聊天。",
                 "connection": "连接设置",
                 "port": "OSC 端口",
                 "message": "聊天消息",

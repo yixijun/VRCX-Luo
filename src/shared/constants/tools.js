@@ -19,6 +19,16 @@ const toolDefinitions = [
         action: { type: 'route', routeName: 'chatbox' }
     },
     {
+        key: 'floating-windows',
+        category: 'other',
+        iconKey: 'picture-in-picture-2',
+        navIcon: 'ri-picture-in-picture-2-line',
+        titleKey: 'view.tools.floating_windows.title',
+        descriptionKey: 'view.tools.floating_windows.description',
+        navEligible: true,
+        action: { type: 'route', routeName: 'floating-windows' }
+    },
+    {
         key: 'screenshot-album',
         category: 'image',
         iconKey: 'image',

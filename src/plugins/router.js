@@ -134,6 +134,12 @@ const routes = [
                 meta: { navKeys: ['tool-chatbox', 'tools'] }
             },
             {
+                path: 'tools/floating-windows',
+                name: 'floating-windows',
+                component: () => import('./../views/Tools/FloatingWindows.vue'),
+                meta: { navKeys: ['tool-floating-windows', 'tools'] }
+            },
+            {
                 path: 'tools/screenshot-album',
                 name: 'screenshot-album',
                 component: () => import('./../views/Tools/ScreenshotAlbum.vue'),

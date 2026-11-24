@@ -40,26 +40,6 @@
                 </div>
             </div>
 
-            <section v-if="desktopChatbox.supported" class="rounded-lg border bg-card px-3 py-2.5">
-                <label class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
-                    <span class="flex items-center gap-2">
-                        <Keyboard class="size-4 text-muted-foreground" aria-hidden="true" />
-                        {{ t(key('desktop_hotkey')) }}
-                    </span>
-                    <Switch
-                        :model-value="desktopChatbox.enabled"
-                        :disabled="!desktopChatbox.ready"
-                        aria-describedby="desktop-chatbox-hotkey-hint"
-                        @update:model-value="desktopChatbox.setEnabled" />
-                </label>
-                <p id="desktop-chatbox-hotkey-hint" class="mt-1 text-xs text-muted-foreground">
-                    {{ t(key('desktop_hotkey_hint')) }}
-                </p>
-                <p v-if="desktopChatbox.setupFailed" role="status" class="mt-1 text-xs text-destructive">
-                    {{ t(key('desktop_hotkey_failed')) }}
-                </p>
-            </section>
-
             <section class="space-y-3 rounded-xl border bg-card p-4">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <label for="chatbox-message" class="font-semibold">{{ t(key('message')) }}</label>
@@ -259,7 +239,7 @@
 </template>
 
 <script setup>
-    import { ArrowLeft, Keyboard, Languages, Monitor, Repeat2, Send, SlidersHorizontal } from 'lucide-vue-next';
+    import { ArrowLeft, Languages, Monitor, Repeat2, Send, SlidersHorizontal } from 'lucide-vue-next';
     import { computed, ref, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useRouter } from 'vue-router';
@@ -271,7 +251,6 @@
     import { getLanguageName, languageCodes } from '@/localization';
     import { useAdvancedSettingsStore, useGameStore } from '@/stores';
     import { chatboxDeviceFields } from '@/stores/chatboxDeviceInfo';
-    import { useDesktopChatboxStore } from '@/stores/desktopChatbox';
     import {
         chatboxLimit,
         chatboxLineLimit,
@@ -287,7 +266,6 @@
     const router = useRouter();
     const game = useGameStore();
     const chatbox = useChatboxStore();
-    const desktopChatbox = useDesktopChatboxStore();
     const advanced = useAdvancedSettingsStore();
     const supportsDeviceBroadcast = WINDOWS;
 

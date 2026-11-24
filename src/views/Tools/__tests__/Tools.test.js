@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 
 const push = vi.fn();
@@ -11,6 +11,13 @@ const openDialog = vi.fn();
 const getString = vi.fn();
 const setString = vi.fn();
 const friends = ref([]);
+const desktopChatbox = reactive({
+    supported: true,
+    enabled: false,
+    ready: true,
+    setupFailed: false,
+    setEnabled: vi.fn()
+});
 let routeName = 'not-tools';
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -47,6 +54,10 @@ vi.mock('../../../stores', () => ({
     useVrcxStore: () => ({ showRegistryBackupDialog })
 }));
 
+vi.mock('../../../stores/desktopChatbox', () => ({
+    useDesktopChatboxStore: () => desktopChatbox
+}));
+
 vi.mock('../../../composables/useToolNavPinning', () => ({
     useToolNavPinning: () => ({
         pinToolToNav: vi.fn(),
@@ -75,6 +86,7 @@ vi.mock('../../../components/ui/tooltip', () => ({
 }));
 
 import Tools from '../Tools.vue';
+import FloatingWindows from '../FloatingWindows.vue';
 
 function findToolItemByTitle(wrapper, titleKey) {
     return wrapper
@@ -111,6 +123,16 @@ describe('Tools.vue', () => {
         expect(
             findToolItemByTitle(wrapper, 'view.tools.pictures.screenshot')
         ).toBeUndefined();
+    });
+
+    test('opens Floating Windows from its own tool entry', async () => {
+        const wrapper = mount(Tools);
+        await flushPromises();
+        await findToolItemByTitle(
+            wrapper,
+            'view.tools.floating_windows.title'
+        ).trigger('click');
+        expect(push).toHaveBeenCalledWith({ name: 'floating-windows' });
     });
 
     test('clicking gallery tool calls showGalleryPage', async () => {
@@ -179,5 +201,30 @@ describe('Tools.vue', () => {
         await memoryCleanupItem.trigger('click');
 
         expect(openDialog).toHaveBeenCalledWith('memoryCleanup');
+    });
+});
+
+describe('FloatingWindows.vue', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        desktopChatbox.supported = true;
+        desktopChatbox.enabled = true;
+    });
+
+    test('reads and updates the existing quick chat setting', async () => {
+        const wrapper = mount(FloatingWindows);
+        const toggle = wrapper.get('[role="switch"]');
+        expect(toggle.attributes('aria-checked')).toBe('true');
+        await toggle.trigger('click');
+        expect(desktopChatbox.setEnabled).toHaveBeenCalledExactlyOnceWith(false);
+        wrapper.unmount();
+    });
+
+    test('disables quick chat when the host capability is unavailable', () => {
+        desktopChatbox.supported = false;
+        const wrapper = mount(FloatingWindows);
+        expect(wrapper.get('[role="switch"]').attributes('disabled')).toBeDefined();
+        expect(wrapper.text()).toContain('view.tools.floating_windows.quick_chat_unavailable');
+        wrapper.unmount();
     });
 });

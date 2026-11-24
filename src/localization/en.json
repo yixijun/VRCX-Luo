@@ -979,14 +979,19 @@
             },
             "redirect_message": "This feature is now available on this page.",
             "chatbox": {
+            "floating_windows": {
+                "title": "Floating Windows",
+                "description": "Manage floating windows for use in-game",
+                "quick_chat": "In-game quick chat (Y)",
+                "quick_chat_hint": "Press Y while the VRChat desktop window is focused. The popup uses your configured translation language and sends through OSC when you confirm.",
+                "quick_chat_failed": "Could not enable the quick chat shortcut.",
+                "quick_chat_unavailable": "Quick chat is available in the Windows CEF version."
+            },
                 "title": "Chatbox",
                 "description": "Send messages and rotate status updates in VRChat",
                 "game_running": "VRChat is running",
                 "game_stopped": "VRChat is closed",
                 "enable_osc": "Enable OSC in the VRChat Action Menu under Options.",
-                "desktop_hotkey": "In-game quick chat (Y)",
-                "desktop_hotkey_hint": "Press Y while the VRChat desktop window is focused. The popup uses your configured translation language and sends through OSC when you confirm.",
-                "desktop_hotkey_failed": "Could not enable the quick chat shortcut.",
                 "connection": "Connection",
                 "port": "OSC port",
                 "message": "Message",

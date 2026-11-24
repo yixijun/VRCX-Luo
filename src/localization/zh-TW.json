@@ -797,14 +797,19 @@
             },
             "redirect_message": "此功能現在已可在此頁面使用。",
             "chatbox": {
+            "floating_windows": {
+                "title": "浮動視窗功能",
+                "description": "管理遊戲內使用的浮動視窗",
+                "quick_chat": "遊戲內快捷聊天（Y）",
+                "quick_chat_hint": "VRChat 桌面視窗位於前景時，按 Y 開啟浮動視窗。翻譯沿用已設定的目標語言，確認後透過 OSC 傳送。",
+                "quick_chat_failed": "無法啟用快捷聊天。",
+                "quick_chat_unavailable": "快捷聊天可在 Windows CEF 版使用。"
+            },
                 "title": "Chatbox",
                 "description": "傳送 VRChat 聊天訊息與輪播狀態",
                 "game_running": "VRChat 正在執行",
                 "game_stopped": "VRChat 未執行",
                 "enable_osc": "請在 VRChat 圓形選單的選項中啟用 OSC。",
-                "desktop_hotkey": "遊戲內快捷聊天（Y）",
-                "desktop_hotkey_hint": "VRChat 桌面視窗位於前景時，按 Y 開啟浮動視窗。翻譯沿用已設定的目標語言，確認後透過 OSC 傳送。",
-                "desktop_hotkey_failed": "無法啟用快捷聊天。",
                 "connection": "連線設定",
                 "port": "OSC 連接埠",
                 "message": "聊天訊息",
