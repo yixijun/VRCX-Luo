@@ -1,106 +1,122 @@
 <template>
-    <article class="min-w-0 space-y-3 rounded-lg border p-3 sm:p-4">
-        <p class="whitespace-pre-wrap break-words rounded-md bg-muted px-3 py-2 text-sm font-medium">
+    <article class="flex min-w-0 flex-col gap-3">
+        <p
+            class="max-w-[86%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-muted px-3.5 py-2.5 text-sm">
             {{ turn.question }}
         </p>
-        <p v-if="turn.answer" class="whitespace-pre-wrap break-words text-sm leading-6">
-            <template v-for="(part, index) in answerParts" :key="index">
-                <button
-                    v-if="part.entity"
-                    type="button"
-                    class="inline break-all font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
-                    :title="part.text"
-                    @click="emit('open-entity', part.entity)">
-                    {{ part.entity.label || part.text }}
-                </button>
-                <template v-else>{{ part.text }}</template>
-            </template>
-        </p>
-        <p v-if="turn.pending" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-            <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />{{ t(key('working')) }}
-        </p>
-        <p v-if="turn.error" class="text-sm text-destructive" role="status">{{ turn.error }}</p>
-        <details v-if="turn.records.length" class="rounded-md border bg-muted/30 px-3 py-2 text-sm">
-            <summary class="cursor-pointer font-medium">{{ t(key('activity')) }}</summary>
-            <div class="mt-2 space-y-2">
-                <template v-for="(record, index) in turn.records" :key="index">
-                    <details v-if="record.type === 'request'" class="rounded-md border bg-background px-2.5 py-2">
-                        <summary class="cursor-pointer break-words">
-                            {{ t(key('request')) }} · {{ record.model }}
-                            <span v-if="record.tokens" class="ms-2 text-xs text-muted-foreground">
-                                {{
-                                    t(key('tokens'), {
-                                        input: record.tokens.input ?? '—',
-                                        output: record.tokens.output ?? '—',
-                                        total: record.tokens.total ?? '—'
-                                    })
-                                }}
-                            </span>
-                        </summary>
-                        <pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">{{
-                            JSON.stringify(record.body, null, 2)
-                        }}</pre>
-                    </details>
-                    <details v-else-if="record.type === 'query'" class="rounded-md border bg-background px-2.5 py-2">
-                        <summary class="cursor-pointer">
-                            {{ t(key('query')) }} ·
-                            {{
-                                record.data.error
-                                    ? formatQueryError(record.data.error)
-                                    : t(key('rows'), { count: record.data.rows.length })
-                            }}
-                        </summary>
-                        <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">{{
-                            record.sql
-                        }}</pre>
-                        <p
-                            v-if="record.data.truncated || record.data.clippedCells"
-                            class="mt-2 text-xs text-muted-foreground">
-                            {{ t(key('query_limit')) }}
-                        </p>
-                        <div v-if="record.data.rows?.length" class="mt-2 max-h-72 overflow-auto" tabindex="0">
-                            <table class="w-full text-start text-xs">
-                                <thead class="sticky top-0 bg-muted">
-                                    <tr>
-                                        <th
-                                            v-for="(column, columnIndex) in record.data.columns"
-                                            :key="columnIndex"
-                                            scope="col"
-                                            class="px-2 py-1.5 text-start">
-                                            {{ column }}
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="(row, rowIndex) in record.data.rows" :key="rowIndex" class="border-t">
-                                        <td
-                                            v-for="(cell, cellIndex) in row"
-                                            :key="cellIndex"
-                                            class="max-w-64 break-all px-2 py-1.5">
-                                            <button
-                                                v-if="entity(cell)"
-                                                type="button"
-                                                class="text-start text-primary hover:underline"
-                                                :title="cell"
-                                                @click="emit('open-entity', entity(cell))">
-                                                {{ entity(cell).label || cell }}
-                                            </button>
-                                            <template v-else>{{ cell ?? '—' }}</template>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </details>
-                    <p v-else class="px-2.5 text-xs text-muted-foreground">{{ t(key('schema')) }}</p>
-                </template>
+        <div class="flex min-w-0 items-start gap-2.5">
+            <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                <Bot class="size-4" aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1 space-y-2">
+                <p class="text-xs font-semibold text-muted-foreground">{{ t(key('assistant')) }}</p>
+                <p v-if="turn.answer" class="whitespace-pre-wrap break-words text-sm leading-6">
+                    <template v-for="(part, index) in answerParts" :key="index">
+                        <button
+                            v-if="part.entity"
+                            type="button"
+                            class="inline break-all font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
+                            :title="part.text"
+                            @click="emit('open-entity', part.entity)">
+                            {{ part.entity.label || part.text }}
+                        </button>
+                        <template v-else>{{ part.text }}</template>
+                    </template>
+                </p>
+                <p v-if="turn.pending" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                    <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />{{ t(key('working')) }}
+                </p>
+                <p v-if="turn.error" class="text-sm text-destructive" role="status">{{ turn.error }}</p>
+                <details v-if="turn.records.length" class="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                    <summary class="cursor-pointer font-medium">{{ t(key('activity')) }}</summary>
+                    <div class="mt-2 space-y-2">
+                        <template v-for="(record, index) in turn.records" :key="index">
+                            <details
+                                v-if="record.type === 'request'"
+                                class="rounded-md border bg-background px-2.5 py-2">
+                                <summary class="cursor-pointer break-words">
+                                    {{ t(key('request')) }} · {{ record.model }}
+                                    <span v-if="record.tokens" class="ms-2 text-xs text-muted-foreground">
+                                        {{
+                                            t(key('tokens'), {
+                                                input: record.tokens.input ?? '—',
+                                                output: record.tokens.output ?? '—',
+                                                total: record.tokens.total ?? '—'
+                                            })
+                                        }}
+                                    </span>
+                                </summary>
+                                <pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">{{
+                                    JSON.stringify(record.body, null, 2)
+                                }}</pre>
+                            </details>
+                            <details
+                                v-else-if="record.type === 'query'"
+                                class="rounded-md border bg-background px-2.5 py-2">
+                                <summary class="cursor-pointer">
+                                    {{ t(key('query')) }} ·
+                                    {{
+                                        record.data.error
+                                            ? formatQueryError(record.data.error)
+                                            : t(key('rows'), { count: record.data.rows.length })
+                                    }}
+                                </summary>
+                                <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">{{
+                                    record.sql
+                                }}</pre>
+                                <p
+                                    v-if="record.data.truncated || record.data.clippedCells"
+                                    class="mt-2 text-xs text-muted-foreground">
+                                    {{ t(key('query_limit')) }}
+                                </p>
+                                <div v-if="record.data.rows?.length" class="mt-2 max-h-72 overflow-auto" tabindex="0">
+                                    <table class="w-full text-start text-xs">
+                                        <thead class="sticky top-0 bg-muted">
+                                            <tr>
+                                                <th
+                                                    v-for="(column, columnIndex) in record.data.columns"
+                                                    :key="columnIndex"
+                                                    scope="col"
+                                                    class="px-2 py-1.5 text-start">
+                                                    {{ column }}
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr
+                                                v-for="(row, rowIndex) in record.data.rows"
+                                                :key="rowIndex"
+                                                class="border-t">
+                                                <td
+                                                    v-for="(cell, cellIndex) in row"
+                                                    :key="cellIndex"
+                                                    class="max-w-64 break-all px-2 py-1.5">
+                                                    <button
+                                                        v-if="entity(cell)"
+                                                        type="button"
+                                                        class="text-start text-primary hover:underline"
+                                                        :title="cell"
+                                                        @click="emit('open-entity', entity(cell))">
+                                                        {{ entity(cell).label || cell }}
+                                                    </button>
+                                                    <template v-else>{{ cell ?? '—' }}</template>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </details>
+                            <p v-else class="px-2.5 text-xs text-muted-foreground">{{ t(key('schema')) }}</p>
+                        </template>
+                    </div>
+                </details>
             </div>
-        </details>
+        </div>
     </article>
 </template>
 
 <script setup>
-    import { LoaderCircle } from 'lucide-vue-next';
+    import { Bot, LoaderCircle } from 'lucide-vue-next';
     import { computed } from 'vue';
     import { useI18n } from 'vue-i18n';
 

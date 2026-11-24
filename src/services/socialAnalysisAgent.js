@@ -28,6 +28,10 @@ function agentError(code, status = null) {
     return Object.assign(new Error(code), { code, status });
 }
 
+export function isAnalysisLoopback(hostname) {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+}
+
 export function resolveAnalysisEndpoint(endpoint, provider, mode) {
     let url;
     try {
@@ -35,7 +39,7 @@ export function resolveAnalysisEndpoint(endpoint, provider, mode) {
     } catch {
         throw agentError('invalid_endpoint');
     }
-    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    const loopback = isAnalysisLoopback(url.hostname);
     if (
         url.username ||
         url.password ||

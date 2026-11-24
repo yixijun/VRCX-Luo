@@ -14,7 +14,13 @@ const mock = vi.hoisted(() => ({
     close: vi.fn(),
     send: vi.fn(),
     cancel: vi.fn(),
-    showWorld: vi.fn()
+    showWorld: vi.fn(),
+    push: vi.fn()
+}));
+
+let modelSettings;
+vi.mock('@/stores/settings/advanced', () => ({
+    useAdvancedSettingsStore: () => modelSettings
 }));
 
 vi.mock('@/services/sqlite', () => ({
@@ -45,7 +51,7 @@ vi.mock('@/coordinators/worldCoordinator', () => ({
 vi.mock('@/coordinators/userCoordinator', () => ({ showUserDialog: vi.fn() }));
 vi.mock('vue-router', () => ({
     onBeforeRouteLeave: vi.fn(),
-    useRouter: () => ({ push: vi.fn() })
+    useRouter: () => ({ push: mock.push })
 }));
 
 function render() {
@@ -62,6 +68,19 @@ beforeEach(() => {
     vi.resetAllMocks();
     vi.setSystemTime(new Date('2026-11-24T12:00:00Z'));
     watchState.isLoggedIn = true;
+    modelSettings = reactive({
+        translationApi: false,
+        translationApiType: 'openai',
+        translationApiEndpoint: 'https://gateway.example/v1',
+        translationApiModel: 'mock-model',
+        translationApiKey: 'mock-key',
+        translationApiPrompt: 'TRANSLATION ONLY',
+        claudeTranslationConfig: {
+            endpoint: 'http://localhost:8032/v1',
+            model: 'claude-model',
+            key: 'claude-key'
+        }
+    });
     mock.execute.mockImplementation(async (receive, sql) => {
         if (!sql.includes('FROM gamelog_location')) return;
         receive([
@@ -96,13 +115,11 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-it('previews and confirms cloud questions, then discards all session history on logout', async () => {
+it('opens a conversation with the configured cloud model, sends once, and clears on logout', async () => {
     const wrapper = render();
-    await wrapper.findAll('select')[0].setValue('cloud');
-    await wrapper.get('input[maxlength="200"]').setValue('mock-model');
-    await wrapper.get('input[type="password"]').setValue('mock-key');
-    await wrapper.get('form').trigger('submit');
     await flushPromises();
+    expect(wrapper.findAll('input, select')).toHaveLength(0);
+    expect(wrapper.get('textarea').element.disabled).toBe(false);
 
     const snapshot = JSON.parse(mock.open.mock.calls[0][0]);
     const alias = snapshot.tables.world_activity[0][1];
@@ -121,14 +138,16 @@ it('previews and confirms cloud questions, then discards all session history on 
         })
     );
 
-    const form = wrapper.findAll('form')[1];
+    const form = wrapper.get('form');
     await wrapper
         .get('textarea')
-        .setValue('How often did Private Self visit Secret World?');
-    await form.trigger('submit');
+        .setValue('How often did Private Self visit Secret World? mock-key');
+    const preview = wrapper.get('form details:last-child');
+    preview.element.open = true;
+    await preview.trigger('toggle');
     expect(mock.send).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain(
-        `How often did [redacted] visit ${alias}?`
+        `How often did [redacted] visit ${alias}? [redacted]`
     );
     await form.trigger('submit');
     await flushPromises();
@@ -136,12 +155,17 @@ it('previews and confirms cloud questions, then discards all session history on 
     expect(mock.send).toHaveBeenCalledTimes(1);
     const [, endpoint, provider, key, body, local] = mock.send.mock.calls[0];
     expect([endpoint, provider, key, local]).toEqual([
-        'https://api.openai.com/v1/chat/completions',
+        'https://gateway.example/v1/chat/completions',
         'openai',
         'mock-key',
         false
     ]);
-    expect(body).not.toMatch(/Private Self|Secret World|mock-key|raw-room/);
+    expect(body).not.toMatch(
+        /Private Self|Secret World|mock-key|raw-room|TRANSLATION ONLY/
+    );
+    expect(wrapper.text()).toContain(
+        'How often did Private Self visit Secret World?'
+    );
     expect(wrapper.text()).toContain('Total 16 tokens');
     await wrapper.get(`button[title="${alias}"]`).trigger('click');
     expect(mock.showWorld).toHaveBeenCalledExactlyOnceWith('wrld_fixture');
@@ -150,7 +174,7 @@ it('previews and confirms cloud questions, then discards all session history on 
     await flushPromises();
     expect(mock.close).toHaveBeenCalledExactlyOnceWith('snapshot-a');
     expect(wrapper.text()).not.toContain('Total 16 tokens');
-    expect(wrapper.find('textarea').exists()).toBe(false);
+    expect(wrapper.get('textarea').element.disabled).toBe(true);
     wrapper.unmount();
 });
 
@@ -163,21 +187,72 @@ it('closes a snapshot that finishes opening after an account change and sends no
             })
     );
     const wrapper = render();
-    await wrapper.get('input[maxlength="200"]').setValue('mock-model');
-    await wrapper.get('form').trigger('submit');
     await flushPromises();
     watchState.isLoggedIn = false;
     finishOpen(JSON.stringify({ id: 'stale-snapshot' }));
     await flushPromises();
     expect(mock.close).toHaveBeenCalledExactlyOnceWith('stale-snapshot');
-    expect(wrapper.find('textarea').exists()).toBe(false);
+    expect(wrapper.get('textarea').element.disabled).toBe(true);
 
-    watchState.isLoggedIn = true;
     mock.execute.mockImplementation(async () => {});
-    await wrapper.get('form').trigger('submit');
+    watchState.isLoggedIn = true;
     await flushPromises();
     expect(mock.open).toHaveBeenCalledTimes(1);
     expect(mock.send).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('No usable records');
+    wrapper.unmount();
+});
+
+it('links to the shared settings when Google is selected', async () => {
+    modelSettings.translationApiType = 'google';
+    const wrapper = render();
+    expect(wrapper.get('textarea').element.disabled).toBe(true);
+    const settings = wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'AI settings');
+    await settings.trigger('click');
+    expect(mock.push).toHaveBeenCalledWith({
+        name: 'settings',
+        query: { tab: 'integrations', item: 'translation-api' }
+    });
+    expect(mock.open).not.toHaveBeenCalled();
+    expect(mock.send).not.toHaveBeenCalled();
+    wrapper.unmount();
+});
+
+it('uses the Claude profile over loopback and continues the same conversation from Enter', async () => {
+    modelSettings.translationApiType = 'claude';
+    mock.send.mockResolvedValue(
+        JSON.stringify({
+            data: JSON.stringify({
+                content: [{ type: 'text', text: 'Answer' }]
+            })
+        })
+    );
+    const wrapper = render();
+    await flushPromises();
+    const composer = wrapper.get('textarea');
+    await composer.setValue('What did I visit?');
+    await composer.trigger('keydown', { key: 'Enter', isComposing: true });
+    expect(mock.send).not.toHaveBeenCalled();
+    await composer.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    await composer.setValue('What about yesterday?');
+    await composer.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(mock.open).toHaveBeenCalledTimes(1);
+    expect(mock.send).toHaveBeenCalledTimes(2);
+    const [, endpoint, provider, key, body, local] = mock.send.mock.calls[1];
+    expect([endpoint, provider, key, local]).toEqual([
+        'http://127.0.0.1:8032/v1/messages',
+        'claude',
+        'claude-key',
+        true
+    ]);
+    expect(JSON.parse(body).messages).toEqual([
+        { role: 'user', content: 'What did I visit?' },
+        { role: 'assistant', content: [{ type: 'text', text: 'Answer' }] },
+        { role: 'user', content: 'What about yesterday?' }
+    ]);
     wrapper.unmount();
 });

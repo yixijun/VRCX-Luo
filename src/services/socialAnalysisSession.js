@@ -6,6 +6,7 @@ import {
 import {
     createSocialAnalysisAgent,
     decodeAnalysisHostResponse,
+    isAnalysisLoopback,
     resolveAnalysisEndpoint
 } from './socialAnalysisAgent';
 import {
@@ -13,30 +14,46 @@ import {
     redactAnalysisQuestion
 } from './socialAnalysisSnapshot';
 
-const dayMilliseconds = 86_400_000;
-
-export function analysisDateRange(from, through) {
-    const validDay = (day) =>
-        /^\d{4}-\d{2}-\d{2}$/.test(day) &&
-        Number.isFinite(Date.parse(day)) &&
-        new Date(day).toISOString().slice(0, 10) === day;
-    if (!validDay(from) || !validDay(through)) return null;
-    const start = Date.parse(from);
-    const inclusiveEnd = Date.parse(through);
-    if (inclusiveEnd < start || inclusiveEnd - start >= 366 * dayMilliseconds)
-        return null;
+export function recentAnalysisRange() {
+    const dayMilliseconds = 86_400_000;
+    const today = Math.floor(Date.now() / dayMilliseconds) * dayMilliseconds;
     return {
-        from: new Date(start).toISOString(),
-        to: new Date(inclusiveEnd + dayMilliseconds).toISOString()
+        from: new Date(today - 364 * dayMilliseconds).toISOString(),
+        to: new Date(today + dayMilliseconds).toISOString()
     };
 }
 
-export function defaultAnalysisDays() {
-    const now = Date.now();
-    return {
-        from: new Date(now - 27 * dayMilliseconds).toISOString().slice(0, 10),
-        through: new Date(now).toISOString().slice(0, 10)
-    };
+export function configuredAnalysisModel(settings) {
+    const provider = settings.translationApiType;
+    if (provider !== 'openai' && provider !== 'claude') return null;
+    const profile =
+        provider === 'claude'
+            ? settings.claudeTranslationConfig
+            : {
+                  endpoint: settings.translationApiEndpoint,
+                  model: settings.translationApiModel,
+                  key: settings.translationApiKey
+              };
+    const model = profile?.model?.trim();
+    const key = profile?.key?.trim() ?? '';
+    if (!model || (provider === 'claude' && !key)) return null;
+    try {
+        const endpoint = new URL(profile.endpoint);
+        const mode = isAnalysisLoopback(endpoint.hostname) ? 'local' : 'cloud';
+        return {
+            provider,
+            mode,
+            model,
+            key,
+            endpoint: resolveAnalysisEndpoint(
+                endpoint.toString(),
+                provider,
+                mode
+            )
+        };
+    } catch {
+        return null;
+    }
 }
 
 async function sendRequest(config, body, signal) {
@@ -67,19 +84,18 @@ async function sendRequest(config, body, signal) {
 export async function openSocialAnalysisSession({
     account,
     config,
-    range,
-    enabled,
     friendIds,
     entityName,
     signal
 }) {
     if (!isAnalysisAccountCurrent(account)) throw new Error('account_changed');
-    const endpoint = resolveAnalysisEndpoint(
-        config.endpoint,
-        config.provider,
-        config.mode
-    );
-    const connection = { ...config, endpoint };
+    const range = recentAnalysisRange();
+    const enabled = {
+        visits: true,
+        encounters: true,
+        friends: true,
+        favorites: config.mode === 'local'
+    };
     const source = await readSocialAnalysisSource(
         account,
         range,
@@ -100,7 +116,6 @@ export async function openSocialAnalysisSession({
     if (!Object.values(snapshot.catalog).some((entry) => entry.rows > 0)) {
         return {
             empty: true,
-            catalog: snapshot.catalog,
             coverage: snapshot.coverage
         };
     }
@@ -122,10 +137,10 @@ export async function openSocialAnalysisSession({
     };
     const agent = createSocialAnalysisAgent({
         snapshot,
-        config: connection,
+        config,
         transport: (body, requestSignal) => {
             assertAccount();
-            return sendRequest(connection, body, requestSignal);
+            return sendRequest(config, body, requestSignal);
         },
         query: async (sql) => {
             assertAccount();
@@ -137,9 +152,7 @@ export async function openSocialAnalysisSession({
     return {
         account,
         close,
-        endpoint,
         mode: config.mode,
-        catalog: snapshot.catalog,
         coverage: snapshot.coverage,
         preview: (text, names) => redactAnalysisQuestion(text, snapshot, names),
         ask: agent.ask,
