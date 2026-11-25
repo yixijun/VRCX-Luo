@@ -179,6 +179,13 @@
         }
     },
     "side_panel": {
+        "desktop_mode": {
+            "title": "桌面好友側欄",
+            "enter": "開啟桌面好友側欄",
+            "restore": "切回主視窗",
+            "auto_hide": "自動隱藏",
+            "failed": "無法切換桌面好友側欄。"
+        },
         "search_placeholder": "快速搜尋...",
         "search_no_results": "沒有找到結果",
         "search_min_chars": "請至少輸入 2 個字元",

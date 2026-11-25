@@ -202,6 +202,13 @@
         }
     },
     "side_panel": {
+        "desktop_mode": {
+            "title": "桌面好友侧栏",
+            "enter": "打开桌面好友侧栏",
+            "restore": "切回主窗口",
+            "auto_hide": "自动隐藏",
+            "failed": "切换桌面好友侧栏失败。"
+        },
         "search_placeholder": "搜索",
         "search_no_results": "未找到结果",
         "search_min_chars": "请输入至少 2 个字符",

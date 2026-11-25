@@ -212,6 +212,8 @@ namespace VRCX
 
         private void MainForm_Resize(object sender, System.EventArgs e)
         {
+            if (desktopFriendsSidebar?.IsActive == true)
+                return;
             if (WindowState != FormWindowState.Minimized)
                 LastWindowStateToRestore = WindowState;
 
@@ -232,6 +234,8 @@ namespace VRCX
 
         private void MainForm_Move(object sender, System.EventArgs e)
         {
+            if (desktopFriendsSidebar?.IsActive == true)
+                return;
             if (WindowState != FormWindowState.Normal)
             {
                 return;
@@ -539,8 +543,9 @@ namespace VRCX
             Show();
             if (WindowState == FormWindowState.Minimized)
             {
-                WindowState = LastWindowStateToRestore;
+                WindowState = desktopFriendsSidebar?.IsActive == true ? FormWindowState.Normal : LastWindowStateToRestore;
             }
+            desktopFriendsSidebar?.Reveal();
             // Focus();
             Activate();
         }

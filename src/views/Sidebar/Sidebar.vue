@@ -60,6 +60,7 @@
                         </Button>
                     </TooltipWrapper>
                 </template>
+                <slot name="window-action" />
                 <Popover v-model:open="isSettingsPopoverOpen">
                     <PopoverTrigger as-child>
                         <Button class="rounded-full" variant="ghost" size="icon-sm">

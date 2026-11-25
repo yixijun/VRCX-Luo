@@ -195,6 +195,13 @@
         }
     },
     "side_panel": {
+        "desktop_mode": {
+            "title": "Friends sidebar",
+            "enter": "Open desktop friends sidebar",
+            "restore": "Restore main window",
+            "auto_hide": "Auto-hide",
+            "failed": "Could not change desktop sidebar mode."
+        },
         "search_placeholder": "Quick Search...",
         "search_no_results": "No results found",
         "search_min_chars": "Type at least 2 characters",
