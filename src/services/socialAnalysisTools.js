@@ -115,6 +115,15 @@ export const analysisReferenceTool = define(
     ['kind', 'name']
 );
 
+export const analysisPublicWorldTool = define(
+    'get_public_world_details',
+    'Look up public VRChat world metadata, including the full available description, cover URLs, world-wide online population, capacity, platforms, public tags, visits and favorites. Provide one public search term or one worldId/worldKey as world. Results have separate public keys. Do not use private activity references to identify world names for a cloud request.',
+    {
+        search: text(80),
+        world: { type: 'string', maxLength: 100, pattern: '^(?:wrld_[a-zA-Z0-9-]+|world_[a-f0-9]{12})$' }
+    }
+);
+
 export function analysisReadTools(catalog) {
     return [
         define(

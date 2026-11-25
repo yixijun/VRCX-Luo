@@ -27,6 +27,17 @@
                         <template v-else>{{ part.text }}</template>
                     </template>
                 </p>
+                <details v-if="publicWorlds.length" open class="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                    <summary class="cursor-pointer font-medium">{{ t(key('public_world_details')) }}</summary>
+                    <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                        <div v-for="world in publicWorlds" :key="world.id" class="min-w-0">
+                            <WorldSearchCard :world="world" class="w-full" @open="openWorld" />
+                            <p v-if="world.description" class="mt-1 line-clamp-3 break-words px-2 text-xs text-muted-foreground">
+                                {{ world.description }}
+                            </p>
+                        </div>
+                    </div>
+                </details>
                 <p v-if="turn.pending" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                     <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />{{ t(key('working')) }}
                 </p>
@@ -132,6 +143,7 @@
     import { computed } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { Button } from '@/components/ui/button';
+    import WorldSearchCard from '@/views/Search/components/WorldSearchCard.vue';
     import SocialAnalysisActionResult from './SocialAnalysisActionResult.vue';
 
     const props = defineProps({
@@ -144,7 +156,15 @@
     const eventTime = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }));
     const key = (name) => `view.tools.social_analysis.${name}`;
     const actionIds = computed(() => [...new Set(props.turn.records.filter((record) => record.type === 'action').map((record) => record.id))]);
-    const auditRecords = computed(() => props.turn.records.filter((record) => record.type !== 'action'));
+    const auditRecords = computed(() => props.turn.records.filter((record) => !['action', 'public-worlds'].includes(record.type)));
+    const publicWorlds = computed(() => {
+        const worlds = new Map();
+        for (const record of props.turn.records) {
+            if (record.type !== 'public-worlds') continue;
+            for (const world of record.data.worlds) worlds.set(world.worldId, { ...world, id: world.worldId });
+        }
+        return [...worlds.values()];
+    });
     const answerParts = computed(() =>
         props.turn.answer
             .split(/(\b(?:person|world|group|event)_[a-f0-9]{12}\b)/g)
@@ -154,6 +174,10 @@
     function eventLabel(event, alias) {
         const label = event.label || alias;
         return Number.isFinite(event.startsAt) ? `${label} · ${eventTime.value.format(event.startsAt)}` : label;
+    }
+
+    function openWorld(id) {
+        emit('open-entity', { kind: 'world', id });
     }
 
     function formatQueryError(code) {

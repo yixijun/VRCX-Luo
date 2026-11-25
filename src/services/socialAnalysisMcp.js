@@ -64,6 +64,9 @@ export async function startAnalysisMcp({ writes, album }) {
         runtime.token = token;
         const dispatch = createAnalysisMcpProtocol({
             catalog: { ...runtime.session.catalog, ...runtime.album?.catalog },
+            publicWorlds: (args) => runtime.session.lookupWorlds(args, AbortSignal.any([
+                signal, AbortSignal.timeout(23_000)
+            ])),
             query(args) {
                 const requestSignal = AbortSignal.any([
                     signal,

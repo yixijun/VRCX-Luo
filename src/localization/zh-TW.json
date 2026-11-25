@@ -882,6 +882,7 @@
                 "retry": "重試",
                 "working": "分析中…",
                 "activity": "請求與查詢結果",
+                "public_world_details": "公開世界資料",
                 "request": "模型請求",
                 "tokens": "輸入 {input} · 輸出 {output} · 合計 {total} token",
                 "query": "SQL 查詢",

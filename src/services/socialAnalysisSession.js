@@ -109,6 +109,8 @@ export async function openSocialAnalysisSession({
         throw new Error('history_mode_changed');
     const catalog = analysisDataCatalog(config.mode, { albumOnly });
     const registry = createAnalysisEntities(entityName);
+    const publicKeysById = new Map();
+    const publicWorlds = new Map();
     let closed = false;
     const assertAccount = (requestSignal) => {
         requestSignal.throwIfAborted();
@@ -120,6 +122,7 @@ export async function openSocialAnalysisSession({
         config,
         priorTurns: archived?.turns,
         actions: Boolean(requestAction),
+        publicWorlds: !albumOnly,
         transport: (body, requestSignal) => {
             assertAccount(requestSignal);
             return sendRequest(config, body, requestSignal);
@@ -127,9 +130,43 @@ export async function openSocialAnalysisSession({
     });
 
     function actionEntity(alias) {
+        if (publicWorlds.has(alias)) return publicWorlds.get(alias);
         if (registry.exposedAliases.has(alias) || registry.referenceAliases.has(alias))
             return registry.entities.get(alias);
         return null;
+    }
+
+    function registerPublicWorld(id, label) {
+        let key = publicKeysById.get(id);
+        if (!key) {
+            key = registry.newAlias('world');
+            publicKeysById.set(id, key);
+        }
+        publicWorlds.set(key, { kind: 'world', id, label });
+        return key;
+    }
+
+    async function lookupWorlds({ search, world }, requestSignal, question = '') {
+        const assertActive = () => assertAccount(requestSignal);
+        assertActive();
+        if (Boolean(search) === Boolean(world)) return { error: 'choose_world_or_search' };
+        let id = world;
+        if (world?.startsWith('world_')) {
+            const explicitReference = question.match(/\bworld_[a-f0-9]{12}\b/g)?.includes(world);
+            const ref = publicWorlds.get(world) ??
+                (config.mode === 'local' || explicitReference ? actionEntity(world) : null);
+            if (ref?.kind !== 'world') return { error: 'public_search_or_explicit_world_required' };
+            id = ref.id;
+        }
+        try {
+            const { readPublicWorldDetails } = await import('./socialAnalysisPublicWorlds');
+            return await readPublicWorldDetails({ search: search?.trim(), id }, {
+                assertActive, register: registerPublicWorld
+            });
+        } catch {
+            assertActive();
+            return { error: 'world_source_unavailable' };
+        }
     }
 
     function resolveReference(kind, label) {
@@ -279,6 +316,8 @@ export async function openSocialAnalysisSession({
         close: () => {
             closed = true;
             closeActions?.(registry);
+            publicKeysById.clear();
+            publicWorlds.clear();
         },
         mode: config.mode,
         preview,
@@ -287,16 +326,18 @@ export async function openSocialAnalysisSession({
                 signal: requestSignal,
                 onEvent,
                 query,
+                lookupWorlds: (input) => lookupWorlds(input, requestSignal, question),
                 action: requestAction && ((name, args) =>
                     requestAction(name, args, { account, owner: registry, signal: requestSignal, entity: actionEntity, source: 'ai' }))
             })),
         query: (sql, input, requestSignal) => withQuery(requestSignal, (query) => query(sql, input)),
+        lookupWorlds,
         actionEntity,
         resolveReference,
         entity: (alias) =>
-            registry.exposedAliases.has(alias)
+            publicWorlds.get(alias) ?? (registry.exposedAliases.has(alias)
                 ? registry.entities.get(alias)
-                : null
+                : null)
     };
 }
 

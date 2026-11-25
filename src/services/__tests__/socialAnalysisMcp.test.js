@@ -102,6 +102,20 @@ it('gates write proposals and rejects raw IDs and forged confirmations', async (
     });
 });
 
+it('exposes public world details even when account writes are disabled', async () => {
+    const raw = { worlds: [{ name: 'Public fixture', description: 'Overview', occupants: 47 }] };
+    const publicWorlds = vi.fn().mockResolvedValue(raw);
+    const dispatch = createAnalysisMcpProtocol({ catalog: analysisDataCatalog('cloud'), publicWorlds });
+    const { tools } = (await dispatch(request('tools/list'))).result;
+    expect(tools.find((tool) => tool.name === 'get_public_world_details')?.annotations.readOnlyHint).toBe(true);
+    expect(tools.some((tool) => tool.name.startsWith('propose_'))).toBe(false);
+    await expect(dispatch(call('get_public_world_details', { world: 'https://example.com' })))
+        .resolves.toHaveProperty('error.code', -32602);
+    await expect(dispatch(call('get_public_world_details', { search: 'Public fixture' })))
+        .resolves.toHaveProperty('result.structuredContent', raw);
+    expect(publicWorlds).toHaveBeenCalledExactlyOnceWith({ search: 'Public fixture' });
+});
+
 it('exchanges MCP messages over the IDE stdio entry point without writing non-protocol text', async () => {
     const pipe = 'vrcx-ai-' + crypto.randomUUID().replaceAll('-', '');
     const token = 'A'.repeat(64);

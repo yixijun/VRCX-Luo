@@ -21,6 +21,7 @@ const mock = vi.hoisted(() => ({
     cancel: vi.fn(),
     showWorld: vi.fn(),
     showGroup: vi.fn(),
+    getPublicWorld: vi.fn(),
     calendar: vi.fn(),
     following: vi.fn(),
     push: vi.fn(),
@@ -83,7 +84,7 @@ vi.mock('@/stores/friend', () => ({
 vi.mock('@/stores/favorite', () => ({
     useFavoriteStore: () => ({ localWorldFavoritesList: [], favoriteWorlds: [] })
 }));
-vi.mock('@/api/world', () => ({ default: { getWorlds: vi.fn() } }));
+vi.mock('@/api/world', () => ({ default: { getWorlds: vi.fn(), getWorld: mock.getPublicWorld } }));
 vi.mock('@/api/instance', () => ({ default: { getInstanceShortName: vi.fn() } }));
 vi.mock('@/services/socialAnalysisActionPlans', () => ({ prepareAnalysisAction: mock.prepareAction }));
 vi.mock('@/stores/launch', () => ({ useLaunchStore: () => ({ showLaunchDialog: mock.launch }) }));
@@ -212,7 +213,7 @@ const worldQuery = {
     datasets: ['world_visits'],
     sql: 'SELECT world_key, COUNT(*) FROM world_activity GROUP BY world_key'
 };
-function openAiTool(selection) {
+function openAiTool(selection, name = 'query_database') {
     return JSON.stringify({
         data: JSON.stringify({
             choices: [
@@ -223,7 +224,7 @@ function openAiTool(selection) {
                                 id: 'query-1',
                                 type: 'function',
                                 function: {
-                                    name: 'query_database',
+                                    name,
                                     arguments: JSON.stringify(selection)
                                 }
                             }
@@ -301,6 +302,56 @@ it.each(['继续。', 'Retry button'])(
 function activeSnapshot() {
     return JSON.parse(mock.open.mock.lastCall[0]);
 }
+
+it('shows public world covers and exact occupants without resolving an inferred activity alias', async () => {
+    const cover = 'https://files.vrchat.cloud/map.png';
+    mock.getPublicWorld.mockResolvedValue({ json: {
+        id: 'wrld_fixture', releaseStatus: 'public', name: 'Secret World',
+        description: 'Public world introduction', imageUrl: cover, occupants: 47,
+        instances: [['private-room-id', 1]]
+    } });
+    const answer = JSON.stringify({ data: JSON.stringify({ choices: [{ message: { content: 'World checked.' } }] }) });
+    mock.send
+        .mockResolvedValueOnce(openAiTool(worldQuery))
+        .mockImplementationOnce(async () => openAiTool({
+            world: activeSnapshot().tables.world_activity[0][1]
+        }, 'get_public_world_details'))
+        .mockResolvedValueOnce(answer);
+    const wrapper = render();
+    await flushPromises();
+    const textarea = wrapper.get('textarea');
+    const form = wrapper.get('form');
+    await textarea.setValue('Summarize my activity');
+    await form.trigger('submit');
+    await flushPromises();
+    const inferResult = JSON.parse(JSON.parse(mock.send.mock.calls[2][4]).messages.at(-1).content);
+    expect(inferResult).toEqual({ error: 'public_search_or_explicit_world_required' });
+    expect(mock.getPublicWorld).not.toHaveBeenCalled();
+
+    const activityAlias = activeSnapshot().tables.world_activity[0][1];
+    mock.send
+        .mockResolvedValueOnce(openAiTool({ world: activityAlias }, 'get_public_world_details'))
+        .mockResolvedValueOnce(answer);
+    await textarea.setValue('Show the public details for Secret World');
+    await form.trigger('submit');
+    await flushPromises();
+    expect(JSON.parse(mock.send.mock.calls[3][4]).messages.at(-1).content).toContain(activityAlias);
+    await vi.waitFor(() => {
+        expect(mock.getPublicWorld).toHaveBeenCalledExactlyOnceWith({ worldId: 'wrld_fixture' });
+        expect(mock.send).toHaveBeenCalledTimes(5);
+    });
+    await flushPromises();
+    const detailReply = JSON.parse(mock.send.mock.calls[4][4]).messages.at(-1).content;
+    const [world] = JSON.parse(detailReply).worlds;
+    expect(world).toMatchObject({ description: 'Public world introduction', occupants: 47, imageUrl: cover });
+    expect(world.worldKey).not.toBe(activityAlias);
+    expect(detailReply).not.toContain('private-room-id');
+    expect(wrapper.get(`img[src="${cover}"]`).exists()).toBe(true);
+    expect(wrapper.text()).toContain('Public world introduction');
+    await wrapper.get('button[title="Secret World"]').trigger('click');
+    expect(mock.showWorld).toHaveBeenCalledExactlyOnceWith('wrld_fixture');
+    wrapper.unmount();
+});
 
 it('updates the Chinese room card after approval and opens the existing room locally', async () => {
     const room = {

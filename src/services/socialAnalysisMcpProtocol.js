@@ -1,6 +1,7 @@
 import { analysisCalendar } from './socialAnalysisDates';
 import {
     analysisActionTools,
+    analysisPublicWorldTool,
     analysisReadTools,
     analysisReferenceTool,
     validateAnalysisTool
@@ -18,10 +19,12 @@ export function createAnalysisMcpProtocol({
     catalog,
     query,
     action,
-    reference
+    reference,
+    publicWorlds
 }) {
     const tools = [
         ...analysisReadTools(catalog),
+        ...(publicWorlds ? [analysisPublicWorldTool] : []),
         ...(action ? analysisActionTools : []),
         ...(reference ? [analysisReferenceTool] : [])
     ];
@@ -80,6 +83,8 @@ export function createAnalysisMcpProtocol({
                 };
             } else if (tool.name === 'query_database') {
                 data = await query(args);
+            } else if (tool.name === analysisPublicWorldTool.name) {
+                data = await publicWorlds(args);
             } else if (tool.name === analysisReferenceTool.name) {
                 data = reference(args.kind, args.name);
             } else {

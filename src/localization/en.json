@@ -1064,6 +1064,7 @@
                 "retry": "Retry",
                 "working": "Analyzing…",
                 "activity": "Requests and query results",
+                "public_world_details": "Public world details",
                 "request": "Model request",
                 "tokens": "Input {input} · Output {output} · Total {total} tokens",
                 "query": "SQL query",

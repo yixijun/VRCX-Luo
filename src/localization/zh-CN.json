@@ -1071,6 +1071,7 @@
                 "retry": "重试",
                 "working": "正在分析…",
                 "activity": "请求与查询结果",
+                "public_world_details": "公开世界资料",
                 "request": "模型请求",
                 "tokens": "输入 {input} · 输出 {output} · 合计 {total} token",
                 "query": "SQL 查询",
