@@ -303,6 +303,44 @@ function activeSnapshot() {
     return JSON.parse(mock.open.mock.lastCall[0]);
 }
 
+it('answers a named friend location with the local world label and sends only the requested friend', async () => {
+    friendStates.get('usr_online').ref.location = 'wrld_fixture:89765~hidden(usr_owner)~region(jp)&shortName=private-code';
+    mock.send
+        .mockImplementationOnce(async (_a, _b, _c, _d, body) => {
+            const question = JSON.parse(body).messages.at(-1).content;
+            const person = question.match(/\bperson_[a-f0-9]{12}\b/)?.[0];
+            return openAiTool({ datasets: ['friend_locations'], person, sql: 'SELECT * FROM friend_locations' });
+        })
+        .mockImplementationOnce(async () => {
+            const [person, world] = activeSnapshot().tables.friend_locations[0];
+            return JSON.stringify({ data: JSON.stringify({
+                choices: [{ message: { content: `${person} is playing in ${world}.` } }]
+            }) });
+        });
+    mock.query.mockImplementation(async () => JSON.stringify({
+        rows: activeSnapshot().tables.friend_locations,
+        columns: ['person_key', 'world_key', 'location_state', 'room_type'],
+        truncated: false
+    }));
+    const wrapper = render();
+    await flushPromises();
+    await wrapper.get('textarea').setValue('Where is Hidden Friend playing now?');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    const payload = activeSnapshot();
+    expect(Object.keys(payload.tables)).toEqual(['friend_locations']);
+    expect(payload.tables.friend_locations).toHaveLength(1);
+    expect(payload.tables.friend_locations[0].slice(2)).toEqual([0, 1]);
+    const world = payload.tables.friend_locations[0][1];
+    expect(wrapper.get(`button[title="${world}"]`).text()).toBe('Secret World');
+    expect(mock.send.mock.calls.map((call) => call[4]).join('\n')).not.toMatch(
+        /Hidden Friend|Secret World|wrld_fixture|private-code|usr_owner|89765/
+    );
+    expect(mock.execute).not.toHaveBeenCalled();
+    wrapper.unmount();
+});
+
 it('shows public world covers and exact occupants without resolving an inferred activity alias', async () => {
     const cover = 'https://files.vrchat.cloud/map.png';
     mock.getPublicWorld.mockResolvedValue({ json: {

@@ -1,5 +1,6 @@
 import { analysisDay } from './socialAnalysisDates';
 import { analysisExtraSchemas, projectAnalysisExtras } from './socialAnalysisExtra';
+import { projectFriendLocations } from './socialAnalysisFriendLocations';
 
 export const analysisSchemas = Object.freeze({
     world_activity: 'day TEXT, world_key TEXT, visits INTEGER, minutes INTEGER',
@@ -11,6 +12,7 @@ export const analysisSchemas = Object.freeze({
         'day TEXT, person_key TEXT, online_events INTEGER, offline_events INTEGER',
     friend_presence: 'person_key TEXT, state INTEGER',
     friend_presence_totals: 'state INTEGER, friends INTEGER',
+    friend_locations: 'person_key TEXT, world_key TEXT, location_state INTEGER, room_type INTEGER',
     my_groups: 'group_key TEXT, member_count INTEGER, size_band INTEGER',
     group_calendar_events:
         'event_key TEXT, group_key TEXT, day TEXT, start_period INTEGER, start_minute INTEGER, duration_minutes INTEGER, followed INTEGER, category INTEGER, access_level INTEGER',
@@ -166,6 +168,7 @@ function addSharedDuration(totals, person, start, end) {
 
 export function createAnalysisEntities(entityName) {
     const entities = new Map();
+    const locationWorlds = new Map();
     const keys = new Map();
     const exposedAliases = new Set();
     const referenceAliases = new Set();
@@ -209,7 +212,13 @@ export function createAnalysisEntities(entityName) {
         return key;
     }
 
-    return { entities, exposedAliases, referenceAliases, entity, newAlias, registerEvent };
+    function registerLocationWorld(id, label) {
+        const key = newAlias('world');
+        locationWorlds.set(key, { kind: 'world', id, label: label || entityName?.('world', id) || '' });
+        return key;
+    }
+
+    return { entities, exposedAliases, referenceAliases, entity, newAlias, registerEvent, locationWorlds, registerLocationWorld };
 }
 
 export function createSocialAnalysisSnapshot(
@@ -421,6 +430,7 @@ export function createSocialAnalysisSnapshot(
             ? counts.map((count, state) => [state, count])
             : [];
     }
+    if (enabled.locations) tables.friend_locations = projectFriendLocations(source.locations, registry, local);
     if (enabled.groups)
         tables.my_groups = groupRows(source.groups, entity, local);
     if (enabled.calendar)
@@ -469,6 +479,11 @@ export function createSocialAnalysisSnapshot(
             presence: source.presence?.ready
                 ? 'synced_local_cache'
                 : 'not_ready'
+        }),
+        ...(enabled.locations && {
+            friendLocations: source.locations?.ready
+                ? { status: 'synced_local_cache', sampledAt: source.locations.sampledAt }
+                : { status: 'not_ready' }
         }),
         ...(enabled.groups && {
             groups: source.groups?.ready ? 'synced_local_cache' : 'not_ready'

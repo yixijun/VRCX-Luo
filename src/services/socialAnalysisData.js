@@ -28,6 +28,13 @@ const datasets = {
         description:
             'Current friend status from the app cache at the time of the query. state: 0 offline, 1 online, 2 web-active, 3 unknown. Cloud individual rows only include online and web-active; totals include every state. Do not infer individual offline status from an absent row.'
     },
+    friend_locations: {
+        flag: 'locations',
+        undated: true,
+        tables: ['friend_locations'],
+        description:
+            'Current locations of online or web-active friends sampled from the app cache. For a named friend, pass their person_key as the optional person argument. location_state: 0 visible world, 1 hidden location, 2 traveling, 3 location unavailable, 4 web-active only. room_type: 0 public, 1 friends+, 2 friends, 3 invite+, 4 invite, 5 group public, 6 group+, 7 group only. Emit world_key as-is for local display. World keys are separate from past visits or public world search, and cloud keys are unique per friend. No exact room identifiers.'
+    },
     my_groups: {
         flag: 'groups',
         undated: true,
@@ -107,7 +114,7 @@ export function analysisDataCatalog(mode, { albumOnly = false } = {}) {
 
 export function selectAnalysisData(
     catalog,
-    { datasets: requested, from, through, search },
+    { datasets: requested, from, through, search, person },
     now = Date.now()
 ) {
     if (
@@ -125,6 +132,8 @@ export function selectAnalysisData(
     );
     if (search !== undefined && (!enabled.worldDirectory || typeof search !== 'string' || search.length > 80))
         return null;
+    if (person !== undefined && (!enabled.locations || typeof person !== 'string' || !/^person_[a-f0-9]{12}$/.test(person)))
+        return null;
     const worldSearch = search?.trim() ?? '';
     const bounds = recentAnalysisRange(now);
 
@@ -138,7 +147,7 @@ export function selectAnalysisData(
     // Current presence always reflects the device cache. Historical date limits apply only to historical datasets.
     if (names.every((name) => datasets[name].undated)) {
         if (from !== undefined || through !== undefined) return null;
-        return { enabled, range: bounds, key: JSON.stringify([names, worldSearch]), worldSearch };
+        return { enabled, range: bounds, key: JSON.stringify([names, worldSearch, person]), worldSearch, person };
     }
     const future = enabled.calendar || enabled.discover;
     const start =
@@ -165,7 +174,7 @@ export function selectAnalysisData(
     }
     if (lastDay > maxEnd) return null;
     const range = { from: start.toISOString(), to: lastDay.toISOString() };
-    return { enabled, range, key: JSON.stringify([names, range, worldSearch]), worldSearch };
+    return { enabled, range, key: JSON.stringify([names, range, worldSearch, person]), worldSearch, person };
 }
 
 export function analysisSourceRange(selection, mode, now) {

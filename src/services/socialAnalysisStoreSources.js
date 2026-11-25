@@ -4,6 +4,7 @@ import { useGroupStore } from '../stores/group';
 import { useUserStore } from '../stores/user';
 import { useWorldStore } from '../stores/world';
 import { watchState } from './watchState';
+import { readCurrentFriendLocation } from './socialAnalysisFriendLocations';
 
 export function analysisStoreSources(account) {
     const friends = useFriendStore();
@@ -19,6 +20,7 @@ export function analysisStoreSources(account) {
             : [];
     const friendName = (id) =>
         user.cachedUsers.get(id)?.displayName ?? friends.friends.get(id)?.name;
+    const friendsReady = () => watchState.isFriendsLoaded && user.currentUser.id === account.userId;
     return {
         getFriendIds: friendIds,
         getKnownWorlds: () => worlds.cachedWorlds,
@@ -48,11 +50,17 @@ export function analysisStoreSources(account) {
             return [];
         },
         getPresence: (ids) => ({
-            ready:
-                watchState.isFriendsLoaded &&
-                user.currentUser.id === account.userId,
+            ready: friendsReady(),
             states: [...ids].map((id) => [id, friends.friends.get(id)?.state])
         }),
+        getFriendLocations(ids) {
+            const ready = friendsReady();
+            const rows = ready ? [...ids].flatMap((id) => {
+                const location = readCurrentFriendLocation(friends.friends.get(id));
+                return location ? [[id, location]] : [];
+            }) : [];
+            return { ready, rows, sampledAt: new Date().toISOString() };
+        },
         entityName: (kind, id) => {
             if (kind === 'person') return friendName(id);
             if (kind === 'group')

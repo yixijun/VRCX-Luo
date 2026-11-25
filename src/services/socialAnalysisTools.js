@@ -155,6 +155,10 @@ export function analysisReadTools(catalog) {
                     description:
                         'Optional public world keywords. Only supported with world_directory.'
                 },
+                person: {
+                    ...alias('person'),
+                    description: 'Optional target person_key for the friend_locations dataset.'
+                },
                 sql: {
                     ...text(6_000),
                     description: 'A single read-only SQLite statement.'

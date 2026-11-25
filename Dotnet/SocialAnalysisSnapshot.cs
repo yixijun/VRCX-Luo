@@ -24,6 +24,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         ["friend_activity"] = ["day", "person_key", "online_events", "offline_events"],
         ["friend_presence"] = ["person_key", "state"],
         ["friend_presence_totals"] = ["state", "friends"],
+        ["friend_locations"] = ["person_key", "world_key", "location_state", "room_type"],
         ["my_groups"] = ["group_key", "member_count", "size_band"],
         ["group_calendar_events"] = ["event_key", "group_key", "day", "start_period", "start_minute", "duration_minutes", "followed", "category", "access_level"],
         ["public_events"] = ["event_key", "group_key", "day", "start_period", "category"],
@@ -40,7 +41,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
     private static readonly HashSet<string> CloudTables = new(StringComparer.OrdinalIgnoreCase)
     {
         "world_activity", "shared_activity", "person_activity", "friend_activity",
-        "friend_presence", "friend_presence_totals", "my_groups", "group_calendar_events",
+        "friend_presence", "friend_presence_totals", "friend_locations", "my_groups", "group_calendar_events",
         "public_events", "live_group_rooms", "world_directory", "world_collection", "play_timeline", "social_counts"
     };
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
@@ -113,6 +114,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         command.CommandText = $"INSERT INTO {name} VALUES ({string.Join(",", args)})";
         foreach (var arg in args)
             command.Parameters.Add(new SQLiteParameter(arg, DBNull.Value));
+        var friendLocations = name.Equals("friend_locations", StringComparison.OrdinalIgnoreCase);
         foreach (var row in rows.EnumerateArray())
         {
             if (row.GetArrayLength() != columns.Length)
@@ -124,6 +126,8 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
                 {
                     "state" => value is int state && state <= 3 &&
                         (!cloud || !name.Equals("friend_presence", StringComparison.OrdinalIgnoreCase) || state is 1 or 2),
+                    "location_state" => value is int locationState && locationState <= 4,
+                    "room_type" => value is DBNull || value is int roomType && roomType <= 7,
                     "member_count" or "duration_minutes" => !cloud || value is DBNull,
                     "size_band" => value is DBNull || value is int size && size <= 3,
                     "start_period" => value is int period && period <= 3,
@@ -140,6 +144,14 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
                 if (!permitted)
                     throw new ArgumentException("invalid_snapshot");
                 command.Parameters[i].Value = value;
+            }
+            if (friendLocations)
+            {
+                var visible = command.Parameters[2].Value is 0;
+                var hasWorld = command.Parameters[1].Value is not DBNull;
+                if (command.Parameters[0].Value is DBNull || visible != hasWorld ||
+                    (!visible && command.Parameters[3].Value is not DBNull))
+                    throw new ArgumentException("invalid_snapshot");
             }
             command.ExecuteNonQuery();
         }

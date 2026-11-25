@@ -92,6 +92,7 @@ export async function openSocialAnalysisSession({
     getFriendIds,
     getKnownWorlds,
     getPresence,
+    getFriendLocations = () => ({ ready: false, rows: [] }),
     getGroups,
     getKnownEvents,
     getFavoriteWorlds = () => ({ ready: false, ids: [] }),
@@ -233,8 +234,11 @@ export async function openSocialAnalysisSession({
             if (!selection) return { error: 'invalid_data_selection' };
             if (snapshot?.key !== selection.key) {
                 await releaseSnapshot();
-                const { enabled, range, key } = selection;
+                const { enabled, range, key, person } = selection;
                 const friendIds = new Set(getFriendIds());
+                const target = person && actionEntity(person);
+                if (person && (target?.kind !== 'person' || !friendIds.has(target.id)))
+                    return { error: 'unknown_friend_reference' };
                 try {
                     const sourceRange = analysisSourceRange(
                         selection,
@@ -262,6 +266,23 @@ export async function openSocialAnalysisSession({
                                 )
                             )
                         };
+                    }
+                    if (enabled.locations) {
+                        source.locations = getFriendLocations(target ? [target.id] : friendIds);
+                        const missingNames = [...new Set(source.locations.rows.map(([, location]) => location.worldId))]
+                            .filter((id) => id && !getKnownWorlds().get(id)?.name).slice(0, 4);
+                        if (missingNames.length) {
+                            const { default: worldRequest } = await import('../api/world');
+                            assertAccount(requestSignal);
+                            const worlds = await Promise.allSettled(missingNames.map((worldId) => worldRequest.getWorld({ worldId })));
+                            assertAccount(requestSignal);
+                            const names = new Map(worlds.flatMap((result, index) => {
+                                const world = result.status === 'fulfilled' && result.value?.json;
+                                return world?.id === missingNames[index] && typeof world.name === 'string'
+                                    ? [[world.id, world.name]] : [];
+                            }));
+                            for (const [, location] of source.locations.rows) location.label = names.get(location.worldId);
+                        }
                     }
                     if (enabled.groups) source.groups = getGroups();
                     if (enabled.calendar) {
@@ -318,6 +339,7 @@ export async function openSocialAnalysisSession({
             closeActions?.(registry);
             publicKeysById.clear();
             publicWorlds.clear();
+            registry.locationWorlds.clear();
         },
         mode: config.mode,
         preview,
@@ -335,7 +357,7 @@ export async function openSocialAnalysisSession({
         actionEntity,
         resolveReference,
         entity: (alias) =>
-            publicWorlds.get(alias) ?? (registry.exposedAliases.has(alias)
+            publicWorlds.get(alias) ?? registry.locationWorlds.get(alias) ?? (registry.exposedAliases.has(alias)
                 ? registry.entities.get(alias)
                 : null)
     };

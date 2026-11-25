@@ -133,6 +133,9 @@
                             <span v-if="coverage.presence">{{
                                 t(key(coverage.presence === 'not_ready' ? 'presence_not_ready' : 'presence_source'))
                             }}</span>
+                            <span v-if="coverage.friendLocations">{{
+                                t(key(coverage.friendLocations.status === 'not_ready' ? 'location_not_ready' : 'location_source'))
+                            }}</span>
                             <span v-if="coverage.groups === 'not_ready'">{{ t(key('groups_not_ready')) }}</span>
                             <span
                                 v-if="

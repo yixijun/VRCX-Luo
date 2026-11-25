@@ -101,6 +101,32 @@ public class SocialAnalysisSnapshotTests
     }
 
     [Fact]
+    public void FriendLocationsAllowVisibleWorldAliasesAndHiddenMarkers()
+    {
+        using var snapshot = new SocialAnalysisSnapshot("""
+            {"mode":"cloud","tables":{"friend_locations":[
+                ["person_010203040506","world_010203040507",0,1],
+                ["person_010203040507",null,1,null]]}}
+            """);
+        using var result = JsonDocument.Parse(snapshot.Query(
+            "SELECT world_key, room_type FROM friend_locations WHERE location_state = 0"));
+        var row = Assert.Single(result.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("world_010203040507", row[0].GetString());
+        Assert.Equal(1, row[1].GetInt32());
+    }
+
+    [Theory]
+    [InlineData("""["person_010203040506","wrld_actual:12345",0,1]""")]
+    [InlineData("""["person_010203040506","world_010203040507",1,null]""")]
+    [InlineData("""["person_010203040506",null,0,null]""")]
+    [InlineData("""["person_010203040506",null,2,1]""")]
+    public void FriendLocationsRejectRawOrInconsistentLocations(string row)
+    {
+        Assert.Throws<ArgumentException>(() => new SocialAnalysisSnapshot(
+            $$$"""{"mode":"cloud","tables":{"friend_locations":[{{{row}}}]}}"""));
+    }
+
+    [Fact]
     public void NewCloudDatasetsCanJoinOnAliasesButCannotIncludeAlbumRows()
     {
         using var snapshot = new SocialAnalysisSnapshot("""
