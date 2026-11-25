@@ -80,12 +80,38 @@
                     {{ t('side_panel.desktop_mode.enter') }}
                 </Button>
             </div>
+            <div v-if="desktopSidebarAvailable" class="flex flex-wrap items-center gap-x-5 gap-y-3 border-t px-4 py-3">
+                <div class="flex items-center gap-2" role="group" aria-labelledby="desktop-friends-sidebar-position">
+                    <span id="desktop-friends-sidebar-position" class="text-sm text-muted-foreground">
+                        {{ t('side_panel.desktop_mode.position') }}
+                    </span>
+                    <Button
+                        v-for="side in ['left', 'right']"
+                        :key="side"
+                        size="sm"
+                        :variant="desktopSidebarSide === side ? 'secondary' : 'ghost'"
+                        :aria-pressed="desktopSidebarSide === side"
+                        :disabled="desktopSidebarBusy"
+                        @click="desktopSidebar.setSide(side)">
+                        <PanelLeft v-if="side === 'left'" aria-hidden="true" />
+                        <PanelRight v-else aria-hidden="true" />
+                        {{ t(`side_panel.desktop_mode.dock_${side}`) }}
+                    </Button>
+                </div>
+                <label class="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Switch
+                        :model-value="desktopSidebarAutoHide"
+                        :disabled="desktopSidebarBusy"
+                        @update:model-value="desktopSidebar.setAutoHide" />
+                    {{ t('side_panel.desktop_mode.auto_hide') }}
+                </label>
+            </div>
         </section>
     </div>
 </template>
 
 <script setup>
-    import { ArrowLeft, ChevronDown, Keyboard, PanelRight } from 'lucide-vue-next';
+    import { ArrowLeft, ChevronDown, Keyboard, PanelLeft, PanelRight } from 'lucide-vue-next';
     import { computed, inject } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useRouter } from 'vue-router';
@@ -104,4 +130,6 @@
     const desktopSidebar = inject(desktopFriendsSidebarKey, null);
     const desktopSidebarAvailable = computed(() => desktopSidebar?.available.value === true);
     const desktopSidebarBusy = computed(() => desktopSidebar?.busy.value === true);
+    const desktopSidebarSide = computed(() => desktopSidebar?.side.value);
+    const desktopSidebarAutoHide = computed(() => desktopSidebar?.autoHide.value === true);
 </script>

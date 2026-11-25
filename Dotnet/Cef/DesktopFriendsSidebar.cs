@@ -9,7 +9,10 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     private enum Edge { None, Left, Right }
 
     private readonly Form window;
+    private readonly Action<int> rememberWidth;
+    private readonly Action<string> dockChanged;
     private readonly Timer timer = new() { Interval = 100 };
+    private int preferredWidth;
     private Rectangle mainBounds;
     private Rectangle mainWorkArea;
     private FormWindowState mainState;
@@ -26,9 +29,12 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     internal bool IsActive { get; private set; }
 
-    internal DesktopFriendsSidebar(Form window)
+    internal DesktopFriendsSidebar(Form window, int preferredWidth, Action<int> rememberWidth, Action<string> dockChanged)
     {
         this.window = window;
+        this.preferredWidth = preferredWidth > 0 ? preferredWidth : 420;
+        this.rememberWidth = rememberWidth;
+        this.dockChanged = dockChanged;
         timer.Tick += (_, _) => UpdatePointer(Cursor.Position, Environment.TickCount64);
         window.ResizeBegin += BeginMove;
         window.ResizeEnd += EndMove;
@@ -36,7 +42,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         window.VisibleChanged += WindowVisibilityChanged;
     }
 
-    internal void Configure(bool enabled, bool hideAtEdge)
+    internal void Configure(bool enabled, bool hideAtEdge, string side = "")
     {
         if (!enabled)
         {
@@ -48,6 +54,12 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         if (IsActive)
         {
             Reveal();
+            if (side is "left" or "right")
+            {
+                workArea = Screen.FromHandle(window.Handle).WorkingArea;
+                dock = side == "left" ? Edge.Left : Edge.Right;
+                SnapToEdge();
+            }
             timer.Enabled = autoHide;
             return;
         }
@@ -63,9 +75,9 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         window.WindowState = FormWindowState.Normal;
         window.MaximizeBox = false;
         window.TopMost = true;
-        dock = Edge.Right;
-        var width = Math.Min(Math.Max(window.MinimumSize.Width, Scale(420)), workArea.Width);
-        window.Bounds = new Rectangle(workArea.Right - width, workArea.Top, width, workArea.Height);
+        dock = side == "left" ? Edge.Left : Edge.Right;
+        var width = (int)Math.Min(Math.Max(window.MinimumSize.Width, preferredWidth * (long)window.DeviceDpi / 96), workArea.Width);
+        window.Bounds = new Rectangle(dock == Edge.Left ? workArea.Left : workArea.Right - width, workArea.Top, width, workArea.Height);
         Reveal();
         timer.Enabled = autoHide;
     }
@@ -94,7 +106,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         var edge = DetectEdge(bounds);
         if (edge != dock)
         {
-            dock = edge;
+            UpdateDock(edge);
             Reveal();
             if (dock != Edge.None) SnapToEdge();
             return;
@@ -143,9 +155,22 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         if (!IsActive) return;
         moving = false;
         workArea = Screen.FromHandle(window.Handle).WorkingArea;
-        dock = DetectEdge(window.Bounds);
+        UpdateDock(DetectEdge(window.Bounds));
         if (dock != Edge.None) SnapToEdge();
+        var width = (int)Math.Round(window.Width * 96d / window.DeviceDpi);
+        if (width != preferredWidth)
+        {
+            preferredWidth = width;
+            rememberWidth(width);
+        }
         Reveal();
+    }
+
+    private void UpdateDock(Edge edge)
+    {
+        if (edge == dock) return;
+        dock = edge;
+        if (edge != Edge.None) dockChanged(edge == Edge.Left ? "left" : "right");
     }
 
     private Edge DetectEdge(Rectangle bounds)

@@ -209,6 +209,9 @@
             "unavailable": "当前窗口不支持桌面好友侧栏。",
             "restore": "切回主窗口",
             "auto_hide": "自动隐藏",
+            "position": "停靠位置",
+            "dock_left": "停靠左侧",
+            "dock_right": "停靠右侧",
             "failed": "切换桌面好友侧栏失败。"
         },
         "search_placeholder": "搜索",

@@ -202,6 +202,9 @@
             "unavailable": "Desktop friends sidebar is unavailable in this window.",
             "restore": "Restore main window",
             "auto_hide": "Auto-hide",
+            "position": "Dock position",
+            "dock_left": "Dock left",
+            "dock_right": "Dock right",
             "failed": "Could not change desktop sidebar mode."
         },
         "search_placeholder": "Quick Search...",

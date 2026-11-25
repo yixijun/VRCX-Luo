@@ -413,7 +413,7 @@ declare global {
             sendTranslation?: boolean,
             showPreview?: boolean
         ): Promise<boolean>;
-        SetDesktopFriendsSidebar?(enabled: boolean, autoHide: boolean): Promise<boolean>;
+        SetDesktopFriendsSidebar?(enabled: boolean, autoHide: boolean, side?: '' | 'left' | 'right'): Promise<boolean>;
         GetChatboxDeviceInfo(): Promise<string>;
         FindScreenshotsBySearch(
             searchQuery: string,

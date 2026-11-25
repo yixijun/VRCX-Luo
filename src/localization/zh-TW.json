@@ -186,6 +186,9 @@
             "unavailable": "目前視窗不支援桌面好友側欄。",
             "restore": "切回主視窗",
             "auto_hide": "自動隱藏",
+            "position": "停駐位置",
+            "dock_left": "停駐左側",
+            "dock_right": "停駐右側",
             "failed": "無法切換桌面好友側欄。"
         },
         "search_placeholder": "快速搜尋...",

@@ -8,6 +8,16 @@
                 <header class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-sidebar px-3 py-2">
                     <h1 class="text-sm font-semibold">{{ t('side_panel.desktop_mode.title') }}</h1>
                     <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            :disabled="desktopSidebarBusy"
+                            :aria-label="desktopSidebarMoveLabel"
+                            :title="desktopSidebarMoveLabel"
+                            @click="setDesktopSidebar(true, undefined, oppositeDesktopSidebarSide)">
+                            <PanelLeft v-if="oppositeDesktopSidebarSide === 'left'" aria-hidden="true" />
+                            <PanelRight v-else aria-hidden="true" />
+                        </Button>
                         <label class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                             <Switch
                                 :model-value="desktopSidebarAutoHide"
@@ -19,6 +29,8 @@
                             variant="outline"
                             size="sm"
                             :disabled="desktopSidebarBusy"
+                            aria-keyshortcuts="Escape"
+                            :title="`${t('side_panel.desktop_mode.restore')} (Esc)`"
                             @click="setDesktopSidebar(false)">
                             <Maximize2 aria-hidden="true" />
                             {{ t('side_panel.desktop_mode.restore') }}
@@ -147,9 +159,10 @@
 <script setup>
     import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
     import { storeToRefs } from 'pinia';
+    import { useEventListener } from '@vueuse/core';
     import { onBeforeRouteLeave, useRouter } from 'vue-router';
     import { useI18n } from 'vue-i18n';
-    import { ChevronLeft, Maximize2 } from 'lucide-vue-next';
+    import { ChevronLeft, Maximize2, PanelLeft, PanelRight } from 'lucide-vue-next';
     import { toast } from 'vue-sonner';
     import { Button } from '../../components/ui/button';
     import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../components/ui/resizable';
@@ -192,20 +205,41 @@
     const {
         active: desktopSidebarActive,
         autoHide: desktopSidebarAutoHide,
+        side: desktopSidebarSide,
         busy: desktopSidebarBusy,
         supported: desktopSidebarSupported,
-        configure: configureDesktopSidebar
+        configure: configureDesktopSidebar,
+        rememberDock: rememberDesktopSidebarDock
     } = useDesktopFriendsSidebar();
 
-    async function setDesktopSidebar(enabled, autoHide) {
-        if (!(await configureDesktopSidebar(enabled, autoHide)))
+    const oppositeDesktopSidebarSide = computed(() => desktopSidebarSide.value === 'left' ? 'right' : 'left');
+    const desktopSidebarMoveLabel = computed(() => t(`side_panel.desktop_mode.dock_${oppositeDesktopSidebarSide.value}`));
+
+    async function setDesktopSidebar(enabled, autoHide, side) {
+        if (!(await configureDesktopSidebar(enabled, autoHide, side)))
             toast.error(t('side_panel.desktop_mode.failed'));
     }
 
     provide(desktopFriendsSidebarKey, {
         available: computed(() => desktopSidebarSupported && !vrWorkspace.active),
         busy: desktopSidebarBusy,
-        open: () => setDesktopSidebar(true)
+        autoHide: desktopSidebarAutoHide,
+        side: desktopSidebarSide,
+        open: () => setDesktopSidebar(true),
+        setAutoHide: (value) => setDesktopSidebar(desktopSidebarActive.value, value),
+        setSide: (value) => setDesktopSidebar(desktopSidebarActive.value, undefined, value)
+    });
+
+    useEventListener(window, 'vrcx-desktop-friends-sidebar-docked', (event) => rememberDesktopSidebarDock(event.detail));
+    useEventListener(window, 'keydown', (event) => {
+        if (!desktopSidebarActive.value || desktopSidebarBusy.value || event.key !== 'Escape' ||
+            event.defaultPrevented || event.isComposing || event.repeat) return;
+        if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+            event.target.closest('input, textarea, select, [role="combobox"]'))) return;
+        if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]'))
+            return;
+        event.preventDefault();
+        void setDesktopSidebar(false);
     });
 
     onMounted(() => {

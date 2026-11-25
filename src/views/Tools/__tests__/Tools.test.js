@@ -225,7 +225,10 @@ describe('FloatingWindows.vue', () => {
     });
 
     test('opens the shared desktop friends sidebar from its floating windows card', async () => {
-        const desktopSidebar = { available: ref(true), busy: ref(false), open: vi.fn() };
+        const desktopSidebar = {
+            available: ref(true), busy: ref(false), autoHide: ref(true), side: ref('right'),
+            open: vi.fn(), setSide: vi.fn(), setAutoHide: vi.fn()
+        };
         const wrapper = mount(FloatingWindows, {
             global: { provide: { [desktopFriendsSidebarKey]: desktopSidebar } }
         });
@@ -234,6 +237,10 @@ describe('FloatingWindows.vue', () => {
         expect(button.text()).toBe('side_panel.desktop_mode.enter');
         await button.trigger('click');
         expect(desktopSidebar.open).toHaveBeenCalledOnce();
+        await card.get('[aria-pressed="false"]').trigger('click');
+        expect(desktopSidebar.setSide).toHaveBeenCalledWith('left');
+        await card.get('[role="switch"]').trigger('click');
+        expect(desktopSidebar.setAutoHide).toHaveBeenCalledWith(false);
 
         desktopSidebar.busy.value = true;
         await flushPromises();
