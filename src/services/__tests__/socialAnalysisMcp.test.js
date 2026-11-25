@@ -121,9 +121,10 @@ it('exposes room and announcement reads without enabling account actions', async
     const liveData = vi.fn().mockResolvedValue({ rooms: [] });
     const dispatch = createAnalysisMcpProtocol({ catalog, liveData });
     const { tools } = (await dispatch(request('tools/list'))).result;
-    for (const name of ['get_public_world_rooms', 'get_group_announcements']) {
+    for (const name of ['get_public_world_rooms', 'get_group_announcements', 'get_public_group_details']) {
         expect(tools.find((tool) => tool.name === name)?.annotations.readOnlyHint).toBe(true);
     }
+    expect(tools.some((tool) => tool.name === 'find_screenshot_album')).toBe(false);
     expect(Object.keys(catalog)).toEqual(expect.arrayContaining(['current_room', 'avatar_usage', 'favorite_groups']));
     await expect(dispatch(call('get_group_announcements', { group: 'grp_private' })))
         .resolves.toHaveProperty('error.code', -32602);

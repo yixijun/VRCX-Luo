@@ -50,13 +50,49 @@ export function projectAnalysisAccountData(source, enabled, registry) {
         });
         coverage.avatarUsage = { status: 'recorded_totals', limited: avatarUsageLimited };
     }
-    if (enabled.favoriteGroups) {
+    if (enabled.favoriteGroups || enabled.favoriteEntries) {
         const favorites = source.favoriteGroups;
-        tables.favorite_groups = favorites?.ready ? favorites.rows.map((group) => [
-            registry.entity('collection', `${group.kind}:${group.storage}:${group.key}`, group.label),
+        const groups = favorites?.ready ? favorites.rows : [];
+        const collection = (group) =>
+            registry.entity('collection', `${group.kind}:${group.storage}:${group.key}`, group.label);
+        if (enabled.favoriteGroups) tables.favorite_groups = groups.map((group) => [
+            collection(group),
             group.kind, group.storage, group.count, group.capacity
-        ]) : [];
+        ]);
+        if (enabled.favoriteEntries) {
+            const kinds = ['person', 'world', 'avatar'];
+            tables.favorite_entries = groups.flatMap((group) => {
+                const entities = new Map();
+                for (const entry of group.entries ?? []) {
+                    const id = favoriteEntryId(entry);
+                    if (!validFavoriteId(id, group.kind) || entities.has(id)) continue;
+                    entities.set(id, registry.entity(kinds[group.kind], id, entry?.ref?.name ?? entry?.name));
+                }
+                return [...entities].map(([id, key]) => [
+                    collection(group),
+                    group.kind === 1 ? key : null,
+                    group.kind === 2 ? key : null,
+                    group.kind === 0 ? key : null,
+                    group.kind === 2 && source.usedFavoriteAvatars ? Number(source.usedFavoriteAvatars.has(id)) : null
+                ]);
+            });
+        }
         coverage.favoriteGroups = { status: favorites?.ready ? 'synced_local_cache' : 'not_ready' };
     }
     return { tables, coverage };
+}
+
+function validFavoriteId(id, kind) {
+    return typeof id === 'string' && [/^usr_[a-z0-9-]+$/i, /^wrld_[a-z0-9-]+$/i, /^avtr_[a-z0-9-]+$/i][kind]?.test(id);
+}
+
+function favoriteEntryId(entry) {
+    return typeof entry === 'string' ? entry : entry?.id;
+}
+
+export function favoriteAvatarIds(groups) {
+    if (!groups?.ready) return [];
+    return [...new Set(groups.rows.filter((group) => group.kind === 2).flatMap((group) =>
+        (group.entries ?? []).map(favoriteEntryId).filter((id) => validFavoriteId(id, 2))
+    ))];
 }

@@ -30,7 +30,8 @@ export async function readSocialAnalysisSource(
     enabled,
     friendIds,
     signal,
-    requestedRange = range
+    requestedRange = range,
+    favoriteAvatars = []
 ) {
     const connection = sqliteService.forScope(account.scope);
     const prefix = computeUserPrefix(account.userId);
@@ -113,6 +114,13 @@ export async function readSocialAnalysisSource(
         LEFT JOIN cache_avatar c ON c.id = h.avatar_id
         ORDER BY h.created_at DESC, h.avatar_id LIMIT @limit`, {}, 500) : [];
     const requestDates = { '@from': requestedRange.from, '@to': requestedRange.to };
+    const usedFavoriteAvatars = enabled.favoriteEntries && favoriteAvatars.length > 0
+        ? new Set((await read('favoriteAvatarUsage', `
+            SELECT avatar_id FROM ${prefix}_avatar_history
+            WHERE avatar_id IN (SELECT value FROM json_each(@avatars))
+            LIMIT @limit`, { '@avatars': JSON.stringify(favoriteAvatars) }))
+            .map(([id]) => id))
+        : null;
     if (enabled.timeline) {
         const locations = await read('playTimeline', `
             SELECT created_at, time FROM gamelog_location
@@ -122,6 +130,29 @@ export async function readSocialAnalysisSource(
             ORDER BY created_at DESC, id DESC LIMIT @limit`, requestDates);
         extra.playTimeline = projectPlayTimeline(locations, requestedRange);
         extra.coverage.playTimeline = { status: truncated.includes('playTimeline') ? 'partial' : 'recorded_logs' };
+    }
+    if (enabled.gameSessions) {
+        const locations = await read('gameSessionVisits', `
+            SELECT id, created_at, location, world_id, world_name, time
+            FROM gamelog_location
+            WHERE created_at < @to AND (created_at >= @from OR id = (
+                SELECT id FROM gamelog_location WHERE created_at < @from
+                ORDER BY created_at DESC, id DESC LIMIT 1
+            ))
+            ORDER BY created_at DESC, id DESC LIMIT @limit`, requestDates, 5000);
+        const events = await read('gameSessionEvents', `
+            SELECT kind, id, created_at, location, title, url FROM (
+                SELECT 0 AS kind, id, created_at, location, NULL AS title, NULL AS url
+                FROM gamelog_portal_spawn WHERE created_at >= @from AND created_at < @to
+                UNION ALL
+                SELECT 1 AS kind, id, created_at, location, video_name, video_url
+                FROM gamelog_video_play WHERE created_at >= @from AND created_at < @to
+            ) ORDER BY created_at DESC, kind DESC, id DESC LIMIT @limit`, requestDates, 5000);
+        extra.gameSessions = { locations, events };
+        extra.coverage.gameSessions = {
+            status: truncated.some((name) => name === 'gameSessionVisits' || name === 'gameSessionEvents')
+                ? 'partial' : 'recorded_logs'
+        };
     }
     if (enabled.socialCounts) {
         const history = await read('friendChanges', `
@@ -159,6 +190,7 @@ export async function readSocialAnalysisSource(
     }
     return {
         visits, encounters, friends, favorites, truncated, extra,
-        avatarUsage, avatarUsageLimited: truncated.includes('avatarUsage')
+        avatarUsage, avatarUsageLimited: truncated.includes('avatarUsage'),
+        usedFavoriteAvatars: truncated.includes('favoriteAvatarUsage') ? null : usedFavoriteAvatars
     };
 }

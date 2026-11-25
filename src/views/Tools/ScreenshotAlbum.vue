@@ -354,10 +354,11 @@
     import { Spinner } from '@/components/ui/spinner';
     import { openDirectoryDialog, openFileDialog } from '@/services/fileDialogAdapter';
     import { useVrcxStore } from '@/stores';
+    import { takeAnalysisAlbumPhoto } from '@/services/socialAnalysisAlbum';
 
     import ScreenshotAlbumCard from './components/ScreenshotAlbumCard.vue';
     import ScreenshotAlbumDetails from './components/ScreenshotAlbumDetails.vue';
-    import { screenshotCaptureTime, screenshotDayKey, screenshotFileTime } from './screenshotAlbumDates';
+    import { screenshotCaptureTime, screenshotDayKey, screenshotFileTime } from '@/shared/utils/screenshotAlbumDates';
     import { useScreenshotAlbumFavorites } from './useScreenshotAlbumFavorites';
 
     const { t, locale } = useI18n();
@@ -515,6 +516,11 @@
         loadFailed.value = false;
         try {
             photos.value = JSON.parse(await AppApi.ListScreenshotAlbum());
+            const requested = takeAnalysisAlbumPhoto();
+            if (requested) {
+                preview.value = photos.value.find((photo) => photo.id === requested) ?? null;
+                if (!preview.value) toast.error(t('dialog.screenshot_metadata.invalid_file'));
+            }
             const revision = ++loadRevision;
             void loadMetadataDates(photos.value, revision);
             void refreshFavorites();

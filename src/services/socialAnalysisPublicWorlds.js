@@ -18,7 +18,7 @@ const date = (value) =>
         ? value
         : null;
 
-function coverUrl(value) {
+export function publicAnalysisCoverUrl(value) {
     if (typeof value !== 'string' || value.length > 1024) return null;
     try {
         const url = new URL(value);
@@ -49,8 +49,8 @@ function projectWorld(world, register) {
         ...(typeof world.description === 'string' &&
             world.description.length > 4096 && { descriptionTruncated: true }),
         authorName: text(world.authorName, 120),
-        imageUrl: coverUrl(world.imageUrl),
-        thumbnailImageUrl: coverUrl(world.thumbnailImageUrl),
+        imageUrl: publicAnalysisCoverUrl(world.imageUrl),
+        thumbnailImageUrl: publicAnalysisCoverUrl(world.thumbnailImageUrl),
         occupants: count(world.occupants),
         capacity: count(world.capacity),
         recommendedCapacity: count(world.recommendedCapacity),

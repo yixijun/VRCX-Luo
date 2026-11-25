@@ -16,6 +16,8 @@ import {
     redactAnalysisQuestion
 } from './socialAnalysisSnapshot';
 import { readSocialAnalysisCalendar } from './socialAnalysisCalendar';
+import { favoriteAvatarIds } from './socialAnalysisAccountData';
+import { findAnalysisAlbumPhotos } from './socialAnalysisAlbum';
 import {
     analysisDataCatalog,
     analysisSourceRange,
@@ -114,6 +116,8 @@ export async function openSocialAnalysisSession({
     const registry = createAnalysisEntities(entityName);
     const publicKeysById = new Map();
     const publicWorlds = new Map();
+    const publicGroups = new Map();
+    const publicGroupKeysById = new Map();
     const publicRooms = new Map();
     const publicRoomKeysByTag = new Map();
     let closed = false;
@@ -152,6 +156,15 @@ export async function openSocialAnalysisSession({
         return key;
     }
 
+    function registerPublicRoom(tag) {
+        if (!publicRoomKeysByTag.has(tag)) {
+            const key = registry.newAlias('room');
+            publicRoomKeysByTag.set(tag, key);
+            publicRooms.set(key, { kind: 'room', id: tag });
+        }
+        return publicRoomKeysByTag.get(tag);
+    }
+
     async function lookupWorlds({ search, world }, requestSignal, question = '') {
         const assertActive = () => assertAccount(requestSignal);
         assertActive();
@@ -175,12 +188,35 @@ export async function openSocialAnalysisSession({
         }
     }
 
-    async function lookupLiveData(name, args, requestSignal) {
+    async function lookupLiveData(name, args, requestSignal, question = '') {
         const assertActive = () => assertAccount(requestSignal);
         assertActive();
         if (albumOnly) return { error: 'source_unavailable' };
         try {
-            const { readPublicWorldRooms, readGroupAnnouncements } = await import('./socialAnalysisLiveData');
+            if (name === 'find_screenshot_album') {
+                if (config.mode !== 'local') return { error: 'local_model_required' };
+                if ([args.world, args.person, args.name].filter(Boolean).length > 1 ||
+                    Boolean(args.name) !== Boolean(args.match_by))
+                    return { error: 'invalid_photo_selector' };
+                const selector = args.name && { term: args.name.trim(), mode: args.match_by === 'world' ? 2 : 0 };
+                const alias = args.world ?? args.person;
+                const ref = alias && (actionEntity(alias) ?? registry.locationWorlds.get(alias));
+                if (alias && ref?.kind !== (args.world ? 'world' : 'person'))
+                    return { error: 'unknown_photo_reference' };
+                return await findAnalysisAlbumPhotos(args, {
+                    assertActive,
+                    selector: ref ? { term: ref.id, mode: args.world ? 3 : 1 } : selector,
+                    register(id, day) {
+                        const key = registry.entity('photo', id, day);
+                        registry.exposedAliases.add(key);
+                        return key;
+                    }
+                });
+            }
+            const { readPublicWorldRooms, readGroupAnnouncements, readPublicGroupDetails } = await import('./socialAnalysisLiveData');
+            const redact = (value) => redactAnalysisQuestion(
+                config.key ? value.replaceAll(config.key, '[redacted]') : value, registry
+            );
             if (name === 'get_public_world_rooms') {
                 const id = args.world.startsWith('world_') ? publicWorlds.get(args.world)?.id : args.world;
                 return await readPublicWorldRooms(
@@ -188,16 +224,37 @@ export async function openSocialAnalysisSession({
                     {
                         assertActive,
                         registerWorld: registerPublicWorld,
-                        registerRoom(tag) {
-                            if (!publicRoomKeysByTag.has(tag)) {
-                                const key = registry.newAlias('room');
-                                publicRoomKeysByTag.set(tag, key);
-                                publicRooms.set(key, { kind: 'room', id: tag });
-                            }
-                            return publicRoomKeysByTag.get(tag);
-                        }
+                        registerRoom: registerPublicRoom
                     }
                 );
+            }
+            if (name === 'get_public_group_details') {
+                let id = args.group;
+                if (id?.startsWith('group_')) {
+                    const explicit = question.match(/\bgroup_[a-f0-9]{12}\b/g)?.includes(id);
+                    const group = publicGroups.get(id) ?? (explicit ? actionEntity(id) : null);
+                    if (group?.kind !== 'group') return { error: 'public_search_or_explicit_group_required' };
+                    id = group.id;
+                }
+                return await readPublicGroupDetails({
+                    search: args.search?.trim(), id, language: args.language,
+                    offset: args.offset, withActivity: args.with_activity
+                }, {
+                    assertActive, redact,
+                    registerRoom: registerPublicRoom,
+                    registerEvent(event, starts) {
+                        const key = registry.registerEvent(event, starts);
+                        registry.exposedAliases.add(key);
+                        return key;
+                    },
+                    registerGroup(groupId, label) {
+                        if (!publicGroupKeysById.has(groupId))
+                            publicGroupKeysById.set(groupId, registry.newAlias('group'));
+                        const key = publicGroupKeysById.get(groupId);
+                        publicGroups.set(key, { kind: 'group', id: groupId, label });
+                        return key;
+                    }
+                });
             }
             if (name !== 'get_group_announcements') return { error: 'source_unavailable' };
             const group = args.group && actionEntity(args.group);
@@ -212,9 +269,7 @@ export async function openSocialAnalysisSession({
                     registry.exposedAliases.add(key);
                     return key;
                 },
-                redact: (value) => redactAnalysisQuestion(
-                    config.key ? value.replaceAll(config.key, '[redacted]') : value, registry
-                )
+                redact
             });
         } catch {
             assertActive();
@@ -297,13 +352,16 @@ export async function openSocialAnalysisSession({
                         config.mode,
                         now
                     );
+                    const favoriteGroups = (enabled.favoriteGroups || enabled.favoriteEntries)
+                        ? getFavoriteGroups(enabled.favoriteEntries) : null;
                     const source = await readSocialAnalysisSource(
                         account,
                         sourceRange,
                         enabled,
                         friendIds,
                         requestSignal,
-                        range
+                        range,
+                        favoriteAvatarIds(favoriteGroups)
                     );
                     assertAccount(requestSignal);
                     if (enabled.presence) {
@@ -338,7 +396,7 @@ export async function openSocialAnalysisSession({
                     }
                     if (enabled.groups) source.groups = getGroups();
                     if (enabled.currentRoom) source.currentRoom = getCurrentRoom(friendIds);
-                    if (enabled.favoriteGroups) source.favoriteGroups = getFavoriteGroups();
+                    if (favoriteGroups) source.favoriteGroups = favoriteGroups;
                     if (enabled.calendar) {
                         source.calendar = await readSocialAnalysisCalendar(
                             range,
@@ -393,9 +451,12 @@ export async function openSocialAnalysisSession({
             closeActions?.(registry);
             publicKeysById.clear();
             publicWorlds.clear();
+            publicGroupKeysById.clear();
+            publicGroups.clear();
             publicRooms.clear();
             publicRoomKeysByTag.clear();
             registry.locationWorlds.clear();
+            registry.media.clear();
         },
         mode: config.mode,
         preview,
@@ -405,7 +466,7 @@ export async function openSocialAnalysisSession({
                 onEvent,
                 query,
                 lookupWorlds: (input) => lookupWorlds(input, requestSignal, question),
-                lookupLiveData: (name, args) => lookupLiveData(name, args, requestSignal),
+                lookupLiveData: (name, args) => lookupLiveData(name, args, requestSignal, question),
                 action: requestAction && ((name, args) =>
                     requestAction(name, args, { account, owner: registry, signal: requestSignal, entity: actionEntity, source: 'ai' }))
             })),
@@ -415,7 +476,7 @@ export async function openSocialAnalysisSession({
         actionEntity,
         resolveReference,
         entity: (alias) =>
-            publicWorlds.get(alias) ?? publicRooms.get(alias) ?? registry.locationWorlds.get(alias) ?? (registry.exposedAliases.has(alias)
+            publicWorlds.get(alias) ?? publicGroups.get(alias) ?? publicRooms.get(alias) ?? registry.locationWorlds.get(alias) ?? registry.media.get(alias) ?? (registry.exposedAliases.has(alias)
                 ? registry.entities.get(alias)
                 : null)
     };

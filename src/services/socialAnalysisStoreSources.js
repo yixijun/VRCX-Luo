@@ -41,9 +41,17 @@ export function analysisStoreSources(account) {
                 friendIds: friendsReady() ? ids : null
             });
         },
-        getFavoriteGroups() {
+        getFavoriteGroups(includeEntries = false) {
             const ready = watchState.isFavoritesLoaded && user.currentUser.id === account.userId;
             if (!ready) return { ready, rows: [] };
+            const entriesByGroup = new Map();
+            if (includeEntries) {
+                for (const entry of favorites.cachedFavorites.values()) {
+                    if (!entriesByGroup.has(entry.$groupKey)) entriesByGroup.set(entry.$groupKey, []);
+                    const label = favorites.state.favoriteObjects.get(entry.favoriteId)?.name;
+                    entriesByGroup.get(entry.$groupKey).push({ id: entry.favoriteId, name: label });
+                }
+            }
             const sources = [
                 [favorites.favoriteFriendGroups, favorites.localFriendFavorites],
                 [favorites.favoriteWorldGroups, favorites.localWorldFavorites],
@@ -58,7 +66,8 @@ export function analysisStoreSources(account) {
                         kind,
                         storage: 0,
                         count: group.count,
-                        capacity: group.capacity
+                        capacity: group.capacity,
+                        ...(includeEntries && { entries: entriesByGroup.get(group.key) ?? [] })
                     })),
                     ...Object.entries(local).map(([label, items]) => ({
                         key: label,
@@ -66,7 +75,8 @@ export function analysisStoreSources(account) {
                         kind,
                         storage: 1,
                         count: items.length,
-                        capacity: null
+                        capacity: null,
+                        ...(includeEntries && { entries: [...items] })
                     }))
                 ])
             };

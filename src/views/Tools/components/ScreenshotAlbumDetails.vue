@@ -166,7 +166,7 @@
     import { accountHub } from '@/services/accountHub';
     import { watchState } from '@/services/watchState';
     import { useGalleryStore, useModalStore, useUserStore } from '@/stores';
-    import { screenshotCaptureTime } from '../screenshotAlbumDates';
+    import { screenshotCaptureTime } from '@/shared/utils/screenshotAlbumDates';
 
     const props = defineProps({
         photo: { type: Object, default: null },

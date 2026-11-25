@@ -53,6 +53,17 @@ const datasets = {
         tables: ['favorite_groups'],
         description: 'Current favorite-group counts and capacities, without member lists. kind: 0 friends, 1 worlds (including VRC+), 2 avatars. storage: 0 VRChat, 1 local. NULL capacity means no fixed capacity is reported. Use collection_key to display a group name locally.'
     },
+    favorite_entries: {
+        flag: 'favoriteEntries',
+        undated: true,
+        tables: ['favorite_entries'],
+        description: 'Current favorite entries by collection_key (join favorite_groups for kind and storage). Exactly one of world_key, avatar_key or person_key is populated. has_usage_record is 1 or 0 for avatars, checked against all recorded wear history, and NULL otherwise. A missing local record does not prove the avatar was never used. Use shared keys to join world_visits, avatar_usage, or friend datasets.'
+    },
+    game_sessions: {
+        flag: 'gameSessions',
+        tables: ['game_sessions', 'game_session_events'],
+        description: 'Observed room visits and matching log events within the requested local dates. Join on visit_key, order by visit_order or event_order. start_period is a six-hour local block (0 before 06:00). event_kind: 0 portal placed, 1 playback started. media_key renders a title/link on this device, with no video name or address in the model result. minutes is recorded overlap in the requested range or NULL if unknown. started_before_range marks a visit already in progress.'
+    },
     my_groups: {
         flag: 'groups',
         undated: true,

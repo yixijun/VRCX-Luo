@@ -15,7 +15,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
 {
     private const int RowLimit = 80;
     private const int ResultLimit = 9_000;
-    private static readonly Regex Alias = new("^(world|person|visit|group|event|avatar|collection)_[a-f0-9]{12}$", RegexOptions.CultureInvariant);
+    private static readonly Regex Alias = new("^(world|person|visit|group|event|avatar|collection|media)_[a-f0-9]{12}$", RegexOptions.CultureInvariant);
     private static readonly Dictionary<string, string[]> Tables = new(StringComparer.OrdinalIgnoreCase)
     {
         ["world_activity"] = ["day", "world_key", "visits", "minutes"],
@@ -28,6 +28,9 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         ["current_room"] = ["world_key", "room_type", "players", "friends", "minutes"],
         ["avatar_usage"] = ["avatar_key", "day", "wear_minutes"],
         ["favorite_groups"] = ["collection_key", "kind", "storage", "count", "capacity"],
+        ["favorite_entries"] = ["collection_key", "world_key", "avatar_key", "person_key", "has_usage_record"],
+        ["game_sessions"] = ["visit_key", "world_key", "day", "start_period", "visit_order", "minutes", "started_before_range"],
+        ["game_session_events"] = ["visit_key", "day", "event_order", "event_kind", "media_key"],
         ["my_groups"] = ["group_key", "member_count", "size_band"],
         ["group_calendar_events"] = ["event_key", "group_key", "day", "start_period", "start_minute", "duration_minutes", "followed", "category", "access_level"],
         ["public_events"] = ["event_key", "group_key", "day", "start_period", "category"],
@@ -45,7 +48,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
     {
         "world_activity", "shared_activity", "person_activity", "friend_activity",
         "friend_presence", "friend_presence_totals", "friend_locations", "my_groups", "group_calendar_events",
-        "current_room", "avatar_usage", "favorite_groups",
+        "current_room", "avatar_usage", "favorite_groups", "favorite_entries", "game_sessions", "game_session_events",
         "public_events", "live_group_rooms", "world_directory", "world_collection", "play_timeline", "social_counts"
     };
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
@@ -119,6 +122,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         foreach (var arg in args)
             command.Parameters.Add(new SQLiteParameter(arg, DBNull.Value));
         var friendLocations = name.Equals("friend_locations", StringComparison.OrdinalIgnoreCase);
+        var favoriteEntries = name.Equals("favorite_entries", StringComparison.OrdinalIgnoreCase);
         foreach (var row in rows.EnumerateArray())
         {
             if (row.GetArrayLength() != columns.Length)
@@ -137,6 +141,8 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
                     "start_period" => value is int period && period <= 3,
                     "start_minute" => value is DBNull || !cloud && value is int minute && minute <= 1439,
                     "followed" => value is DBNull or 0 or 1,
+                    "has_usage_record" => value is DBNull or 0 or 1,
+                    "started_before_range" or "event_kind" => value is 0 or 1,
                     "category" => value is int category && category <= 12,
                     "kind" => value is int kind && kind <= 6,
                     "people_band" => value is DBNull || value is int band && band <= 4,
@@ -155,6 +161,14 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
                 var hasWorld = command.Parameters[1].Value is not DBNull;
                 if (command.Parameters[0].Value is DBNull || visible != hasWorld ||
                     (!visible && command.Parameters[3].Value is not DBNull))
+                    throw new ArgumentException("invalid_snapshot");
+            }
+            if (favoriteEntries)
+            {
+                var hasAvatar = command.Parameters[2].Value is not DBNull;
+                var count = Enumerable.Range(1, 3).Count(index => command.Parameters[index].Value is not DBNull);
+                if (count != 1 || command.Parameters[0].Value is DBNull ||
+                    (!hasAvatar && command.Parameters[4].Value is not DBNull))
                     throw new ArgumentException("invalid_snapshot");
             }
             command.ExecuteNonQuery();

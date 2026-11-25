@@ -1,15 +1,20 @@
 import { expect, it, vi } from 'vitest';
-import { readGroupAnnouncements, readPublicWorldRooms } from '../socialAnalysisLiveData';
-import { projectAnalysisAccountData, readAnalysisCurrentRoom } from '../socialAnalysisAccountData';
+import { readGroupAnnouncements, readPublicGroupDetails, readPublicWorldRooms } from '../socialAnalysisLiveData';
+import { favoriteAvatarIds, projectAnalysisAccountData, readAnalysisCurrentRoom } from '../socialAnalysisAccountData';
 import { createAnalysisEntities, redactAnalysisQuestion } from '../socialAnalysisSnapshot';
 import { analysisDay } from '../socialAnalysisDates';
+import { projectAnalysisGameSessions } from '../socialAnalysisGameSessions';
 
-const { getWorld, getGroupPosts } = vi.hoisted(() => ({
+const { getWorld, getGroupPosts, groupSearch, getGroup, getGroupCalendar, getGroupInstances } = vi.hoisted(() => ({
     getWorld: vi.fn(),
-    getGroupPosts: vi.fn()
+    getGroupPosts: vi.fn(),
+    groupSearch: vi.fn(),
+    getGroup: vi.fn(),
+    getGroupCalendar: vi.fn(),
+    getGroupInstances: vi.fn()
 }));
 vi.mock('../../api/world', () => ({ default: { getWorld } }));
-vi.mock('../../api/group', () => ({ default: { getGroupPosts } }));
+vi.mock('../../api/group', () => ({ default: { getGroupPosts, groupSearch, getGroup, getGroupCalendar, getGroupInstances } }));
 
 it('samples confirmed local room counts and keeps account names and IDs outside snapshot rows', () => {
     const tag = 'wrld_known:1122~private(usr_self)~region(jp)';
@@ -108,4 +113,76 @@ it('enforces announcement visibility before forwarding content and reports faile
     expect(cloud.coverage).toMatchObject({ status: 'partial', scannedGroups: 1, requestedGroups: 2 });
     const local = await readGroupAnnouncements({ groupId: 'grp_test' }, { ...source, local: true });
     expect(local.announcements.map(({ title }) => title)).toEqual(['Welcome', 'Member post']);
+});
+
+it('confirms public groups and filters their activities before exposing a discovery result', async () => {
+    groupSearch.mockResolvedValue({ json: [{ id: 'grp_public' }, { id: 'grp_private' }] });
+    getGroup.mockImplementation(async ({ groupId }) => ({ json: {
+        id: groupId, name: 'Group name', privacy: groupId === 'grp_public' ? 'default' : 'private',
+        languages: ['zho'], memberCount: 51, description: 'public description', membershipStatus: 'member',
+        bannerUrl: 'https://files.vrchat.cloud/group.png?secret=x'
+    } }));
+    const startsAt = new Date(Date.now() + 60_000).toISOString();
+    getGroupCalendar.mockResolvedValue({ json: { results: [
+        { ownerId: 'grp_public', id: 'public-event', title: 'Public meetup', startsAt, accessType: 'public' },
+        { ownerId: 'grp_public', id: 'restricted-event', title: 'Members only', startsAt, accessType: 'public', roleIds: ['restricted-role'] }
+    ] } });
+    getGroupInstances.mockResolvedValue({ json: { instances: [
+        { location: 'wrld_public:public-room~group(grp_public)~groupAccessType(public)~region(jp)', userCount: 9 },
+        { location: 'wrld_public:private-room~group(grp_public)~groupAccessType(plus)', userCount: 4 }
+    ] } });
+    const result = await readPublicGroupDetails({ search: '中文', language: 'zh-CN', withActivity: true }, {
+        assertActive: vi.fn(), redact: (value) => value, registerGroup: () => 'group_key',
+        registerEvent: () => 'event_key', registerRoom: () => 'room_key'
+    });
+    expect(result.groups).toHaveLength(1);
+    expect(result.groups[0]).toMatchObject({
+        bannerUrl: 'https://files.vrchat.cloud/group.png',
+        languages: ['zho'],
+        memberCount: 51,
+        activity: { events: [{ eventKey: 'event_key', title: 'Public meetup' }], rooms: [{ roomKey: 'room_key', occupants: 9 }] }
+    });
+    expect(getGroupCalendar).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).not.toMatch(/Members only|membershipStatus|private-room|public-room|grp_|secret=x/);
+});
+
+it('reuses collection and avatar keys across joins and checks usage beyond the displayed history sample', () => {
+    const registry = createAnalysisEntities();
+    const favoriteGroups = { ready: true, rows: [
+        { kind: 2, storage: 0, key: 'cloud-slug', label: 'Remote folder', count: 1, capacity: 25, entries: [{ id: 'avtr_often' }] },
+        { kind: 2, storage: 1, key: 'local-slug', label: 'Local folder', count: 2, capacity: null, entries: [{ id: 'avtr_often' }, { id: 'avtr_unknown' }] }
+    ] };
+    expect(favoriteAvatarIds(favoriteGroups)).toEqual(['avtr_often', 'avtr_unknown']);
+    const { tables } = projectAnalysisAccountData({
+        favoriteGroups, avatarUsage: [], usedFavoriteAvatars: new Set(['avtr_often'])
+    }, { favoriteGroups: true, favoriteEntries: true, avatarUsage: true }, registry);
+    const [[first], [second]] = tables.favorite_groups;
+    const known = registry.entity('avatar', 'avtr_often');
+    expect(tables.favorite_entries).toEqual([
+        [first, null, known, null, 1],
+        [second, null, known, null, 1],
+        [second, null, registry.entity('avatar', 'avtr_unknown'), null, 0]
+    ]);
+    expect(JSON.stringify(tables)).not.toMatch(/folder|slug|avtr_/);
+});
+
+it('matches playback only to the active logged room visit, retaining titles and URLs locally', () => {
+    const from = new Date(2026, 10, 24);
+    const to = new Date(2026, 10, 25);
+    const at = (minute) => new Date(+from + minute * 60_000).toISOString();
+    const tag = 'wrld_fixture:private-fixture~hidden(usr_owner)';
+    const nextTag = 'wrld_next:second-room';
+    const registry = createAnalysisEntities();
+    const projected = projectAnalysisGameSessions({
+        locations: [[1, at(-30), tag, 'wrld_fixture', 'Secret world', 60 * 60_000],
+            [2, at(45), nextTag, 'wrld_next', 'Next world', 15 * 60_000]],
+        events: [[0, 1, at(2), tag], [1, 1, at(3), tag, 'Local video', 'https://example.org/video'],
+            [1, 2, at(40), tag, 'Outside the visit', 'https://example.org/other']]
+    }, { from: from.toISOString(), to: to.toISOString() }, registry);
+    const [[visit, , day, period, order, minutes, carry]] = projected.sessions;
+    expect([day, period, order, minutes, carry]).toEqual(['2026-11-24', 0, 1, 30, 1]);
+    const [[,, , portal, none], [linked, , eventOrder, playback, media]] = projected.events;
+    expect([portal, none, linked, eventOrder, playback, projected.skipped]).toEqual([0, null, visit, 2, 1, 1]);
+    expect(registry.media.get(media)).toMatchObject({ label: 'Local video', url: 'https://example.org/video' });
+    expect(JSON.stringify(projected)).not.toMatch(/Local video|example.org|private-fixture|Secret world/);
 });

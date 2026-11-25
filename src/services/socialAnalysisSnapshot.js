@@ -2,6 +2,7 @@ import { analysisDay } from './socialAnalysisDates';
 import { analysisExtraSchemas, projectAnalysisExtras } from './socialAnalysisExtra';
 import { projectFriendLocations } from './socialAnalysisFriendLocations';
 import { projectAnalysisAccountData } from './socialAnalysisAccountData';
+import { projectAnalysisGameSessions } from './socialAnalysisGameSessions';
 
 export const analysisSchemas = Object.freeze({
     world_activity: 'day TEXT, world_key TEXT, visits INTEGER, minutes INTEGER',
@@ -17,6 +18,9 @@ export const analysisSchemas = Object.freeze({
     current_room: 'world_key TEXT, room_type INTEGER, players INTEGER, friends INTEGER, minutes INTEGER',
     avatar_usage: 'avatar_key TEXT, day TEXT, wear_minutes INTEGER',
     favorite_groups: 'collection_key TEXT, kind INTEGER, storage INTEGER, count INTEGER, capacity INTEGER',
+    favorite_entries: 'collection_key TEXT, world_key TEXT, avatar_key TEXT, person_key TEXT, has_usage_record INTEGER',
+    game_sessions: 'visit_key TEXT, world_key TEXT, day TEXT, start_period INTEGER, visit_order INTEGER, minutes INTEGER, started_before_range INTEGER',
+    game_session_events: 'visit_key TEXT, day TEXT, event_order INTEGER, event_kind INTEGER, media_key TEXT',
     my_groups: 'group_key TEXT, member_count INTEGER, size_band INTEGER',
     group_calendar_events:
         'event_key TEXT, group_key TEXT, day TEXT, start_period INTEGER, start_minute INTEGER, duration_minutes INTEGER, followed INTEGER, category INTEGER, access_level INTEGER',
@@ -173,6 +177,8 @@ function addSharedDuration(totals, person, start, end) {
 export function createAnalysisEntities(entityName) {
     const entities = new Map();
     const locationWorlds = new Map();
+    const media = new Map();
+    const mediaKeys = new Map();
     const keys = new Map();
     const exposedAliases = new Set();
     const referenceAliases = new Set();
@@ -222,7 +228,14 @@ export function createAnalysisEntities(entityName) {
         return key;
     }
 
-    return { entities, exposedAliases, referenceAliases, entity, newAlias, registerEvent, locationWorlds, registerLocationWorld };
+    function registerMedia(id, label, url) {
+        if (!mediaKeys.has(id)) mediaKeys.set(id, newAlias('media'));
+        const key = mediaKeys.get(id);
+        media.set(key, { kind: 'media', label, url });
+        return key;
+    }
+
+    return { entities, exposedAliases, referenceAliases, entity, newAlias, registerEvent, locationWorlds, registerLocationWorld, media, registerMedia };
 }
 
 export function createSocialAnalysisSnapshot(
@@ -457,6 +470,12 @@ export function createSocialAnalysisSnapshot(
     Object.assign(tables, projectAnalysisExtras(source.extra, { entity, registerEvent: registry.registerEvent, local, includesDay }));
     const accountData = projectAnalysisAccountData(source, enabled, registry);
     Object.assign(tables, accountData.tables);
+    if (enabled.gameSessions) {
+        const sessions = projectAnalysisGameSessions(source.extra.gameSessions, range, registry);
+        tables.game_sessions = sessions.sessions;
+        tables.game_session_events = sessions.events;
+        source.extra.coverage.gameSessions.unmatchedEvents = sessions.skipped;
+    }
     const catalog = Object.fromEntries(
         Object.entries(tables).map(([name, rows]) => [
             name,
@@ -472,6 +491,7 @@ export function createSocialAnalysisSnapshot(
             enabled.discover ||
             enabled.timeline ||
             enabled.socialCounts ||
+            enabled.gameSessions ||
             enabled.album) && {
             fromDay,
             throughDay

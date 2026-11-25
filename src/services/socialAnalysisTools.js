@@ -129,6 +129,17 @@ const localDay = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
 
 export const analysisLiveDataTools = [
     define(
+        'get_public_group_details',
+        'Search or look up public groups using one search term or one group reference. Returns public description, languages, member count and cover. Use with_activity for recent/upcoming public calendar events and currently visible group-public rooms. language optionally filters the confirmed language codes in the current search sample. Report partial coverage.',
+        {
+            search: text(80),
+            group: { type: 'string', maxLength: 100, pattern: '^(?:grp_[a-zA-Z0-9-]+|group_[a-f0-9]{12})$' },
+            language: { type: 'string', pattern: '^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?$' },
+            with_activity: { type: 'boolean' },
+            offset
+        }
+    ),
+    define(
         'get_public_world_rooms',
         'Sample currently visible public and group-public instances of one public world. Resolve the public world with get_public_world_details first, then use its worldKey (or a public world ID supplied by the user). Rooms have local clickable roomKey aliases, population, region, and default world capacity. available_only filters rooms below that estimated capacity. Use coverage.nextOffset for another page.',
         {
@@ -150,6 +161,22 @@ export const analysisLiveDataTools = [
         }
     )
 ];
+
+export const analysisAlbumSearchTool = define(
+    'find_screenshot_album',
+    'Search the on-device screenshot album by world or player. Supply one world_key, person_key, or locally entered name together with match_by. With no selector, only filter by date and star. Returns photo_key, day and starred, and a total. Refer to photo_key exactly to let the user open the screenshot locally. Date range is inclusive and at most 31 days.',
+    {
+        from: localDay,
+        through: localDay,
+        starred_only: { type: 'boolean' },
+        world: alias('world'),
+        person: alias('person'),
+        name: text(120),
+        match_by: options('world', 'player'),
+        offset
+    },
+    ['from', 'through']
+);
 
 export function analysisReadTools(catalog) {
     return [

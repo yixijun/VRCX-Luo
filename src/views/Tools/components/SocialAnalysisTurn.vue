@@ -38,6 +38,28 @@
                         </div>
                     </div>
                 </details>
+                <details v-if="publicGroups.length" open class="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                    <summary class="cursor-pointer font-medium">{{ t(key('public_group_details')) }}</summary>
+                    <ul class="mt-2 grid gap-2 sm:grid-cols-2">
+                        <li v-for="group in publicGroups" :key="group.groupKey" class="overflow-hidden rounded-md border bg-card">
+                            <img v-if="group.bannerUrl" :src="group.bannerUrl" alt="" loading="lazy"
+                                referrerpolicy="no-referrer" class="aspect-[4/1] w-full object-cover" />
+                            <div class="space-y-1 px-2.5 py-2">
+                                <button type="button" class="break-words text-start font-medium text-primary hover:underline"
+                                    @click="openRegistered(group.groupKey)">{{ group.name }}</button>
+                                <p v-if="group.description" class="line-clamp-3 break-words text-xs text-muted-foreground">{{ group.description }}</p>
+                                <p v-if="group.languages.length" class="text-xs text-muted-foreground">{{ group.languages.join(' · ') }}</p>
+                            </div>
+                        </li>
+                    </ul>
+                </details>
+                <details v-if="albumPhotos.length" class="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                    <summary class="cursor-pointer font-medium">{{ t(key('album_search')) }}</summary>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <Button v-for="photo in albumPhotos" :key="photo.photoKey" type="button" size="sm" variant="outline"
+                            @click="openRegistered(photo.photoKey)">{{ photo.starred ? '★ ' : '' }}{{ photo.day }}</Button>
+                    </div>
+                </details>
                 <details v-if="publicRooms.length" class="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
                     <summary class="cursor-pointer font-medium">{{ t(key('public_world_rooms')) }}</summary>
                     <ul class="mt-2 divide-y">
@@ -149,7 +171,7 @@
                             </details>
                             <details v-else-if="record.type === 'live-data'" class="rounded-md border bg-background px-2.5 py-2">
                                 <summary class="cursor-pointer">
-                                    {{ t(key(record.tool === 'get_public_world_rooms' ? 'public_world_rooms' : 'group_announcements')) }}
+                                    {{ t(key(liveToolLabels[record.tool])) }}
                                 </summary>
                                 <pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">{{
                                     JSON.stringify(record.data, null, 2)
@@ -181,6 +203,12 @@
     const { t, locale } = useI18n();
     const eventTime = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }));
     const key = (name) => `view.tools.social_analysis.${name}`;
+    const liveToolLabels = {
+        get_public_world_rooms: 'public_world_rooms',
+        get_public_group_details: 'public_group_details',
+        get_group_announcements: 'group_announcements',
+        find_screenshot_album: 'album_search'
+    };
     const actionIds = computed(() => [...new Set(props.turn.records.filter((record) => record.type === 'action').map((record) => record.id))]);
     const auditRecords = computed(() => props.turn.records.filter((record) => !['action', 'public-worlds'].includes(record.type)));
     const publicWorlds = computed(() => {
@@ -194,24 +222,51 @@
     const publicRooms = computed(() => {
         const rooms = new Map();
         for (const record of props.turn.records) {
-            if (record.tool !== 'get_public_world_rooms') continue;
-            for (const room of record.data.rooms ?? [])
-                rooms.set(room.roomKey, { ...room, worldKey: record.data.worldKey });
+            if (record.tool === 'get_public_world_rooms') {
+                for (const room of record.data.rooms ?? [])
+                    rooms.set(room.roomKey, { ...room, worldKey: record.data.worldKey });
+            }
+            if (record.tool === 'get_public_group_details') {
+                for (const group of record.data.groups ?? []) {
+                    for (const room of group.activity?.rooms ?? [])
+                        rooms.set(room.roomKey, { ...room, worldKey: group.groupKey });
+                }
+            }
         }
         return [...rooms.values()];
     });
+    const publicGroups = computed(() => liveResults('get_public_group_details', 'groups', 'groupKey'));
+    const albumPhotos = computed(() => liveResults('find_screenshot_album', 'photos', 'photoKey'));
     const answerParts = computed(() =>
         props.turn.answer
-            .split(/(\b(?:person|world|group|event|room|avatar|collection)_[a-f0-9]{12}\b)/g)
+            .split(/(\b(?:person|world|group|event|room|avatar|collection|media|photo)_[a-f0-9]{12}\b)/g)
             .map((text) => ({ text, entity: props.entity(text) }))
     );
 
+    function liveResults(tool, property, alias) {
+        const items = new Map();
+        for (const record of props.turn.records) {
+            if (record.tool !== tool) continue;
+            for (const item of record.data[property] ?? []) items.set(item[alias], item);
+        }
+        return [...items.values()];
+    }
+
+    function openRegistered(alias) {
+        const entity = props.entity(alias);
+        if (entity) emit('open-entity', entity);
+    }
+
     function canOpen(entity) {
-        return entity && entity.kind !== 'event' && entity.kind !== 'collection';
+        return entity && !['event', 'collection', 'visit'].includes(entity.kind) &&
+            (entity.kind !== 'media' || entity.url);
     }
 
     function entityLabel(entity, alias) {
-        return entity.kind === 'room' ? t(key('actions.join_room')) : entity.label || alias;
+        if (entity.kind === 'room') return t(key('actions.join_room'));
+        if (entity.kind === 'photo') return t(key('open_photo'), { day: entity.label });
+        if (entity.kind === 'media') return entity.label || t(key('open_playback'));
+        return entity.label || alias;
     }
 
     function eventLabel(event, alias) {

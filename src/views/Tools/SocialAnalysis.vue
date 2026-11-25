@@ -198,6 +198,8 @@
     import { showGroupDialog } from '@/coordinators/groupCoordinator';
     import { showAvatarDialog } from '@/coordinators/avatarCoordinator';
     import { useLaunchStore } from '@/stores/launch';
+    import { openExternalLink } from '@/shared/utils/appActions';
+    import { stageAnalysisAlbumPhoto } from '@/services/socialAnalysisAlbum';
     import { createSocialAnalysisHistory } from '@/services/socialAnalysisHistory';
     import { cancelAnalysisActions, requestAnalysisAction } from '@/services/socialAnalysisActions';
     import { analysisStoreSources } from '@/services/socialAnalysisStoreSources';
@@ -562,5 +564,10 @@
         else if (entity.kind === 'group') showGroupDialog(entity.id);
         else if (entity.kind === 'avatar') showAvatarDialog(entity.id);
         else if (entity.kind === 'room') void useLaunchStore().showLaunchDialog(entity.id);
+        else if (entity.kind === 'media' && entity.url) openExternalLink(entity.url);
+        else if (entity.kind === 'photo' && session.value.mode === 'local') {
+            stageAnalysisAlbumPhoto(entity.id);
+            void router.push({ name: 'screenshot-album' });
+        }
     }
 </script>

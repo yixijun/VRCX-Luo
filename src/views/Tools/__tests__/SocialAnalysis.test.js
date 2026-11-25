@@ -7,6 +7,7 @@ import en from '@/localization/en.json';
 import zhCN from '@/localization/zh-CN.json';
 import { watchState } from '@/services/watchState';
 import { createSocialAnalysisHistory } from '@/services/socialAnalysisHistory';
+import { takeAnalysisAlbumPhoto } from '@/services/socialAnalysisAlbum';
 import { approveAnalysisAction, pendingAnalysisAction } from '@/services/socialAnalysisActions';
 import SocialAnalysis from '../SocialAnalysis.vue';
 import SocialAnalysisHistory from '../components/SocialAnalysisHistory.vue';
@@ -417,6 +418,43 @@ it('opens an AI public room alias through the local launcher without sending the
     expect(mock.launch).not.toHaveBeenCalled();
     await link.trigger('click');
     expect(mock.launch).toHaveBeenCalledExactlyOnceWith(tag);
+    wrapper.unmount();
+});
+
+it('searches starred photos by local metadata and hands a clicked alias to the album', async () => {
+    modelSettings.translationApiEndpoint = 'http://127.0.0.1:11434/v1';
+    const id = '2026-11/private-photo.png';
+    const photo = { id, fileName: 'private-photo.png', sourceFile: 'C:/Fixture/private-photo.png' };
+    Object.assign(AppApi, {
+        ListScreenshotAlbum: vi.fn().mockResolvedValue(JSON.stringify([photo])),
+        GetScreenshotAlbumFavorites: vi.fn().mockResolvedValue(JSON.stringify({ starredIds: [id] })),
+        GetScreenshotAlbumDates: vi.fn().mockResolvedValue(JSON.stringify({ [id]: '2026-11-24T03:30:00Z' })),
+        FindScreenshotsBySearch: vi.fn().mockResolvedValue(JSON.stringify([photo.sourceFile]))
+    });
+    mock.send
+        .mockResolvedValueOnce(openAiTool({
+            name: 'World fixture', match_by: 'world', from: '2026-11-24',
+            through: '2026-11-24', starred_only: true
+        }, 'find_screenshot_album'))
+        .mockImplementationOnce(async (...args) => {
+            const reply = JSON.parse(args[4]).messages.at(-1).content;
+            expect(reply).not.toMatch(/private-photo|Fixture\//);
+            const [photo] = JSON.parse(reply).photos;
+            expect(photo).toMatchObject({ day: '2026-11-24', starred: true });
+            return JSON.stringify({ data: JSON.stringify({
+                choices: [{ message: { content: `Found ${photo.photoKey}.` } }]
+            }) });
+        });
+    const wrapper = render();
+    await flushPromises();
+    await wrapper.get('textarea').setValue('Find starred screenshots in World fixture today');
+    await wrapper.get('form').trigger('submit');
+    await vi.waitFor(() => expect(wrapper.find('button[title^="photo_"]').exists()).toBe(true));
+    expect(AppApi.FindScreenshotsBySearch).toHaveBeenCalledWith('World fixture', 2);
+    await wrapper.get('button[title^="photo_"]').trigger('click');
+    expect(mock.push).toHaveBeenCalledWith({ name: 'screenshot-album' });
+    expect(takeAnalysisAlbumPhoto()).toBe(id);
+    expect(takeAnalysisAlbumPhoto()).toBeNull();
     wrapper.unmount();
 });
 

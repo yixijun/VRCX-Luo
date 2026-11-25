@@ -131,6 +131,27 @@ public class SocialAnalysisSnapshotTests
             payload.Replace("avatar_010203040506", "avtr_private", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    public void FavoriteMembershipAndSessionEventsCanBeQueriedWithoutRawIdentifiers()
+    {
+        const string payload = """
+            {"mode":"cloud","tables":{
+                "favorite_entries":[["collection_010203040506","world_010203040506",null,null,null]],
+                "game_sessions":[["visit_010203040506","world_010203040506","2026-11-24",3,1,22,0]],
+                "game_session_events":[["visit_010203040506","2026-11-24",1,1,"media_010203040506"]]}}
+            """;
+        using var snapshot = new SocialAnalysisSnapshot(payload);
+        using var result = JsonDocument.Parse(snapshot.Query("""
+            SELECT f.collection_key, e.media_key FROM favorite_entries f
+            JOIN game_sessions s USING(world_key) JOIN game_session_events e USING(visit_key)
+            """));
+        var row = Assert.Single(result.RootElement.GetProperty("rows").EnumerateArray());
+        Assert.Equal("collection_010203040506", row[0].GetString());
+        Assert.Equal("media_010203040506", row[1].GetString());
+        Assert.Throws<ArgumentException>(() => new SocialAnalysisSnapshot(
+            payload.Replace("media_010203040506", "https://private.test/play", StringComparison.Ordinal)));
+    }
+
     [Theory]
     [InlineData("""["person_010203040506","wrld_actual:12345",0,1]""")]
     [InlineData("""["person_010203040506","world_010203040507",1,null]""")]
