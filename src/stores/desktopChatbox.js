@@ -71,7 +71,8 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
                     settings.value.autoSize,
                     settings.value.sendShortcut.key,
                     settings.value.sendShortcut.modifiers,
-                    settings.value.sendTranslation
+                    settings.value.sendTranslation,
+                    settings.value.showPreview
                 );
             } catch {
                 // The browser or its native window may be closing.
@@ -194,9 +195,10 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
             text.length > 4096
         )
             return '';
-        if (operation === 'set-send-translation') {
+        if (operation === 'set-send-translation' || operation === 'set-show-preview') {
             if (text === 'true' || text === 'false') {
-                await updateSettings({ sendTranslation: text === 'true' });
+                const setting = operation === 'set-send-translation' ? 'sendTranslation' : 'showPreview';
+                await updateSettings({ [setting]: text === 'true' });
             }
             return '';
         }

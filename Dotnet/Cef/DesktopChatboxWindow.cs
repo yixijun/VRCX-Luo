@@ -23,6 +23,7 @@ internal sealed class DesktopChatboxWindow : Form
     private readonly Timer previewTimer = new() { Interval = 700 };
     private readonly ChatboxButton close;
     private readonly CheckBox sendTranslation;
+    private readonly CheckBox showPreview;
     private readonly ChatboxButton send;
     private readonly Label status;
     private readonly Label counter;
@@ -40,7 +41,8 @@ internal sealed class DesktopChatboxWindow : Form
     internal DesktopChatboxWindow(
         string language, bool canTranslate, Func<string, string, Task<string>> runInRenderer,
         Rectangle workArea, DesktopChatboxPalette palette, bool autoSize, Keys sendShortcut,
-        bool preferTranslation, Action<bool> rememberSendTranslation)
+        bool preferTranslation, Action<bool> rememberSendTranslation,
+        bool preferPreview, Action<bool> rememberShowPreview)
     {
         this.runInRenderer = runInRenderer;
         text = DesktopChatboxText.ForLanguage(language);
@@ -184,25 +186,48 @@ internal sealed class DesktopChatboxWindow : Form
             Text = text.SendTranslation,
             AutoSize = true,
             Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 12, 0),
+            Cursor = Cursors.Hand,
+            UseVisualStyleBackColor = false,
+            Visible = canTranslate,
+            Checked = canTranslate && preferTranslation
+        };
+        showPreview = new CheckBox
+        {
+            Text = text.ShowPreview,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
             Margin = Padding.Empty,
             Cursor = Cursors.Hand,
             UseVisualStyleBackColor = false,
-            Visible = canTranslate
+            Checked = preferPreview
         };
+        var options = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Anchor = AnchorStyles.Left,
+            WrapContents = false,
+            Margin = Padding.Empty
+        };
+        options.Controls.Add(sendTranslation);
+        options.Controls.Add(showPreview);
         send = CreateButton(text.Send, 82, 34);
         send.Click += async (_, _) => await SendAsync();
         sendTranslation.CheckedChanged += (_, _) => ResetPreview();
         sendTranslation.Click += (_, _) => rememberSendTranslation(sendTranslation.Checked);
+        showPreview.CheckedChanged += (_, _) => UpdatePreviewLayout();
+        showPreview.Click += (_, _) => rememberShowPreview(showPreview.Checked);
         message.TextChanged += (_, _) => ResetPreview();
         previewTimer.Tick += async (_, _) => await RefreshPreviewAsync();
-        footer.Controls.Add(sendTranslation, 0, 0);
+        footer.Controls.Add(options, 0, 0);
         footer.Controls.Add(send, 1, 0);
         footer.Controls.Add(status, 0, 1);
         footer.SetColumnSpan(status, 2);
         layout.Controls.Add(footer, 0, 3);
         ActiveControl = message;
         ApplyPalette(palette);
-        sendTranslation.Checked = canTranslate && preferTranslation;
+        UpdatePreviewLayout();
         UpdateState();
     }
 
@@ -220,6 +245,8 @@ internal sealed class DesktopChatboxWindow : Form
         preview.ForeColor = next.Foreground;
         sendTranslation.BackColor = next.Surface;
         sendTranslation.ForeColor = next.Foreground;
+        showPreview.BackColor = next.Surface;
+        showPreview.ForeColor = next.Foreground;
         close.ApplyPalette(next.Surface, next.Muted, next);
         send.ApplyPalette(next.Primary, next.PrimaryForeground, next);
         UpdateStatusColors();
@@ -228,11 +255,13 @@ internal sealed class DesktopChatboxWindow : Form
     }
 
     internal void ApplyOptions(
-        DesktopChatboxPalette next, bool canTranslate, bool resizeToText, Keys shortcut, bool preferTranslation)
+        DesktopChatboxPalette next, bool canTranslate, bool resizeToText, Keys shortcut,
+        bool preferTranslation, bool preferPreview)
     {
         ApplyPalette(next);
         sendTranslation.Checked = canTranslate && preferTranslation;
         sendTranslation.Visible = canTranslate;
+        showPreview.Checked = preferPreview;
         var previousHint = SendShortcutHint;
         sendShortcut = shortcut;
         if (status.Text == previousHint)
@@ -256,18 +285,18 @@ internal sealed class DesktopChatboxWindow : Form
         var width = Math.Min(ScalePixels(WindowWidth), Math.Max(1, area.Width - ScalePixels(24)));
         if (ClientSize.Width != width)
             ClientSize = new Size(width, ClientSize.Height);
-        var showPreview = sendTranslation.Checked;
-        var height = ScalePixels(showPreview ? 450 : 320);
+        var previewVisible = showPreview.Checked;
+        var height = ScalePixels(previewVisible ? 450 : 320);
         if (autoSize)
         {
             var lines = message.IsHandleCreated ? message.GetLineFromCharIndex(message.TextLength) + 1 : 1;
             var lineHeight = (int)Math.Ceiling(message.Font.GetHeight(DeviceDpi));
-            var previewLines = showPreview && preview.IsHandleCreated
+            var previewLines = previewVisible && preview.IsHandleCreated
                 ? Math.Clamp(preview.GetLineFromCharIndex(preview.TextLength) + 1, 3, 9)
                 : 0;
             height = Math.Max(
-                ScalePixels(showPreview ? 390 : 280),
-                ScalePixels(showPreview ? 205 : 162) + (Math.Clamp(lines, 3, 9) + previewLines) * lineHeight);
+                ScalePixels(previewVisible ? 390 : 280),
+                ScalePixels(previewVisible ? 205 : 162) + (Math.Clamp(lines, 3, 9) + previewLines) * lineHeight);
         }
         height = Math.Min(height, Math.Max(1, area.Height - ScalePixels(24)));
         if (ClientSize.Height != height)
@@ -439,7 +468,7 @@ internal sealed class DesktopChatboxWindow : Form
             return true;
         }
         if (keyData == sendShortcut &&
-            (sendShortcut != Keys.Enter || message.Focused || sendTranslation.Focused || preview.Focused))
+            (sendShortcut != Keys.Enter || message.Focused || sendTranslation.Focused || showPreview.Focused || preview.Focused))
         {
             if (send.Enabled && (msg.LParam.ToInt64() & (1L << 30)) == 0)
                 _ = SendAsync();
@@ -491,18 +520,31 @@ internal sealed class DesktopChatboxWindow : Form
         status.ForeColor = statusError || draftOverLimit ? palette.Destructive : palette.Muted;
     }
 
+    private void UpdatePreviewLayout()
+    {
+        var visible = showPreview.Checked;
+        previewPanel.Visible = visible;
+        previewRow.SizeType = visible ? SizeType.Percent : SizeType.Absolute;
+        previewRow.Height = visible ? 100 : 0;
+        UpdatePreviewText();
+        FitToDraft();
+    }
+
+    private void UpdatePreviewText()
+    {
+        if (!showPreview.Checked)
+            return;
+        preview.Text = OutgoingText?.Replace("\n", Environment.NewLine) ?? "";
+        preview.Select(0, 0);
+    }
+
     private void ResetPreview()
     {
         previewRevision++;
         translatedText = null;
         previewTimer.Stop();
-        var checkedForTranslation = sendTranslation.Checked;
-        previewPanel.Visible = checkedForTranslation;
-        previewRow.SizeType = checkedForTranslation ? SizeType.Percent : SizeType.Absolute;
-        previewRow.Height = checkedForTranslation ? 100 : 0;
-        preview.Clear();
-
-        var translateDraft = checkedForTranslation && Draft.Length > 0;
+        UpdatePreviewText();
+        var translateDraft = sendTranslation.Checked && Draft.Length > 0;
         if (translateDraft)
             previewTimer.Start();
         UpdateState(translateDraft ? text.Translating : null);
@@ -531,8 +573,7 @@ internal sealed class DesktopChatboxWindow : Form
             return;
         }
         translatedText = result;
-        preview.Text = result.Replace("\n", Environment.NewLine);
-        preview.Select(0, 0);
+        UpdatePreviewText();
         UpdateState();
         FitToDraft();
     }
@@ -601,20 +642,20 @@ internal sealed class DesktopChatboxWindow : Form
     }
 
     private sealed record DesktopChatboxText(
-        string Title, string Placeholder, string Send, string SendTranslation, string Cancel, string Sending,
+        string Title, string Placeholder, string Send, string SendTranslation, string ShowPreview, string Cancel, string Sending,
         string Translating, string Preview, string SendFailed, string TranslateFailed, string Limit,
         string EnterShortcutHint)
     {
         public static DesktopChatboxText ForLanguage(string language) => language switch
         {
-            "zh-CN" => new("VRChat 快捷聊天", "输入要发送的消息", "发送", "发送译文", "取消", "正在发送…",
-                "正在生成译文预览…", "发送预览", "发送失败，请检查游戏和 OSC 设置。", "翻译失败。重新勾选可重试，也可取消勾选发送原文。",
+            "zh-CN" => new("VRChat 快捷聊天", "输入要发送的消息", "发送", "发送译文", "显示预览", "取消", "正在发送…",
+                "正在翻译…", "发送预览", "发送失败，请检查游戏和 OSC 设置。", "翻译失败。重新勾选可重试，也可取消勾选发送原文。",
                 "最多 144 个字符、9 行。", "Enter 发送 · Shift+Enter 换行"),
-            "zh-TW" => new("VRChat 快捷聊天", "輸入要傳送的訊息", "傳送", "傳送譯文", "取消", "正在傳送…",
-                "正在產生譯文預覽…", "傳送預覽", "傳送失敗，請檢查遊戲和 OSC 設定。", "翻譯失敗。重新勾選可重試，也可取消勾選傳送原文。",
+            "zh-TW" => new("VRChat 快捷聊天", "輸入要傳送的訊息", "傳送", "傳送譯文", "顯示預覽", "取消", "正在傳送…",
+                "正在翻譯…", "傳送預覽", "傳送失敗，請檢查遊戲和 OSC 設定。", "翻譯失敗。重新勾選可重試，也可取消勾選傳送原文。",
                 "最多 144 個字元、9 行。", "Enter 傳送 · Shift+Enter 換行"),
-            _ => new("VRChat Quick Chat", "Type a message", "Send", "Send translation", "Cancel", "Sending…",
-                "Preparing translation preview…", "Send preview", "Could not send. Check VRChat and OSC settings.",
+            _ => new("VRChat Quick Chat", "Type a message", "Send", "Send translation", "Show preview", "Cancel", "Sending…",
+                "Translating…", "Send preview", "Could not send. Check VRChat and OSC settings.",
                 "Translation failed. Toggle to retry or uncheck to send the original.", "Up to 144 characters and 9 lines.",
                 "Enter to send · Shift+Enter for a new line")
         };

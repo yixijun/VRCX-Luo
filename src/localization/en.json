@@ -1135,7 +1135,7 @@
                 "reset_shortcut": "Reset to default",
                 "invalid_shortcut": "This key combination is unavailable. Choose another.",
                 "translation": "Translation settings",
-                "translation_hint": "Uses the main app’s Google or OpenAI-compatible service. Checking Send translation in the popup sends the draft to that service for preview.",
+                "translation_hint": "Uses the main app’s Google or OpenAI-compatible service. Checking Send translation in the popup sends the draft to that service for translation.",
                 "configure_provider": "Open translation service settings",
                 "enable_popup_translation": "Enable popup translation",
                 "target_languages": "Target languages",

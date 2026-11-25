@@ -953,7 +953,7 @@
                 "reset_shortcut": "還原預設",
                 "invalid_shortcut": "這個按鍵組合無法使用，請換一個。",
                 "translation": "翻譯設定",
-                "translation_hint": "使用主程式的 Google 翻譯或 OpenAI 相容服務。勾選浮動視窗的「傳送譯文」後，草稿會傳送至該服務產生預覽。",
+                "translation_hint": "使用主程式的 Google 翻譯或 OpenAI 相容服務。勾選浮動視窗的「傳送譯文」後，草稿會傳送至該服務翻譯。",
                 "configure_provider": "前往翻譯服務設定",
                 "enable_popup_translation": "啟用浮動視窗翻譯",
                 "target_languages": "翻譯目標語言",

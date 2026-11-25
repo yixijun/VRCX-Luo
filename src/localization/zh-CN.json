@@ -1142,7 +1142,7 @@
                 "reset_shortcut": "恢复默认",
                 "invalid_shortcut": "这个按键组合不可用，请换一个。",
                 "translation": "翻译设置",
-                "translation_hint": "使用主程序的 Google 翻译或 OpenAI 兼容服务。勾选浮窗里的「发送译文」后，草稿会发给该服务生成预览。",
+                "translation_hint": "使用主程序的 Google 翻译或 OpenAI 兼容服务。勾选浮窗里的「发送译文」后，草稿会发给该服务翻译。",
                 "configure_provider": "前往翻译服务设置",
                 "enable_popup_translation": "启用浮窗翻译",
                 "target_languages": "翻译目标语言",
