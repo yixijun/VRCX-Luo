@@ -54,17 +54,45 @@
                 <FloatingQuickChatSettings />
             </CollapsibleContent>
         </Collapsible>
+
+        <section aria-labelledby="desktop-friends-sidebar-title" class="w-full rounded-xl border bg-card">
+            <div class="flex flex-wrap items-start gap-3 p-4">
+                <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                    <PanelRight class="size-5" aria-hidden="true" />
+                </span>
+                <div class="min-w-48 flex-1">
+                    <h2 id="desktop-friends-sidebar-title" class="text-sm font-semibold">
+                        {{ t('side_panel.desktop_mode.title') }}
+                    </h2>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                        {{ t('side_panel.desktop_mode.hint') }}
+                    </p>
+                    <p v-if="!desktopSidebarAvailable" class="mt-2 text-xs text-muted-foreground">
+                        {{ t('side_panel.desktop_mode.unavailable') }}
+                    </p>
+                </div>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    class="ms-auto"
+                    :disabled="!desktopSidebarAvailable || desktopSidebarBusy"
+                    @click="desktopSidebar?.open()">
+                    {{ t('side_panel.desktop_mode.enter') }}
+                </Button>
+            </div>
+        </section>
     </div>
 </template>
 
 <script setup>
-    import { ArrowLeft, ChevronDown, Keyboard } from 'lucide-vue-next';
-    import { computed } from 'vue';
+    import { ArrowLeft, ChevronDown, Keyboard, PanelRight } from 'lucide-vue-next';
+    import { computed, inject } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useRouter } from 'vue-router';
     import { Button } from '@/components/ui/button';
     import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
     import { Switch } from '@/components/ui/switch';
+    import { desktopFriendsSidebarKey } from '@/composables/useDesktopFriendsSidebar';
     import { useDesktopChatboxStore } from '@/stores/desktopChatbox';
     import { formatDesktopChatboxShortcut } from '@/stores/desktopChatboxSettings';
     import FloatingQuickChatSettings from './components/FloatingQuickChatSettings.vue';
@@ -73,4 +101,7 @@
     const router = useRouter();
     const desktopChatbox = useDesktopChatboxStore();
     const shortcutLabel = computed(() => formatDesktopChatboxShortcut(desktopChatbox.settings.shortcut));
+    const desktopSidebar = inject(desktopFriendsSidebarKey, null);
+    const desktopSidebarAvailable = computed(() => desktopSidebar?.available.value === true);
+    const desktopSidebarBusy = computed(() => desktopSidebar?.busy.value === true);
 </script>

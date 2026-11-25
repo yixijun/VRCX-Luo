@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { reactive, ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
+import { desktopFriendsSidebarKey } from '../../../composables/useDesktopFriendsSidebar';
 
 const push = vi.fn();
 const showGalleryPage = vi.fn();
@@ -221,6 +222,27 @@ describe('FloatingWindows.vue', () => {
         vi.clearAllMocks();
         desktopChatbox.supported = true;
         desktopChatbox.enabled = true;
+    });
+
+    test('opens the shared desktop friends sidebar from its floating windows card', async () => {
+        const desktopSidebar = { available: ref(true), busy: ref(false), open: vi.fn() };
+        const wrapper = mount(FloatingWindows, {
+            global: { provide: { [desktopFriendsSidebarKey]: desktopSidebar } }
+        });
+        const card = wrapper.get('section[aria-labelledby="desktop-friends-sidebar-title"]');
+        const button = card.get('button');
+        expect(button.text()).toBe('side_panel.desktop_mode.enter');
+        await button.trigger('click');
+        expect(desktopSidebar.open).toHaveBeenCalledOnce();
+
+        desktopSidebar.busy.value = true;
+        await flushPromises();
+        expect(button.attributes('disabled')).toBeDefined();
+
+        desktopSidebar.available.value = false;
+        await flushPromises();
+        expect(card.text()).toContain('side_panel.desktop_mode.unavailable');
+        wrapper.unmount();
     });
 
     test('reads and updates the existing quick chat setting', async () => {

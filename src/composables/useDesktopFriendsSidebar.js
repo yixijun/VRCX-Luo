@@ -1,5 +1,7 @@
 import { ref } from 'vue';
 
+export const desktopFriendsSidebarKey = Symbol('desktopFriendsSidebar');
+
 export function useDesktopFriendsSidebar(api = window.AppApi) {
     const supported = typeof api?.SetDesktopFriendsSidebar === 'function';
     const active = ref(false);

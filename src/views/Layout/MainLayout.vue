@@ -78,24 +78,7 @@
                                 :order="2"
                                 :style="{ maxWidth: `${asideMaxPx}px` }">
                                 <Teleport to="#desktop-friends-sidebar-target" :disabled="!desktopSidebarActive">
-                                    <Sidebar>
-                                        <template #window-action>
-                                            <TooltipWrapper
-                                                v-if="desktopSidebarSupported && !desktopSidebarActive"
-                                                side="bottom"
-                                                :content="t('side_panel.desktop_mode.enter')">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon-sm"
-                                                    class="rounded-full"
-                                                    :aria-label="t('side_panel.desktop_mode.enter')"
-                                                    :disabled="desktopSidebarBusy"
-                                                    @click="setDesktopSidebar(true)">
-                                                    <PanelRight aria-hidden="true" />
-                                                </Button>
-                                            </TooltipWrapper>
-                                        </template>
-                                    </Sidebar>
+                                    <Sidebar />
                                 </Teleport>
                             </ResizablePanel>
                         </template>
@@ -162,11 +145,11 @@
 </template>
 
 <script setup>
-    import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+    import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
     import { storeToRefs } from 'pinia';
     import { onBeforeRouteLeave, useRouter } from 'vue-router';
     import { useI18n } from 'vue-i18n';
-    import { ChevronLeft, Maximize2, PanelRight } from 'lucide-vue-next';
+    import { ChevronLeft, Maximize2 } from 'lucide-vue-next';
     import { toast } from 'vue-sonner';
     import { Button } from '../../components/ui/button';
     import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../components/ui/resizable';
@@ -174,7 +157,7 @@
     import { Switch } from '../../components/ui/switch';
     import { useAppearanceSettingsStore } from '../../stores';
     import { useMainLayoutResizable } from '../../composables/useMainLayoutResizable';
-    import { useDesktopFriendsSidebar } from '../../composables/useDesktopFriendsSidebar';
+    import { desktopFriendsSidebarKey, useDesktopFriendsSidebar } from '../../composables/useDesktopFriendsSidebar';
     import { watchState } from '../../services/watchState';
     import { vrWorkspace } from '../../services/vrWorkspace';
     import AvatarImportDialog from '../Favorites/dialogs/AvatarImportDialog.vue';
@@ -218,6 +201,12 @@
         if (!(await configureDesktopSidebar(enabled, autoHide)))
             toast.error(t('side_panel.desktop_mode.failed'));
     }
+
+    provide(desktopFriendsSidebarKey, {
+        available: computed(() => desktopSidebarSupported && !vrWorkspace.active),
+        busy: desktopSidebarBusy,
+        open: () => setDesktopSidebar(true)
+    });
 
     onMounted(() => {
         if (!vrWorkspace.active && desktopSidebarSupported) void configureDesktopSidebar(false);
