@@ -129,6 +129,27 @@ const localDay = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
 
 export const analysisLiveDataTools = [
     define(
+        'get_room_visit_timeline',
+        'Show logged participant joins and departures for one of the user’s visits. Select a visit_key from the game_sessions table first. Repeated joins are retained, missing events stay unknown, participants have independent aliases per visit, and cloud/MCP times are 15-minute local blocks. Use nextOffset for later events.',
+        {
+            visit: alias('visit'),
+            offset: { type: 'integer', minimum: 0, maximum: 4000 }
+        },
+        ['visit']
+    ),
+    define(
+        'compare_shared_time',
+        'Compare recorded time with current friends for inclusive local dates against the immediately preceding period with the same number of calendar days. Accepts 1–31 days. Changes are about observed logs and never evidence of intentions.',
+        { from: localDay, through: localDay },
+        ['from', 'through']
+    ),
+    define(
+        'get_play_period_report',
+        'Return a play and social report in one call: play days, recorded minutes, room entries, top worlds, top companions, and change from the immediately preceding equal-length period. Without anchor, use the last completed Monday–Sunday week or calendar month. If supplied, anchor selects the calendar week or month containing it, capped at today.',
+        { period: options('week', 'month'), anchor: localDay },
+        ['period']
+    ),
+    define(
         'get_public_group_details',
         'Search or look up public groups using one search term or one group reference. Returns public description, languages, member count and cover. Use with_activity for recent/upcoming public calendar events and currently visible group-public rooms. language optionally filters the confirmed language codes in the current search sample. Report partial coverage.',
         {

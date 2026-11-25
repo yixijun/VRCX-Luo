@@ -24,6 +24,46 @@ export function isAnalysisAccountCurrent(account) {
     );
 }
 
+export async function readAnalysisVisitEvents(account, id, signal, now) {
+    const connection = sqliteService.forScope(account.scope);
+    function assertCurrent() {
+        signal.throwIfAborted();
+        if (!isAnalysisAccountCurrent(account)) throw new Error('account_changed');
+    }
+    let visit;
+    assertCurrent();
+    await connection.execute((row) => { visit = row; }, `
+        SELECT v.created_at, v.location, v.world_id, v.world_name, v.time, (
+            SELECT n.created_at FROM gamelog_location n
+            WHERE (n.created_at, n.id) > (v.created_at, v.id)
+            ORDER BY n.created_at, n.id LIMIT 1
+        )
+        FROM gamelog_location v WHERE v.id = @id`, { '@id': id });
+    assertCurrent();
+    if (!visit) return null;
+    const [startedAt, location, world, worldName, duration, nextAt] = visit;
+    if (typeof location !== 'string' || !location.startsWith(`${world}:`)) return null;
+    const start = Date.parse(startedAt);
+    const next = Date.parse(nextAt);
+    const end = Number.isFinite(duration) && duration > 0 ? start + duration : null;
+    const through = Math.min(now, end ?? now, Number.isFinite(next) ? next - 1 : now);
+    if (!Number.isFinite(start) || through < start) return null;
+
+    const events = [];
+    await connection.execute((row) => events.push(row), `
+        SELECT created_at, type, user_id, display_name
+        FROM gamelog_join_leave
+        WHERE location = @location AND created_at >= @from AND created_at <= @through
+          AND type IN ('OnPlayerJoined', 'OnPlayerLeft')
+        ORDER BY created_at, id LIMIT 4001`,
+    { '@location': location, '@from': startedAt, '@through': new Date(through).toISOString() });
+    assertCurrent();
+    const limited = events.length > 4000;
+    if (limited) events.pop();
+    const recordedEnd = end !== null && end <= now && (!Number.isFinite(next) || end <= next) ? end : null;
+    return { world, worldName, events, limited, start, recordedEnd };
+}
+
 export async function readSocialAnalysisSource(
     account,
     range,

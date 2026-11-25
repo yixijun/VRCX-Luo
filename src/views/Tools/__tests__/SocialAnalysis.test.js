@@ -458,6 +458,93 @@ it('searches starred photos by local metadata and hands a clicked alias to the a
     wrapper.unmount();
 });
 
+it('looks up just the chosen visit and renders exact events on device while the cloud gets time bands', async () => {
+    const tag = 'wrld_fixture:private-fixture~hidden(usr_other)';
+    const started = '2026-11-23T11:12:59.000Z';
+    const joined = '2026-11-23T11:17:18.000Z';
+    deviceDatabase.exec(`
+        CREATE TABLE gamelog_location (id INTEGER PRIMARY KEY, created_at TEXT, location TEXT, world_id TEXT, world_name TEXT, time INTEGER);
+        CREATE TABLE gamelog_join_leave (id INTEGER PRIMARY KEY, created_at TEXT, type TEXT, user_id TEXT, display_name TEXT, location TEXT);
+    `);
+    const visit = deviceDatabase.prepare('INSERT INTO gamelog_location VALUES (?, ?, ?, ?, ?, ?)');
+    visit.run(59, started, tag, 'wrld_fixture', 'Secret World', 60 * 60_000);
+    visit.run(60, '2026-11-23T12:00:00.000Z', tag, 'wrld_fixture', 'Secret World', 15 * 60_000);
+    const event = deviceDatabase.prepare('INSERT INTO gamelog_join_leave (created_at, type, user_id, display_name, location) VALUES (?, ?, ?, ?, ?)');
+    event.run(joined, 'OnPlayerJoined', 'usr_other', 'Local Participant', tag);
+    event.run('2026-11-23T11:38:48.000Z', 'OnPlayerLeft', 'usr_other', 'Local Participant', tag);
+    event.run('2026-11-23T11:43:32.000Z', 'OnPlayerJoined', 'usr_other', 'Local Participant', tag);
+    event.run(joined, 'OnPlayerJoined', mock.userId, 'Private Self', tag);
+    event.run('2026-11-23T11:30:00.000Z', 'OnPlayerJoined', 'usr_wrong_room', 'Wrong room', 'wrld_other:7');
+    event.run('2026-11-23T12:00:00.000Z', 'OnPlayerJoined', 'usr_wrong_visit', 'Wrong visit', tag);
+    mock.execute.mockImplementation(async (receive, sql, params) => {
+        if (sql.includes('gamelog_portal_spawn')) return;
+        for (const row of deviceDatabase.prepare(sql).all(params)) receive(Object.values(row));
+    });
+    mock.query.mockImplementation(async () => JSON.stringify({
+        columns: ['visit_key'], rows: [[activeSnapshot().tables.game_sessions[0][0]]], truncated: false
+    }));
+    mock.send
+        .mockResolvedValueOnce(openAiTool({
+            datasets: ['game_sessions'], from: '2026-11-23', through: '2026-11-23',
+            sql: 'SELECT visit_key FROM game_sessions'
+        }))
+        .mockImplementationOnce(async () => openAiTool({
+            visit: activeSnapshot().tables.game_sessions[0][0]
+        }, 'get_room_visit_timeline'))
+        .mockResolvedValueOnce(JSON.stringify({ data: JSON.stringify({ choices: [{ message: { content: 'Opened the observed timeline.' } }] }) }));
+    const wrapper = render();
+    await flushPromises();
+    await wrapper.get('textarea').setValue('Who arrived and left in the room yesterday?');
+    await wrapper.get('form').trigger('submit');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Opened the observed timeline.'));
+    const reply = JSON.parse(mock.send.mock.calls[2][4]).messages.at(-1).content;
+    expect(reply).not.toMatch(/private-fixture|usr_other|Local Participant|11:17:18|"at":/);
+    const { events } = JSON.parse(reply);
+    expect(events.map((item) => item.type)).toEqual(['join', 'leave', 'join']);
+    expect(new Set(events.map((item) => item.personKey)).size).toBe(1);
+    expect(events[0].minuteBandStart % 15).toBe(0);
+    expect(wrapper.get(`time[datetime="${joined}"]`).exists()).toBe(true);
+    expect(wrapper.text()).toContain('Local Participant');
+    expect(wrapper.text()).not.toMatch(/Private Self|Wrong room|Wrong visit/);
+    wrapper.unmount();
+});
+
+it('computes a complete weekly report from the shared disclosure projection in a single tool call', async () => {
+    const tag = 'wrld_fixture:private-report-fixture';
+    mock.execute.mockImplementation(async (receive, sql) => {
+        const dates = ['2026-11-22', '2026-11-21'];
+        for (const day of dates) {
+            if (sql.includes('FROM gamelog_join_leave')) {
+                receive([`${day}T11:42:00.000Z`, 'OnPlayerLeft', 'usr_online', 'Private companion', tag]);
+                receive([`${day}T11:12:00.000Z`, 'OnPlayerJoined', 'usr_online', 'Private companion', tag]);
+            } else if (sql.includes('SELECT created_at, time')) {
+                receive([`${day}T11:00:00.000Z`, 3_600_000]);
+            } else if (sql.includes('FROM gamelog_location')) {
+                receive([`${day}T11:00:00.000Z`, tag, 'wrld_fixture', 'Secret World', 3_600_000]);
+            }
+        }
+    });
+    mock.send.mockResolvedValueOnce(openAiTool({ period: 'week' }, 'get_play_period_report'))
+        .mockResolvedValueOnce(JSON.stringify({ data: JSON.stringify({ choices: [{ message: { content: 'Weekly play report ready.' } }] }) }));
+    const wrapper = render();
+    await flushPromises();
+    await wrapper.get('textarea').setValue('Give me last week’s report');
+    await wrapper.get('form').trigger('submit');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Weekly play report ready.'));
+    const reply = JSON.parse(mock.send.mock.calls[1][4]).messages.at(-1).content;
+    expect(reply).not.toMatch(/private-report-fixture|usr_online|Private companion|Secret World/);
+    expect(JSON.parse(reply)).toMatchObject({
+        days: 7,
+        current: { from: '2026-11-16', through: '2026-11-22', play: { activeDays: 2, recordedMinutes: 120 } },
+        previous: { from: '2026-11-09', through: '2026-11-15' },
+        topCompanions: [{ personKey: expect.stringMatching(/^person_/), recordedMinutes: 60 }],
+        topWorlds: [{ worldKey: expect.stringMatching(/^world_/), visits: 2 }]
+    });
+    expect(mock.send).toHaveBeenCalledTimes(2);
+    expect(mock.open).not.toHaveBeenCalled();
+    wrapper.unmount();
+});
+
 it('updates the Chinese room card after approval and opens the existing room locally', async () => {
     const room = {
         location: 'wrld_fixture:42~hidden(usr_fixture)~region(jp)',

@@ -121,7 +121,10 @@ it('exposes room and announcement reads without enabling account actions', async
     const liveData = vi.fn().mockResolvedValue({ rooms: [] });
     const dispatch = createAnalysisMcpProtocol({ catalog, liveData });
     const { tools } = (await dispatch(request('tools/list'))).result;
-    for (const name of ['get_public_world_rooms', 'get_group_announcements', 'get_public_group_details']) {
+    for (const name of [
+        'get_public_world_rooms', 'get_group_announcements', 'get_public_group_details',
+        'get_room_visit_timeline', 'compare_shared_time', 'get_play_period_report'
+    ]) {
         expect(tools.find((tool) => tool.name === name)?.annotations.readOnlyHint).toBe(true);
     }
     expect(tools.some((tool) => tool.name === 'find_screenshot_album')).toBe(false);
@@ -132,6 +135,11 @@ it('exposes room and announcement reads without enabling account actions', async
     await expect(dispatch(call('get_public_world_rooms', args)))
         .resolves.toHaveProperty('result.structuredContent.rooms', []);
     expect(liveData).toHaveBeenCalledExactlyOnceWith('get_public_world_rooms', args);
+    await expect(dispatch(call('get_room_visit_timeline', { visit: '59' })))
+        .resolves.toHaveProperty('error.code', -32602);
+    await expect(dispatch(call('get_play_period_report', { period: 'month' })))
+        .resolves.toHaveProperty('result.structuredContent');
+    expect(liveData).toHaveBeenLastCalledWith('get_play_period_report', { period: 'month' });
 });
 
 it('exchanges MCP messages over the IDE stdio entry point without writing non-protocol text', async () => {

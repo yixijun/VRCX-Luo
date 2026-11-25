@@ -27,6 +27,31 @@
                         <template v-else>{{ part.text }}</template>
                     </template>
                 </p>
+                <details v-for="timeline in visitTimelines" :key="timeline.visitKey" open class="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                    <summary class="cursor-pointer font-medium">
+                        {{ t(key('visit_timeline')) }}
+                        <span v-if="entity(timeline.worldKey)?.label" class="text-muted-foreground">
+                            · {{ entity(timeline.worldKey).label }}
+                        </span>
+                    </summary>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                        {{ timelineTime.format(Date.parse(timeline.started.at)) }}
+                        <template v-if="timeline.ended"> · {{ timelineTime.format(Date.parse(timeline.ended.at)) }}</template>
+                    </p>
+                    <p v-if="!timeline.events.length" class="mt-2 text-muted-foreground">{{ t(key('no_visit_events')) }}</p>
+                    <ol v-else class="mt-2 max-h-72 divide-y overflow-y-auto">
+                        <li v-for="(event, index) in timeline.events" :key="index" class="grid grid-cols-[auto_1fr] items-center gap-1 py-1.5 sm:grid-cols-[auto_1fr_auto] sm:gap-3">
+                            <time :datetime="event.at" class="text-xs tabular-nums text-muted-foreground">{{ timelineTime.format(Date.parse(event.at)) }}</time>
+                            <span class="min-w-0 break-words">{{ entity(event.personKey)?.label || event.personKey }}</span>
+                            <span class="col-start-2 text-xs text-muted-foreground sm:col-start-auto">
+                                {{ t(`view.game_log.filters.${event.type === 'join' ? 'OnPlayerJoined' : 'OnPlayerLeft'}`) }}
+                            </span>
+                        </li>
+                    </ol>
+                    <p v-if="timeline.coverage.nextOffset !== null || timeline.coverage.status === 'partial'" class="mt-2 text-xs text-muted-foreground">
+                        {{ t(key('visit_timeline_partial')) }}
+                    </p>
+                </details>
                 <details v-if="publicWorlds.length" open class="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
                     <summary class="cursor-pointer font-medium">{{ t(key('public_world_details')) }}</summary>
                     <div class="mt-2 grid gap-2 sm:grid-cols-2">
@@ -202,15 +227,32 @@
     const emit = defineEmits(['open-entity', 'retry']);
     const { t, locale } = useI18n();
     const eventTime = computed(() => new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }));
+    const timelineTime = computed(() => new Intl.DateTimeFormat(locale.value, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }));
     const key = (name) => `view.tools.social_analysis.${name}`;
     const liveToolLabels = {
         get_public_world_rooms: 'public_world_rooms',
         get_public_group_details: 'public_group_details',
         get_group_announcements: 'group_announcements',
-        find_screenshot_album: 'album_search'
+        find_screenshot_album: 'album_search',
+        get_room_visit_timeline: 'visit_timeline',
+        compare_shared_time: 'period_comparison',
+        get_play_period_report: 'period_report'
     };
     const actionIds = computed(() => [...new Set(props.turn.records.filter((record) => record.type === 'action').map((record) => record.id))]);
-    const auditRecords = computed(() => props.turn.records.filter((record) => !['action', 'public-worlds'].includes(record.type)));
+    const auditRecords = computed(() => props.turn.records.filter((record) => !['action', 'public-worlds', 'visit-timeline'].includes(record.type)));
+    const visitTimelines = computed(() => {
+        const visits = new Map();
+        for (const record of props.turn.records) {
+            if (record.type !== 'visit-timeline') continue;
+            const { visitKey } = record.data;
+            if (!visits.has(visitKey)) visits.set(visitKey, new Map());
+            visits.get(visitKey).set(record.offset, record.data);
+        }
+        return [...visits.values()].map((byOffset) => {
+            const pages = [...byOffset].sort(([a], [b]) => a - b).map(([, data]) => data);
+            return { ...pages.at(-1), events: pages.flatMap((page) => page.events) };
+        });
+    });
     const publicWorlds = computed(() => {
         const worlds = new Map();
         for (const record of props.turn.records) {
@@ -258,7 +300,7 @@
     }
 
     function canOpen(entity) {
-        return entity && !['event', 'collection', 'visit'].includes(entity.kind) &&
+        return entity && !['event', 'collection', 'visit', 'visit_participant'].includes(entity.kind) &&
             (entity.kind !== 'media' || entity.url);
     }
 

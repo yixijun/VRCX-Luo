@@ -1,6 +1,7 @@
 import {
     activeAnalysisAccount,
     isAnalysisAccountCurrent,
+    readAnalysisVisitEvents,
     readSocialAnalysisSource
 } from './database/socialAnalysisSource';
 import {
@@ -18,6 +19,7 @@ import {
 import { readSocialAnalysisCalendar } from './socialAnalysisCalendar';
 import { favoriteAvatarIds } from './socialAnalysisAccountData';
 import { findAnalysisAlbumPhotos } from './socialAnalysisAlbum';
+import { projectVisitTimeline } from './socialAnalysisVisitTimeline';
 import {
     analysisDataCatalog,
     analysisSourceRange,
@@ -120,6 +122,8 @@ export async function openSocialAnalysisSession({
     const publicGroupKeysById = new Map();
     const publicRooms = new Map();
     const publicRoomKeysByTag = new Map();
+    const visitPeople = new Map();
+    const visitPersonKeys = new Map();
     let closed = false;
     const assertAccount = (requestSignal) => {
         requestSignal.throwIfAborted();
@@ -188,11 +192,46 @@ export async function openSocialAnalysisSession({
         }
     }
 
-    async function lookupLiveData(name, args, requestSignal, question = '') {
+    async function lookupLiveData(name, args, requestSignal, question = '', onEvent) {
         const assertActive = () => assertAccount(requestSignal);
         assertActive();
         if (albumOnly) return { error: 'source_unavailable' };
         try {
+            if (name === 'get_room_visit_timeline') {
+                const ref = actionEntity(args.visit);
+                const match = ref?.kind === 'visit' && /^game-session:(\d+)$/.exec(ref.id);
+                const id = match && Number(match[1]);
+                if (!Number.isSafeInteger(id) || id <= 0) return { error: 'unknown_visit_reference' };
+                const source = await readAnalysisVisitEvents(account, id, requestSignal, Date.now());
+                assertActive();
+                if (!source) return { error: 'visit_source_unavailable' };
+                const world = registry.entity('world', source.world, source.worldName);
+                registry.exposedAliases.add(world);
+                const { data, deviceView } = projectVisitTimeline(source, {
+                    visit: args.visit, world, accountId: account.userId, offset: args.offset,
+                    local: config.mode === 'local',
+                    register(visit, id, label) {
+                        const key = JSON.stringify([visit, id, id ? '' : label]);
+                        if (!visitPersonKeys.has(key)) visitPersonKeys.set(key, registry.newAlias('person'));
+                        const alias = visitPersonKeys.get(key);
+                        const existing = visitPeople.get(alias);
+                        visitPeople.set(alias, { kind: id ? 'person' : 'visit_participant', id, label: label || existing?.label });
+                        return alias;
+                    }
+                });
+                onEvent?.({ type: 'visit-timeline', data: deviceView, offset: args.offset ?? 0 });
+                return data;
+            }
+            if (name === 'compare_shared_time' || name === 'get_play_period_report') {
+                const { readAnalysisPeriod } = await import('./socialAnalysisPeriods');
+                assertActive();
+                const data = await readAnalysisPeriod({
+                    name, args, now: Date.now(), account, mode: config.mode, catalog,
+                    friendIds: new Set(getFriendIds()), registry, signal: requestSignal
+                });
+                assertActive();
+                return data;
+            }
             if (name === 'find_screenshot_album') {
                 if (config.mode !== 'local') return { error: 'local_model_required' };
                 if ([args.world, args.person, args.name].filter(Boolean).length > 1 ||
@@ -457,6 +496,8 @@ export async function openSocialAnalysisSession({
             publicRoomKeysByTag.clear();
             registry.locationWorlds.clear();
             registry.media.clear();
+            visitPeople.clear();
+            visitPersonKeys.clear();
         },
         mode: config.mode,
         preview,
@@ -466,7 +507,7 @@ export async function openSocialAnalysisSession({
                 onEvent,
                 query,
                 lookupWorlds: (input) => lookupWorlds(input, requestSignal, question),
-                lookupLiveData: (name, args) => lookupLiveData(name, args, requestSignal, question),
+                lookupLiveData: (name, args) => lookupLiveData(name, args, requestSignal, question, onEvent),
                 action: requestAction && ((name, args) =>
                     requestAction(name, args, { account, owner: registry, signal: requestSignal, entity: actionEntity, source: 'ai' }))
             })),
@@ -476,7 +517,7 @@ export async function openSocialAnalysisSession({
         actionEntity,
         resolveReference,
         entity: (alias) =>
-            publicWorlds.get(alias) ?? publicGroups.get(alias) ?? publicRooms.get(alias) ?? registry.locationWorlds.get(alias) ?? registry.media.get(alias) ?? (registry.exposedAliases.has(alias)
+            publicWorlds.get(alias) ?? publicGroups.get(alias) ?? publicRooms.get(alias) ?? registry.locationWorlds.get(alias) ?? registry.media.get(alias) ?? visitPeople.get(alias) ?? (registry.exposedAliases.has(alias)
                 ? registry.entities.get(alias)
                 : null)
     };
