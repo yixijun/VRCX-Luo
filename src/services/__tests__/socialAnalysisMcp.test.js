@@ -116,6 +116,23 @@ it('exposes public world details even when account writes are disabled', async (
     expect(publicWorlds).toHaveBeenCalledExactlyOnceWith({ search: 'Public fixture' });
 });
 
+it('exposes room and announcement reads without enabling account actions', async () => {
+    const catalog = analysisDataCatalog('cloud');
+    const liveData = vi.fn().mockResolvedValue({ rooms: [] });
+    const dispatch = createAnalysisMcpProtocol({ catalog, liveData });
+    const { tools } = (await dispatch(request('tools/list'))).result;
+    for (const name of ['get_public_world_rooms', 'get_group_announcements']) {
+        expect(tools.find((tool) => tool.name === name)?.annotations.readOnlyHint).toBe(true);
+    }
+    expect(Object.keys(catalog)).toEqual(expect.arrayContaining(['current_room', 'avatar_usage', 'favorite_groups']));
+    await expect(dispatch(call('get_group_announcements', { group: 'grp_private' })))
+        .resolves.toHaveProperty('error.code', -32602);
+    const args = { world: 'world_010203040506', available_only: true };
+    await expect(dispatch(call('get_public_world_rooms', args)))
+        .resolves.toHaveProperty('result.structuredContent.rooms', []);
+    expect(liveData).toHaveBeenCalledExactlyOnceWith('get_public_world_rooms', args);
+});
+
 it('exchanges MCP messages over the IDE stdio entry point without writing non-protocol text', async () => {
     const pipe = 'vrcx-ai-' + crypto.randomUUID().replaceAll('-', '');
     const token = 'A'.repeat(64);

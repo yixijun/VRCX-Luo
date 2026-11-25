@@ -93,6 +93,8 @@ export async function openSocialAnalysisSession({
     getKnownWorlds,
     getPresence,
     getFriendLocations = () => ({ ready: false, rows: [] }),
+    getCurrentRoom = () => null,
+    getFavoriteGroups = () => ({ ready: false }),
     getGroups,
     getKnownEvents,
     getFavoriteWorlds = () => ({ ready: false, ids: [] }),
@@ -112,6 +114,8 @@ export async function openSocialAnalysisSession({
     const registry = createAnalysisEntities(entityName);
     const publicKeysById = new Map();
     const publicWorlds = new Map();
+    const publicRooms = new Map();
+    const publicRoomKeysByTag = new Map();
     let closed = false;
     const assertAccount = (requestSignal) => {
         requestSignal.throwIfAborted();
@@ -124,6 +128,7 @@ export async function openSocialAnalysisSession({
         priorTurns: archived?.turns,
         actions: Boolean(requestAction),
         publicWorlds: !albumOnly,
+        liveData: !albumOnly,
         transport: (body, requestSignal) => {
             assertAccount(requestSignal);
             return sendRequest(config, body, requestSignal);
@@ -167,6 +172,53 @@ export async function openSocialAnalysisSession({
         } catch {
             assertActive();
             return { error: 'world_source_unavailable' };
+        }
+    }
+
+    async function lookupLiveData(name, args, requestSignal) {
+        const assertActive = () => assertAccount(requestSignal);
+        assertActive();
+        if (albumOnly) return { error: 'source_unavailable' };
+        try {
+            const { readPublicWorldRooms, readGroupAnnouncements } = await import('./socialAnalysisLiveData');
+            if (name === 'get_public_world_rooms') {
+                const id = args.world.startsWith('world_') ? publicWorlds.get(args.world)?.id : args.world;
+                return await readPublicWorldRooms(
+                    { id, availableOnly: args.available_only, offset: args.offset },
+                    {
+                        assertActive,
+                        registerWorld: registerPublicWorld,
+                        registerRoom(tag) {
+                            if (!publicRoomKeysByTag.has(tag)) {
+                                const key = registry.newAlias('room');
+                                publicRoomKeysByTag.set(tag, key);
+                                publicRooms.set(key, { kind: 'room', id: tag });
+                            }
+                            return publicRoomKeysByTag.get(tag);
+                        }
+                    }
+                );
+            }
+            if (name !== 'get_group_announcements') return { error: 'source_unavailable' };
+            const group = args.group && actionEntity(args.group);
+            if (args.group && group?.kind !== 'group') return { error: 'unknown_group_reference' };
+            return await readGroupAnnouncements({
+                groupId: group?.id, from: args.from, through: args.through,
+                offset: args.offset, postOffset: args.post_offset
+            }, {
+                assertActive, getGroups, local: config.mode === 'local',
+                registerGroup(id, label) {
+                    const key = registry.entity('group', id, label);
+                    registry.exposedAliases.add(key);
+                    return key;
+                },
+                redact: (value) => redactAnalysisQuestion(
+                    config.key ? value.replaceAll(config.key, '[redacted]') : value, registry
+                )
+            });
+        } catch {
+            assertActive();
+            return { error: 'source_unavailable' };
         }
     }
 
@@ -285,6 +337,8 @@ export async function openSocialAnalysisSession({
                         }
                     }
                     if (enabled.groups) source.groups = getGroups();
+                    if (enabled.currentRoom) source.currentRoom = getCurrentRoom(friendIds);
+                    if (enabled.favoriteGroups) source.favoriteGroups = getFavoriteGroups();
                     if (enabled.calendar) {
                         source.calendar = await readSocialAnalysisCalendar(
                             range,
@@ -339,6 +393,8 @@ export async function openSocialAnalysisSession({
             closeActions?.(registry);
             publicKeysById.clear();
             publicWorlds.clear();
+            publicRooms.clear();
+            publicRoomKeysByTag.clear();
             registry.locationWorlds.clear();
         },
         mode: config.mode,
@@ -349,15 +405,17 @@ export async function openSocialAnalysisSession({
                 onEvent,
                 query,
                 lookupWorlds: (input) => lookupWorlds(input, requestSignal, question),
+                lookupLiveData: (name, args) => lookupLiveData(name, args, requestSignal),
                 action: requestAction && ((name, args) =>
                     requestAction(name, args, { account, owner: registry, signal: requestSignal, entity: actionEntity, source: 'ai' }))
             })),
         query: (sql, input, requestSignal) => withQuery(requestSignal, (query) => query(sql, input)),
         lookupWorlds,
+        lookupLiveData,
         actionEntity,
         resolveReference,
         entity: (alias) =>
-            publicWorlds.get(alias) ?? registry.locationWorlds.get(alias) ?? (registry.exposedAliases.has(alias)
+            publicWorlds.get(alias) ?? publicRooms.get(alias) ?? registry.locationWorlds.get(alias) ?? (registry.exposedAliases.has(alias)
                 ? registry.entities.get(alias)
                 : null)
     };

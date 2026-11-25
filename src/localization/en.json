@@ -1067,6 +1067,8 @@
                 "working": "Analyzing…",
                 "activity": "Requests and query results",
                 "public_world_details": "Public world details",
+                "public_world_rooms": "Public rooms",
+                "group_announcements": "Group announcements",
                 "request": "Model request",
                 "tokens": "Input {input} · Output {output} · Total {total} tokens",
                 "query": "SQL query",

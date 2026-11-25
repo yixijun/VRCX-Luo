@@ -35,6 +35,24 @@ const datasets = {
         description:
             'Current locations of online or web-active friends sampled from the app cache. For a named friend, pass their person_key as the optional person argument. location_state: 0 visible world, 1 hidden location, 2 traveling, 3 location unavailable, 4 web-active only. room_type: 0 public, 1 friends+, 2 friends, 3 invite+, 4 invite, 5 group public, 6 group+, 7 group only. Emit world_key as-is for local display. World keys are separate from past visits or public world search, and cloud keys are unique per friend. No exact room identifiers.'
     },
+    current_room: {
+        flag: 'currentRoom',
+        undated: true,
+        tables: ['current_room'],
+        description: 'Own current room from this device’s game log. players includes self; friends excludes self and is NULL when the friend list is not ready. A missing row means no verified local sample. room_type uses the same codes as friend_locations. world_key is for local display and does not identify the instance.'
+    },
+    avatar_usage: {
+        flag: 'avatarUsage',
+        undated: true,
+        tables: ['avatar_usage'],
+        description: 'Most recently recorded avatar usage, with last-used local day and lifetime recorded wear minutes per avatar. This is not a wear timeline. The total cannot be attributed to the last-used day or filtered into a period of wear.'
+    },
+    favorite_groups: {
+        flag: 'favoriteGroups',
+        undated: true,
+        tables: ['favorite_groups'],
+        description: 'Current favorite-group counts and capacities, without member lists. kind: 0 friends, 1 worlds (including VRC+), 2 avatars. storage: 0 VRChat, 1 local. NULL capacity means no fixed capacity is reported. Use collection_key to display a group name locally.'
+    },
     my_groups: {
         flag: 'groups',
         undated: true,

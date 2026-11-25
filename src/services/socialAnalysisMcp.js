@@ -67,6 +67,9 @@ export async function startAnalysisMcp({ writes, album }) {
             publicWorlds: (args) => runtime.session.lookupWorlds(args, AbortSignal.any([
                 signal, AbortSignal.timeout(23_000)
             ])),
+            liveData: (name, args) => runtime.session.lookupLiveData(name, args, AbortSignal.any([
+                signal, AbortSignal.timeout(23_000)
+            ])),
             query(args) {
                 const requestSignal = AbortSignal.any([
                     signal,

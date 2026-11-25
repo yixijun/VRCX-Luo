@@ -14,12 +14,12 @@
                 <p v-if="turn.answer" class="whitespace-pre-wrap break-words text-sm leading-6">
                     <template v-for="(part, index) in answerParts" :key="index">
                         <button
-                            v-if="part.entity && part.entity.kind !== 'event'"
+                            v-if="canOpen(part.entity)"
                             type="button"
                             class="inline break-all font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
                             :title="part.text"
                             @click="emit('open-entity', part.entity)">
-                            {{ part.entity.label || part.text }}
+                            {{ entityLabel(part.entity, part.text) }}
                         </button>
                         <span v-else-if="part.entity" class="font-medium" :title="part.text">{{
                             eventLabel(part.entity, part.text)
@@ -37,6 +37,24 @@
                             </p>
                         </div>
                     </div>
+                </details>
+                <details v-if="publicRooms.length" class="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                    <summary class="cursor-pointer font-medium">{{ t(key('public_world_rooms')) }}</summary>
+                    <ul class="mt-2 divide-y">
+                        <li v-for="room in publicRooms" :key="room.roomKey" class="flex flex-wrap items-center justify-between gap-2 py-2">
+                            <div class="min-w-0 break-words">
+                                <span class="font-medium">{{ entity(room.worldKey)?.label || room.worldKey }}</span>
+                                <p class="text-xs text-muted-foreground">
+                                    {{ t(`dialog.new_instance.region_${room.region === 'us' ? 'usw' : room.region}`) }}
+                                    · {{ room.occupants ?? '—' }} / {{ room.capacity ?? '—' }}
+                                </p>
+                            </div>
+                            <Button v-if="entity(room.roomKey)" type="button" size="sm" variant="outline"
+                                @click="emit('open-entity', entity(room.roomKey))">
+                                {{ t(key('actions.join_room')) }}
+                            </Button>
+                        </li>
+                    </ul>
                 </details>
                 <p v-if="turn.pending" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                     <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />{{ t(key('working')) }}
@@ -112,12 +130,12 @@
                                                     :key="cellIndex"
                                                     class="max-w-64 break-all px-2 py-1.5">
                                                     <button
-                                                        v-if="entity(cell) && entity(cell).kind !== 'event'"
+                                                        v-if="canOpen(entity(cell))"
                                                         type="button"
                                                         class="text-start text-primary hover:underline"
                                                         :title="cell"
                                                         @click="emit('open-entity', entity(cell))">
-                                                        {{ entity(cell).label || cell }}
+                                                        {{ entityLabel(entity(cell), cell) }}
                                                     </button>
                                                     <span v-else-if="entity(cell)" :title="cell">{{
                                                         eventLabel(entity(cell), cell)
@@ -128,6 +146,14 @@
                                         </tbody>
                                     </table>
                                 </div>
+                            </details>
+                            <details v-else-if="record.type === 'live-data'" class="rounded-md border bg-background px-2.5 py-2">
+                                <summary class="cursor-pointer">
+                                    {{ t(key(record.tool === 'get_public_world_rooms' ? 'public_world_rooms' : 'group_announcements')) }}
+                                </summary>
+                                <pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">{{
+                                    JSON.stringify(record.data, null, 2)
+                                }}</pre>
                             </details>
                             <p v-else class="px-2.5 text-xs text-muted-foreground">{{ t(key('schema')) }}</p>
                         </template>
@@ -165,11 +191,28 @@
         }
         return [...worlds.values()];
     });
+    const publicRooms = computed(() => {
+        const rooms = new Map();
+        for (const record of props.turn.records) {
+            if (record.tool !== 'get_public_world_rooms') continue;
+            for (const room of record.data.rooms ?? [])
+                rooms.set(room.roomKey, { ...room, worldKey: record.data.worldKey });
+        }
+        return [...rooms.values()];
+    });
     const answerParts = computed(() =>
         props.turn.answer
-            .split(/(\b(?:person|world|group|event)_[a-f0-9]{12}\b)/g)
+            .split(/(\b(?:person|world|group|event|room|avatar|collection)_[a-f0-9]{12}\b)/g)
             .map((text) => ({ text, entity: props.entity(text) }))
     );
+
+    function canOpen(entity) {
+        return entity && entity.kind !== 'event' && entity.kind !== 'collection';
+    }
+
+    function entityLabel(entity, alias) {
+        return entity.kind === 'room' ? t(key('actions.join_room')) : entity.label || alias;
+    }
 
     function eventLabel(event, alias) {
         const label = event.label || alias;

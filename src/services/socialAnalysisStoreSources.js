@@ -1,10 +1,15 @@
 import { useFavoriteStore } from '../stores/favorite';
 import { useFriendStore } from '../stores/friend';
+import { useGameStore } from '../stores/game';
 import { useGroupStore } from '../stores/group';
+import { useInstanceStore } from '../stores/instance';
+import { useLocationStore } from '../stores/location';
+import { useAdvancedSettingsStore } from '../stores/settings/advanced';
 import { useUserStore } from '../stores/user';
 import { useWorldStore } from '../stores/world';
 import { watchState } from './watchState';
 import { readCurrentFriendLocation } from './socialAnalysisFriendLocations';
+import { readAnalysisCurrentRoom } from './socialAnalysisAccountData';
 
 export function analysisStoreSources(account) {
     const friends = useFriendStore();
@@ -24,6 +29,48 @@ export function analysisStoreSources(account) {
     return {
         getFriendIds: friendIds,
         getKnownWorlds: () => worlds.cachedWorlds,
+        getCurrentRoom(ids) {
+            const location = useLocationStore();
+            return readAnalysisCurrentRoom({
+                gameRunning: useGameStore().isGameRunning,
+                loggingDisabled: useAdvancedSettingsStore().gameLogDisabled,
+                leaving: location.isLeavingInstance,
+                currentTag: useInstanceStore().currentInstanceLocation?.tag,
+                lastLocation: location.lastLocation,
+                userId: account.userId,
+                friendIds: friendsReady() ? ids : null
+            });
+        },
+        getFavoriteGroups() {
+            const ready = watchState.isFavoritesLoaded && user.currentUser.id === account.userId;
+            if (!ready) return { ready, rows: [] };
+            const sources = [
+                [favorites.favoriteFriendGroups, favorites.localFriendFavorites],
+                [favorites.favoriteWorldGroups, favorites.localWorldFavorites],
+                [favorites.favoriteAvatarGroups, favorites.localAvatarFavorites]
+            ];
+            return {
+                ready,
+                rows: sources.flatMap(([remote, local], kind) => [
+                    ...remote.map((group) => ({
+                        key: group.key,
+                        label: group.displayName || group.name,
+                        kind,
+                        storage: 0,
+                        count: group.count,
+                        capacity: group.capacity
+                    })),
+                    ...Object.entries(local).map(([label, items]) => ({
+                        key: label,
+                        label,
+                        kind,
+                        storage: 1,
+                        count: items.length,
+                        capacity: null
+                    }))
+                ])
+            };
+        },
         getGroups: () => ({
             ready: groups.currentUserGroupsInit,
             groups: groups.currentUserGroups

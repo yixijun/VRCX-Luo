@@ -12,6 +12,10 @@ const roomTypes = new Map([
 ]);
 const worldId = /^wrld_[a-z0-9-]+$/i;
 
+export function analysisRoomType(location) {
+    return roomTypes.get(location.accessTypeName) ?? null;
+}
+
 export function readCurrentFriendLocation(friend) {
     if (friend?.state === 'active') return { state: 4 };
     if (friend?.state !== 'online') return null;
@@ -23,7 +27,7 @@ export function readCurrentFriendLocation(friend) {
     return {
         state: 0,
         worldId: current.worldId,
-        roomType: roomTypes.get(current.accessTypeName) ?? null
+        roomType: analysisRoomType(current)
     };
 }
 

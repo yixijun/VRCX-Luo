@@ -885,6 +885,8 @@
                 "working": "分析中…",
                 "activity": "請求與查詢結果",
                 "public_world_details": "公開世界資料",
+                "public_world_rooms": "公開房間",
+                "group_announcements": "群組公告",
                 "request": "模型請求",
                 "tokens": "輸入 {input} · 輸出 {output} · 合計 {total} token",
                 "query": "SQL 查詢",

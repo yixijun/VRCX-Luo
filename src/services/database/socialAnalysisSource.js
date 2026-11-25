@@ -35,21 +35,20 @@ export async function readSocialAnalysisSource(
     const connection = sqliteService.forScope(account.scope);
     const prefix = computeUserPrefix(account.userId);
     const truncated = [];
-    async function read(name, sql, params = {}) {
+    const sourceDates = { '@from': range.from, '@to': range.to };
+    async function read(name, sql, params = sourceDates, limit = sourceLimit) {
         signal.throwIfAborted();
         if (!isAnalysisAccountCurrent(account))
             throw new Error('account_changed');
         const rows = [];
         await connection.execute((row) => rows.push(row), sql, {
-            '@from': range.from,
-            '@to': range.to,
-            '@limit': sourceLimit + 1,
+            '@limit': limit + 1,
             ...params
         });
         signal.throwIfAborted();
         if (!isAnalysisAccountCurrent(account))
             throw new Error('account_changed');
-        if (rows.length > sourceLimit) {
+        if (rows.length > limit) {
             truncated.push(name);
             rows.pop();
         }
@@ -80,7 +79,7 @@ export async function readSocialAnalysisSource(
           AND type IN ('OnPlayerJoined', 'OnPlayerLeft')
           AND user_id IN (SELECT value FROM json_each(@friendIds))
         ORDER BY created_at DESC, id DESC LIMIT @limit`,
-                  { '@friendIds': selectedFriends }
+                  { ...sourceDates, '@friendIds': selectedFriends }
               )
             : [];
     const friends =
@@ -108,6 +107,11 @@ export async function readSocialAnalysisSource(
           )
         : [];
     const extra = { coverage: {} };
+    const avatarUsage = enabled.avatarUsage ? await read('avatarUsage', `
+        SELECT h.avatar_id, h.created_at, h.time, c.name
+        FROM ${prefix}_avatar_history h
+        LEFT JOIN cache_avatar c ON c.id = h.avatar_id
+        ORDER BY h.created_at DESC, h.avatar_id LIMIT @limit`, {}, 500) : [];
     const requestDates = { '@from': requestedRange.from, '@to': requestedRange.to };
     if (enabled.timeline) {
         const locations = await read('playTimeline', `
@@ -153,5 +157,8 @@ export async function readSocialAnalysisSource(
                 ? 'partial' : 'recorded_logs'
         };
     }
-    return { visits, encounters, friends, favorites, truncated, extra };
+    return {
+        visits, encounters, friends, favorites, truncated, extra,
+        avatarUsage, avatarUsageLimited: truncated.includes('avatarUsage')
+    };
 }

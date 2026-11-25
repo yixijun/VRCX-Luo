@@ -15,7 +15,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
 {
     private const int RowLimit = 80;
     private const int ResultLimit = 9_000;
-    private static readonly Regex Alias = new("^(world|person|visit|group|event)_[a-f0-9]{12}$", RegexOptions.CultureInvariant);
+    private static readonly Regex Alias = new("^(world|person|visit|group|event|avatar|collection)_[a-f0-9]{12}$", RegexOptions.CultureInvariant);
     private static readonly Dictionary<string, string[]> Tables = new(StringComparer.OrdinalIgnoreCase)
     {
         ["world_activity"] = ["day", "world_key", "visits", "minutes"],
@@ -25,6 +25,9 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
         ["friend_presence"] = ["person_key", "state"],
         ["friend_presence_totals"] = ["state", "friends"],
         ["friend_locations"] = ["person_key", "world_key", "location_state", "room_type"],
+        ["current_room"] = ["world_key", "room_type", "players", "friends", "minutes"],
+        ["avatar_usage"] = ["avatar_key", "day", "wear_minutes"],
+        ["favorite_groups"] = ["collection_key", "kind", "storage", "count", "capacity"],
         ["my_groups"] = ["group_key", "member_count", "size_band"],
         ["group_calendar_events"] = ["event_key", "group_key", "day", "start_period", "start_minute", "duration_minutes", "followed", "category", "access_level"],
         ["public_events"] = ["event_key", "group_key", "day", "start_period", "category"],
@@ -42,6 +45,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
     {
         "world_activity", "shared_activity", "person_activity", "friend_activity",
         "friend_presence", "friend_presence_totals", "friend_locations", "my_groups", "group_calendar_events",
+        "current_room", "avatar_usage", "favorite_groups",
         "public_events", "live_group_rooms", "world_directory", "world_collection", "play_timeline", "social_counts"
     };
     private static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
@@ -166,7 +170,7 @@ internal sealed class SocialAnalysisSnapshot : IDisposable
             return DBNull.Value;
         if (!IsText(column) && value.TryGetInt32(out var count) && count >= 0)
             return count;
-        if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: <= 20 } text)
+        if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: <= 23 } text)
         {
             if (column.EndsWith("_key", StringComparison.Ordinal) &&
                 text.StartsWith(column[..^3], StringComparison.Ordinal) && Alias.IsMatch(text))

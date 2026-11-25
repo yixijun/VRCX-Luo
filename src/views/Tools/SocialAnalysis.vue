@@ -196,6 +196,8 @@
     import { showUserDialog } from '@/coordinators/userCoordinator';
     import { showWorldDialog } from '@/coordinators/worldCoordinator';
     import { showGroupDialog } from '@/coordinators/groupCoordinator';
+    import { showAvatarDialog } from '@/coordinators/avatarCoordinator';
+    import { useLaunchStore } from '@/stores/launch';
     import { createSocialAnalysisHistory } from '@/services/socialAnalysisHistory';
     import { cancelAnalysisActions, requestAnalysisAction } from '@/services/socialAnalysisActions';
     import { analysisStoreSources } from '@/services/socialAnalysisStoreSources';
@@ -558,5 +560,7 @@
         if (entity.kind === 'person') showUserDialog(entity.id);
         else if (entity.kind === 'world') showWorldDialog(entity.id);
         else if (entity.kind === 'group') showGroupDialog(entity.id);
+        else if (entity.kind === 'avatar') showAvatarDialog(entity.id);
+        else if (entity.kind === 'room') void useLaunchStore().showLaunchDialog(entity.id);
     }
 </script>

@@ -391,6 +391,35 @@ it('shows public world covers and exact occupants without resolving an inferred 
     wrapper.unmount();
 });
 
+it('opens an AI public room alias through the local launcher without sending the instance tag', async () => {
+    const tag = 'wrld_public:public-fixture~region(jp)';
+    mock.getPublicWorld.mockResolvedValue({ json: {
+        id: 'wrld_public', releaseStatus: 'public', name: 'Public world',
+        capacity: 32, instances: [['public-fixture~region(jp)', 5]]
+    } });
+    mock.send
+        .mockResolvedValueOnce(openAiTool({ world: 'wrld_public' }, 'get_public_world_rooms'))
+        .mockImplementationOnce(async (...args) => {
+            const reply = JSON.parse(args[4]).messages.at(-1).content;
+            expect(reply).not.toContain('public-fixture');
+            const [room] = JSON.parse(reply).rooms;
+            return JSON.stringify({ data: JSON.stringify({
+                choices: [{ message: { content: `Found ${room.roomKey}.` } }]
+            }) });
+        });
+    const wrapper = render();
+    await flushPromises();
+    await wrapper.get('textarea').setValue('Which public rooms have space?');
+    await wrapper.get('form').trigger('submit');
+    await vi.waitFor(() => expect(wrapper.find('button[title^="room_"]').exists()).toBe(true));
+    expect(wrapper.text()).toContain('Public rooms');
+    const link = wrapper.get('button[title^="room_"]');
+    expect(mock.launch).not.toHaveBeenCalled();
+    await link.trigger('click');
+    expect(mock.launch).toHaveBeenCalledExactlyOnceWith(tag);
+    wrapper.unmount();
+});
+
 it('updates the Chinese room card after approval and opens the existing room locally', async () => {
     const room = {
         location: 'wrld_fixture:42~hidden(usr_fixture)~region(jp)',

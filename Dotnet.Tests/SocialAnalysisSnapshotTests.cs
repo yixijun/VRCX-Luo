@@ -115,6 +115,22 @@ public class SocialAnalysisSnapshotTests
         Assert.Equal(1, row[1].GetInt32());
     }
 
+    [Fact]
+    public void AccountSummaryTablesAcceptOnlyDeidentifiedKeys()
+    {
+        const string payload = """
+            {"mode":"cloud","tables":{
+                "current_room":[["world_010203040506",4,5,2,20]],
+                "avatar_usage":[["avatar_010203040506","2026-11-25",130]],
+                "favorite_groups":[["collection_010203040506",2,0,12,25]]}}
+            """;
+        using var snapshot = new SocialAnalysisSnapshot(payload);
+        using var result = JsonDocument.Parse(snapshot.Query("SELECT capacity - count FROM favorite_groups"));
+        Assert.Equal(13, result.RootElement.GetProperty("rows")[0][0].GetInt32());
+        Assert.Throws<ArgumentException>(() => new SocialAnalysisSnapshot(
+            payload.Replace("avatar_010203040506", "avtr_private", StringComparison.Ordinal)));
+    }
+
     [Theory]
     [InlineData("""["person_010203040506","wrld_actual:12345",0,1]""")]
     [InlineData("""["person_010203040506","world_010203040507",1,null]""")]

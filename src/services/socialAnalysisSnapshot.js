@@ -1,6 +1,7 @@
 import { analysisDay } from './socialAnalysisDates';
 import { analysisExtraSchemas, projectAnalysisExtras } from './socialAnalysisExtra';
 import { projectFriendLocations } from './socialAnalysisFriendLocations';
+import { projectAnalysisAccountData } from './socialAnalysisAccountData';
 
 export const analysisSchemas = Object.freeze({
     world_activity: 'day TEXT, world_key TEXT, visits INTEGER, minutes INTEGER',
@@ -13,6 +14,9 @@ export const analysisSchemas = Object.freeze({
     friend_presence: 'person_key TEXT, state INTEGER',
     friend_presence_totals: 'state INTEGER, friends INTEGER',
     friend_locations: 'person_key TEXT, world_key TEXT, location_state INTEGER, room_type INTEGER',
+    current_room: 'world_key TEXT, room_type INTEGER, players INTEGER, friends INTEGER, minutes INTEGER',
+    avatar_usage: 'avatar_key TEXT, day TEXT, wear_minutes INTEGER',
+    favorite_groups: 'collection_key TEXT, kind INTEGER, storage INTEGER, count INTEGER, capacity INTEGER',
     my_groups: 'group_key TEXT, member_count INTEGER, size_band INTEGER',
     group_calendar_events:
         'event_key TEXT, group_key TEXT, day TEXT, start_period INTEGER, start_minute INTEGER, duration_minutes INTEGER, followed INTEGER, category INTEGER, access_level INTEGER',
@@ -451,6 +455,8 @@ export function createSocialAnalysisSnapshot(
     }
 
     Object.assign(tables, projectAnalysisExtras(source.extra, { entity, registerEvent: registry.registerEvent, local, includesDay }));
+    const accountData = projectAnalysisAccountData(source, enabled, registry);
+    Object.assign(tables, accountData.tables);
     const catalog = Object.fromEntries(
         Object.entries(tables).map(([name, rows]) => [
             name,
@@ -472,6 +478,7 @@ export function createSocialAnalysisSnapshot(
         }),
         timezone: 'device-local calendar days',
         ...source.extra?.coverage,
+        ...accountData.coverage,
         skippedEvents: omitted,
         truncatedSources: source.truncated,
         suppressedRows,
