@@ -97,10 +97,20 @@ export async function runUpdateFriendDelayedCheckFlowWithDependencies(
     }
     const isVIP = localFavoriteFriends.has(id);
     const ref = ctx.ref;
-    if (ctx.state !== newState && typeof ctx.ref !== 'undefined') {
+    const previousState = ctx.state;
+    if (previousState !== newState) {
+        // Claim the transition before metadata lookups yield to another update.
+        // New friends can receive several online messages while a world loads.
+        ctx.state = newState;
+        friendStore.updateOnlineFriendCounter();
+        if (ref && newState === 'active') {
+            ref.$active_for = now();
+        }
+    }
+    if (previousState !== newState && typeof ref !== 'undefined') {
         if (
             (newState === 'offline' || newState === 'active') &&
-            ctx.state === 'online'
+            previousState === 'online'
         ) {
             ctx.ref.$online_for = '';
             ctx.ref.$offline_for = now();
@@ -128,7 +138,7 @@ export async function runUpdateFriendDelayedCheckFlowWithDependencies(
             databaseApi.addOnlineOfflineToDatabase(feed);
         } else if (
             newState === 'online' &&
-            (ctx.state === 'offline' || ctx.state === 'active')
+            (previousState === 'offline' || previousState === 'active')
         ) {
             ctx.ref.$previousLocation = '';
             ctx.ref.$travelingToTime = now();
@@ -153,13 +163,6 @@ export async function runUpdateFriendDelayedCheckFlowWithDependencies(
             feedStore.addFeedEntry(feed);
             databaseApi.addOnlineOfflineToDatabase(feed);
         }
-        if (newState === 'active') {
-            ctx.ref.$active_for = now();
-        }
-    }
-    if (ctx.state !== newState) {
-        ctx.state = newState;
-        friendStore.updateOnlineFriendCounter();
     }
     if (ref?.displayName) {
         ctx.name = ref.displayName;

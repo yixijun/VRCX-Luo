@@ -279,6 +279,122 @@ describe('runUpdateFriendFlow', () => {
         mocks.isRealInstance.mockReturnValue(false);
     });
 
+    it('records one online event when new-friend updates arrive during a world lookup', async () => {
+        const ref = {
+            id: 'usr-new-friend',
+            displayName: 'New Friend',
+            state: 'online',
+            location: 'wrld_world:instance',
+            $lastFetch: 20000
+        };
+        const ctx = { id: ref.id, name: ref.displayName, state: 'offline', ref };
+        mocks.friendStore.friends.set(ref.id, ctx);
+        mocks.userStore.cachedUsers.set(ref.id, ref);
+        let resolveWorld;
+        mocks.getWorldName.mockReturnValue(
+            new Promise((resolve) => {
+                resolveWorld = resolve;
+            })
+        );
+
+        const updates = Array.from({ length: 24 }, () =>
+            runUpdateFriendFlow(ref.id, 'online', { now: () => 20000 })
+        );
+        resolveWorld('World');
+        await Promise.all(updates);
+
+        expect(ctx.state).toBe('online');
+        expect(
+            mocks.database.addOnlineOfflineToDatabase
+        ).toHaveBeenCalledOnce();
+        expect(mocks.feedStore.addFeedEntry).toHaveBeenCalledOnce();
+        expect(mocks.sharedFeedStore.addEntry).toHaveBeenCalledOnce();
+        expect(mocks.notificationStore.queueFeedNoty).toHaveBeenCalledOnce();
+        expect(
+            mocks.friendStore.updateOnlineFriendCounter
+        ).toHaveBeenCalledOnce();
+    });
+
+    it('records one offline event when delayed checks overlap', async () => {
+        const ref = {
+            id: 'usr-friend',
+            displayName: 'Friend',
+            location: 'wrld_world:instance',
+            $location_at: 10000
+        };
+        const ctx = { id: ref.id, name: ref.displayName, state: 'online', ref };
+        mocks.friendStore.friends.set(ref.id, ctx);
+
+        await Promise.all(
+            Array.from({ length: 24 }, () =>
+                runUpdateFriendDelayedCheckFlow(ctx, 'offline', ref.location, 10000)
+            )
+        );
+
+        expect(ctx.state).toBe('offline');
+        expect(
+            mocks.database.addOnlineOfflineToDatabase
+        ).toHaveBeenCalledOnce();
+        expect(mocks.notificationStore.queueFeedNoty).toHaveBeenCalledOnce();
+        expect(
+            mocks.friendStore.updateOnlineFriendCounter
+        ).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a newer offline state when an earlier online world lookup finishes', async () => {
+        const ref = {
+            id: 'usr-friend',
+            displayName: 'Friend',
+            state: 'online',
+            location: 'wrld_world:instance',
+            $lastFetch: 20000
+        };
+        const ctx = { id: ref.id, name: ref.displayName, state: 'offline', ref };
+        mocks.friendStore.friends.set(ref.id, ctx);
+        mocks.userStore.cachedUsers.set(ref.id, ref);
+        let resolveWorld;
+        mocks.getWorldName.mockReturnValueOnce(
+            new Promise((resolve) => {
+                resolveWorld = resolve;
+            })
+        );
+
+        const online = runUpdateFriendFlow(ref.id, 'online');
+        await runUpdateFriendDelayedCheckFlow(ctx, 'offline', ref.location, 10000);
+        resolveWorld('World');
+        await online;
+
+        expect(ctx.state).toBe('offline');
+        expect(
+            mocks.database.addOnlineOfflineToDatabase.mock.calls
+                .map(([feed]) => feed.type).sort()
+        ).toEqual(['Offline', 'Online']);
+        expect(
+            mocks.friendStore.updateOnlineFriendCounter
+        ).toHaveBeenCalledTimes(2);
+    });
+
+    it('still records a genuine second login after going offline', async () => {
+        const ref = {
+            id: 'usr-friend',
+            displayName: 'Friend',
+            location: 'wrld_world:instance'
+        };
+        const ctx = { id: ref.id, name: ref.displayName, state: 'offline', ref };
+        mocks.friendStore.friends.set(ref.id, ctx);
+
+        for (const state of ['online', 'offline', 'online']) {
+            await runUpdateFriendDelayedCheckFlow(ctx, state, ref.location, 10000);
+        }
+
+        expect(ctx.state).toBe('online');
+        expect(
+            mocks.database.addOnlineOfflineToDatabase.mock.calls
+                .map(([feed]) => feed.type)
+        ).toEqual(['Online', 'Offline', 'Online']);
+        expect(mocks.feedStore.addFeedEntry).toHaveBeenCalledTimes(3);
+    });
+
     it('uses injected capabilities for an offline transition pending check', async () => {
         const ref = {
             id: 'usr-injected-friend',
