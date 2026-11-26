@@ -22,6 +22,7 @@
         <div v-else :class="['rounded-md border', autoHeight && 'flex-1 min-h-0 flex flex-col overflow-hidden']">
             <div
                 ref="tableScrollRef"
+                @scroll="$emit('scroll', $event)"
                 :class="['max-w-full overflow-auto relative', autoHeight && 'flex-1 min-h-0']"
                 :style="tableStyle">
                 <Table :class="tableClassValue" :style="tableElementStyle">
@@ -271,6 +272,12 @@
                         </TableRow>
                     </TableBody>
                 </Table>
+                <BackToTop
+                    v-if="backToTop"
+                    :target="tableScrollRef"
+                    :teleport="false"
+                    :visibility-height="1"
+                    :tooltip-text="t('accessibility.back_to_top')" />
                 <div v-if="loading" class="absolute inset-0 z-20 flex items-center justify-center bg-background/60">
                     <Spinner class="text-2xl" />
                 </div>
@@ -356,6 +363,7 @@
     } from './dataTableHelpers.js';
 
     import DataTableEmpty from './DataTableEmpty.vue';
+    import BackToTop from '../../BackToTop.vue';
     import SortableTableHead from './SortableTableHead.vue';
     import { vrWorkspace } from '@/services/vrWorkspace';
     import VrDataCards from '@/vr/workspace/VrDataCards.vue';
@@ -364,6 +372,10 @@
     const { isDataTableStriped } = storeToRefs(appearanceSettingsStore);
 
     const props = defineProps({
+        backToTop: {
+            type: Boolean,
+            default: false
+        },
         table: {
             type: Object,
             required: true
@@ -425,6 +437,8 @@
             default: false
         }
     });
+
+    defineEmits(['scroll']);
 
     const { t } = useI18n();
     const tableScrollRef = ref(null);
@@ -673,7 +687,7 @@
         }
     }
 
-    defineExpose({ scrollToTop });
+    defineExpose({ scrollToTop, getScrollTop: () => tableScrollRef.value?.scrollTop ?? 0 });
 
     const handleRowClick = (row) => {
         if (!props.onRowClick) return;

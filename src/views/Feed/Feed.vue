@@ -32,6 +32,8 @@
             :table="table"
             :loading="feedTable.loading"
             auto-height
+            back-to-top
+            @scroll="onFeedScroll"
             :page-sizes="pageSizes"
             :total-items="totalItems"
             :on-page-size-change="handlePageSizeChange">
@@ -116,7 +118,7 @@
 </template>
 
 <script setup>
-    import { computed, nextTick, ref, watch } from 'vue';
+    import { computed, nextTick, ref, shallowRef, watch } from 'vue';
     import { ListFilter, Star, Upload } from 'lucide-vue-next';
     import { getLocalTimeZone, today } from '@internationalized/date';
     import { storeToRefs } from 'pinia';
@@ -262,6 +264,18 @@
 
     const feedRef = ref(null);
     const feedLayoutRef = ref(null);
+    // Keep the rendered rows stable while reading, even when a burst of new
+    // activity would push the current row beyond this page or the query limit.
+    const displayedFeedData = shallowRef(feedTableData.value);
+    const isReadingHistory = ref(false);
+    let resetOnNextUpdate = false;
+
+    function onFeedScroll(event) {
+        isReadingHistory.value = event.target.scrollTop > 0;
+        if (!isReadingHistory.value) {
+            displayedFeedData.value = feedTableData.value;
+        }
+    }
 
     const pageSizes = computed(() => appearanceSettingsStore.tablePageSizes);
 
@@ -285,7 +299,7 @@
 
     const { table, pagination, sorting } = useVrcxVueTable({
         get data() {
-            return feedTableData.value;
+            return displayedFeedData.value;
         },
         persistKey: 'feed',
         columns: baseColumns,
@@ -314,6 +328,7 @@
     // Keep live data flowing while preserving the user's position in older activity.
     const followLatest = computed(
         () =>
+            !isReadingHistory.value &&
             pagination.value.pageIndex === 0 &&
             sorting.value.length === 1 &&
             sorting.value[0].id === 'created_at' &&
@@ -322,9 +337,29 @@
 
     void showLatest();
 
+    // Explicit searches and filters must show their results immediately.
     watch(
-        () => feedTableData.value[0],
-        (entry, previousEntry) => {
+        () => [accountHub.viewMode, feedTable.value.search, feedTable.value.vip,
+            feedTable.value.dateFrom, feedTable.value.dateTo, ...feedTable.value.filter],
+        () => {
+            resetOnNextUpdate = true;
+            isReadingHistory.value = false;
+            displayedFeedData.value = feedTableData.value;
+            feedLayoutRef.value?.scrollToTop();
+        }
+    );
+
+    watch(
+        feedTableData,
+        (entries, previousEntries) => {
+            if (!resetOnNextUpdate && feedLayoutRef.value?.getScrollTop() > 0) {
+                isReadingHistory.value = true;
+                return;
+            }
+            resetOnNextUpdate = false;
+            displayedFeedData.value = entries;
+            const entry = entries[0];
+            const previousEntry = previousEntries?.[0];
             if (followLatest.value && entry && getFeedRowId(entry) !== (previousEntry && getFeedRowId(previousEntry))) {
                 void showLatest();
             }

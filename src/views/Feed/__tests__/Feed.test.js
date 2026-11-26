@@ -9,12 +9,18 @@ const mocks = vi.hoisted(() => ({
     setPageIndex: vi.fn(),
     setSorting: vi.fn(),
     scrollToTop: vi.fn(),
+    scrollTop: 0,
+    tableOptions: null,
     pagination: null,
     sorting: null,
     filteredRows: [{ id: 'r1' }],
     tablePageSizes: [10, 25, 50],
     tablePageSize: 25,
     maxTableSize: 100
+}));
+
+vi.mock('../../../services/accountHub.js', () => ({
+    accountHub: { viewMode: 'primary' }
 }));
 
 mocks.feedTable = ref({
@@ -68,15 +74,18 @@ vi.mock('../../../stores', () => ({
 }));
 
 vi.mock('../../../lib/table/useVrcxVueTable', () => ({
-    useVrcxVueTable: () => ({
-        table: {
-            setPageIndex: mocks.setPageIndex,
-            setSorting: mocks.setSorting,
-            getFilteredRowModel: () => ({ rows: mocks.filteredRows })
-        },
-        pagination: mocks.pagination,
-        sorting: mocks.sorting
-    })
+    useVrcxVueTable: (options) => {
+        mocks.tableOptions = options;
+        return {
+            table: {
+                setPageIndex: mocks.setPageIndex,
+                setSorting: mocks.setSorting,
+                getFilteredRowModel: () => ({ rows: mocks.filteredRows })
+            },
+            pagination: mocks.pagination,
+            sorting: mocks.sorting
+        };
+    }
 }));
 
 vi.mock('../columns.jsx', () => ({
@@ -85,10 +94,20 @@ vi.mock('../columns.jsx', () => ({
 
 vi.mock('../../../components/ui/data-table', () => ({
     DataTableLayout: {
-        props: ['table', 'totalItems', 'onPageSizeChange'],
-        methods: { scrollToTop: mocks.scrollToTop },
+        name: 'DataTableLayout',
+        props: {
+            table: Object,
+            totalItems: Number,
+            onPageSizeChange: Function,
+            backToTop: Boolean
+        },
+        emits: ['scroll'],
+        methods: {
+            scrollToTop: mocks.scrollToTop,
+            getScrollTop: () => mocks.scrollTop
+        },
         template:
-            '<div data-testid="data-table-layout">' +
+            '<div data-testid="data-table-layout" @scroll="$emit(\'scroll\', $event)">' +
             '<slot name="toolbar" />' +
             '<button data-testid="set-page-size" @click="onPageSizeChange?.(50)">set-page-size</button>' +
             '<button data-testid="next-page" @click="table.setPageIndex(1)">next-page</button>' +
@@ -189,6 +208,7 @@ function clickButtonByText(wrapper, text) {
 
 describe('Feed.vue', () => {
     beforeEach(() => {
+        mocks.scrollTop = 0;
         mocks.feedTable.value = {
             loading: false,
             vip: false,
@@ -313,6 +333,56 @@ describe('Feed.vue', () => {
         expect(mocks.scrollToTop).toHaveBeenCalledOnce();
         expect(mocks.feedTableLookup).not.toHaveBeenCalled();
         wrapper.unmount();
+    });
+
+    test('keeps the displayed rows and scroll position while reading older activity', async () => {
+        const originalRows = Array.from({ length: 100 }, (_, id) => ({ id }));
+        mocks.feedTableData.value = originalRows;
+        const wrapper = mount(Feed);
+        await nextTick();
+        mocks.scrollToTop.mockClear();
+        const viewport = wrapper.get('[data-testid="data-table-layout"]');
+        mocks.scrollTop = 480;
+        viewport.element.scrollTop = 480;
+        await viewport.trigger('scroll');
+
+        // Even a burst larger than a page must not remove the row being read.
+        mocks.feedTableData.value = Array.from({ length: 120 }, (_, id) => ({ id: `new-${id}` }));
+        await nextTick();
+        await nextTick();
+
+        expect(mocks.scrollToTop).not.toHaveBeenCalled();
+        expect(mocks.tableOptions.data.map((row) => row.id)).toEqual(originalRows.map((row) => row.id));
+        expect(viewport.element.scrollTop).toBe(480);
+        expect(wrapper.findComponent({ name: 'DataTableLayout' }).props('backToTop')).toBe(true);
+
+        mocks.scrollTop = 0;
+        viewport.element.scrollTop = 0;
+        await viewport.trigger('scroll');
+        expect(mocks.tableOptions.data[0].id).toBe('new-0');
+
+        mocks.feedTableData.value = [{ id: 'newest' }];
+        await nextTick();
+        await nextTick();
+        expect(mocks.tableOptions.data[0].id).toBe('newest');
+        expect(mocks.scrollToTop).toHaveBeenCalledOnce();
+    });
+
+    test('shows a new filter result even while scrolled down', async () => {
+        mocks.feedTableData.value = [{ id: 'old' }];
+        const wrapper = mount(Feed);
+        await nextTick();
+        mocks.scrollTop = 480;
+        const viewport = wrapper.get('[data-testid="data-table-layout"]');
+        viewport.element.scrollTop = 480;
+        await viewport.trigger('scroll');
+
+        await wrapper.get('[data-testid="select-gps"]').trigger('click');
+        mocks.feedTableData.value = [{ id: 'filtered-gps' }];
+        await nextTick();
+        await nextTick();
+
+        expect(mocks.tableOptions.data[0].id).toBe('filtered-gps');
     });
 
     test('starts at the latest activity even with an older persisted time sort', async () => {
