@@ -68,6 +68,7 @@ import { createUserLanguageEntries } from './userLanguageProjection';
 import { deriveAutoStateChangeParams } from './userAutoStateDecision';
 import { recordBioSnapshotForUser } from './bioSnapshotCoordinator';
 import { useFeedStore } from '../stores/feed';
+import { trackFriendLocationTime } from './friendLocationCoordinator';
 const getRobotUrl = () =>
     `${AppDebug.endpointDomain}/file/file_0e8c4e32-7444-44ea-ade4-313c010d4bae/1/file`;
 
@@ -208,40 +209,6 @@ export function applyUser(json, { trustTagsComplete = false } = {}) {
             const player = locationStore.lastLocation.playerList.get(json.id);
             ref.$location_at = player.joinTime;
             ref.$online_for = player.joinTime;
-        } else if (
-            ref.isFriend &&
-            ref.location &&
-            ref.location !== ':' && // ':' is the empty/invalid location sentinel
-            !ref.location.startsWith('offline') &&
-            !ref.location.startsWith('traveling')
-        ) {
-            // Restore $location_at from DB so the "time in instance" timer
-            // doesn't reset to zero after VRCX restarts.
-            // Primary source: _feed_gps (covers both real and private instances).
-            // Fallback: gamelog_join_leave (only available when sharing an instance).
-            const _ref = ref;
-            database
-                .getLastGPSArrivalTimeForUser(_ref.id, _ref.location)
-                .then(async (arrivalTime) => {
-                    if (arrivalTime !== null && arrivalTime < Date.now()) {
-                        _ref.$location_at = arrivalTime;
-                        return;
-                    }
-                    if (isRealInstance(_ref.location)) {
-                        const joinTime =
-                            await database.getLastJoinTimeForUserAtLocation(
-                                {
-                                    id: _ref.id,
-                                    displayName: _ref.displayName
-                                },
-                                _ref.location
-                            );
-                        if (joinTime !== null && joinTime < Date.now()) {
-                            _ref.$location_at = joinTime;
-                        }
-                    }
-                })
-                .catch(() => {});
         }
         if (ref.isFriend || ref.id === currentUser.id) {
             let newCount = state.instancePlayerCount.get(ref.location);
@@ -425,6 +392,9 @@ export function applyUser(json, { trustTagsComplete = false } = {}) {
                 console.log('>', ref.displayName, changedProps);
             }
         }
+    }
+    if (ref.isFriend || friendStore.friends.has(ref.id)) {
+        void trackFriendLocationTime(ref, !watchState.isFriendsLoaded);
     }
     patchUserFromEvent(ref);
     return ref;

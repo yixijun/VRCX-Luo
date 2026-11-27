@@ -6,6 +6,7 @@ import { friendActivity } from './friendActivity.js';
 import { friendFavorites } from './friendFavorites.js';
 import { friendLogCurrent } from './friendLogCurrent.js';
 import { friendLogHistory } from './friendLogHistory.js';
+import { friendLocationTime } from './friendLocationTime.js';
 import { gameLog } from './gameLog.js';
 import { manualRelations } from './manualRelations.js';
 import { memos } from './memos.js';
@@ -39,6 +40,7 @@ const database = {
     ...notifications,
     ...moderation,
     ...friendLogHistory,
+    ...friendLocationTime,
     ...friendLogCurrent,
     ...memos,
     ...avatarFavorites,
@@ -197,6 +199,9 @@ async function prepareAccountDatabase(userId, endpoint) {
 }
 
 async function createAccountTables(connection, prefix) {
+    await connection.executeNonQuery(
+        `CREATE TABLE IF NOT EXISTS ${prefix}_friend_location_time (user_id TEXT PRIMARY KEY, location TEXT NOT NULL, arrival_at INTEGER NOT NULL)`
+    );
     await connection.executeNonQuery(
         `CREATE TABLE IF NOT EXISTS ${prefix}_feed_gps (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT, display_name TEXT, location TEXT, world_name TEXT, previous_location TEXT, time INTEGER, group_name TEXT)`
     );

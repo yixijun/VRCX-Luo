@@ -42,6 +42,8 @@ import { useVrcxStore } from '../stores/vrcx';
 import gameLogService from '../services/gameLog.js';
 import { useManualRelationsStore } from '../stores/manualRelations';
 import configRepository from '../services/config';
+import { applyRoomPlayerArrival, recordRoomPlayerDeparture } from '../services/friendLocationTime';
+import { trackFriendLocationTime } from './friendLocationCoordinator';
 
 let liveGameSource = '';
 /**
@@ -100,6 +102,10 @@ export async function tryLoadPlayerList() {
                     lastAvatar: ''
                 };
                 locationStore.lastLocation.playerList.set(ctx.userId, userMap);
+                if (ctx.userId !== userStore.currentUser.id) {
+                    applyRoomPlayerArrival(locationStore.lastLocation, userStore.cachedUsers.get(ctx.userId),
+                        ctx.userId, userMap.joinTime, friendStore.friends.has(ctx.userId));
+                }
                 if (friendStore.friends.has(ctx.userId)) {
                     locationStore.lastLocation.friendList.set(
                         ctx.userId,
@@ -108,6 +114,7 @@ export async function tryLoadPlayerList() {
                 }
             }
             if (ctx.type === 'OnPlayerLeft') {
+                recordRoomPlayerDeparture(locationStore.lastLocation, ctx.userId);
                 locationStore.lastLocation.playerList.delete(ctx.userId);
                 locationStore.lastLocation.friendList.delete(ctx.userId);
             }
@@ -116,6 +123,8 @@ export async function tryLoadPlayerList() {
             if (ref1.userId && typeof ref1.userId === 'string') {
                 if (!userStore.cachedUsers.has(ref1.userId)) {
                     userRequest.getUser({ userId: ref1.userId });
+                } else if (friendStore.friends.has(ref1.userId)) {
+                    void trackFriendLocationTime(userStore.cachedUsers.get(ref1.userId), true);
                 }
                 if (!userStore.cachedProfiles.has(ref1.userId)) {
                     userRequest.getPublicProfile({ userId: ref1.userId });
@@ -254,21 +263,19 @@ export async function addGameLogEntry(gameLog, location) {
             ) {
                 locationStore.lastLocation.friendList.set(userId, userMap);
                 friendStore.updateFriendLastSeen(userId, gameLog.dt);
-                if (
-                    ref.location !== locationStore.lastLocation.location &&
-                    ref.travelingToLocation !==
-                        locationStore.lastLocation.location
-                ) {
-                    ref.$location_at = joinTime;
-                }
-            } else if (typeof ref !== 'undefined') {
-                ref.$location_at = joinTime;
-            } else {
+            } else if (typeof ref === 'undefined') {
                 if (AppDebug.debugGameLog || AppDebug.debugWebRequests) {
                     console.log('Fetching user from gameLog:', userId);
                 }
                 userRequest.getUser({ userId });
                 userRequest.getPublicProfile({ userId });
+            }
+            if (userId !== userStore.currentUser.id) {
+                applyRoomPlayerArrival(locationStore.lastLocation, ref, userId,
+                    joinTime, friendStore.friends.has(userId));
+                if (ref && friendStore.friends.has(userId)) {
+                    void trackFriendLocationTime(ref);
+                }
             }
             vrStore.updateVRLastLocation();
             instanceStore.getCurrentInstanceUserList();
@@ -320,6 +327,7 @@ export async function addGameLogEntry(gameLog, location) {
             }
             break;
         case 'player-left':
+            recordRoomPlayerDeparture(locationStore.lastLocation, userId);
             const ref1 = locationStore.lastLocation.playerList.get(userId);
             if (typeof ref1 === 'undefined') {
                 break;
