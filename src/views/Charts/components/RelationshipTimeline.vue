@@ -135,7 +135,7 @@
         computeZoomRange
     } from './relationshipTimelineUtils';
     import { debounce } from '../../../shared/utils';
-    import { useAppearanceSettingsStore, useFriendStore } from '../../../stores';
+    import { useAppearanceSettingsStore, useFriendStore, useUserStore } from '../../../stores';
 
     // ─── i18n ──────────────────────────────────────────────────────────────────
     const { t } = useI18n();
@@ -145,6 +145,7 @@
     const { isDarkMode } = storeToRefs(appearanceStore);
     const friendStore = useFriendStore();
     const { friends } = storeToRefs(friendStore);
+    const { cachedUsers } = storeToRefs(useUserStore());
 
     // ─── Refs ──────────────────────────────────────────────────────────────────
     const containerRef = ref(null);
@@ -199,7 +200,8 @@
     // ─── Friend display-name lookup ────────────────────────────────────────────
     function getFriendDisplayName(userId, fallbackName) {
         const friend = friends.value?.get(userId);
-        return friend?.displayName || fallbackName || userId;
+        return cachedUsers.value.get(userId)?.displayName ||
+            friend?.ref?.displayName || friend?.name || fallbackName || userId;
     }
 
     // ─── Performance: pre-process rawRows into per-friend per-day structure ────
@@ -220,8 +222,12 @@
                 );
                 let entry = map.get(row.userId);
                 if (!entry) {
-                    entry = { displayName: row.displayName, days: new Map() };
+                    entry = { displayName: '', nameDay: -Infinity, days: new Map() };
                     map.set(row.userId, entry);
+                }
+                if (row.displayName && epochDay >= entry.nameDay) {
+                    entry.displayName = row.displayName;
+                    entry.nameDay = epochDay;
                 }
                 const prev = entry.days.get(epochDay) || { totalTime: 0, joinCount: 0 };
                 entry.days.set(epochDay, {
@@ -233,6 +239,13 @@
         },
         { immediate: true }
     );
+
+    // Track only identities present in the chart, without rebuilding the daily
+    // aggregates whenever a cached profile or friend name changes.
+    const displayNames = computed(() => new Map(
+        Array.from(perFriendDays.value, ([userId, entry]) =>
+            [userId, getFriendDisplayName(userId, entry.displayName)])
+    ));
 
     // ─── Chart data computation ────────────────────────────────────────────────
     function buildChartData() {
@@ -251,7 +264,7 @@
             aggregation,
             friendCount: friendCount.value,
             showOthers: showOthers.value,
-            resolveDisplayName: getFriendDisplayName,
+            resolveDisplayName: (userId) => displayNames.value.get(userId),
             othersName: t('view.charts.relationship_timeline.others'),
             colorPalette: COLOR_PALETTE
         });
@@ -564,6 +577,8 @@
     }
 
     // ─── Watchers ─────────────────────────────────────────────────────────────
+    watch(displayNames, debouncedRebuildChart);
+
     watch(isDarkMode, () => {
         if (echartsInstance) {
             disposeChart();
