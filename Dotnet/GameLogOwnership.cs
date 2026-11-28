@@ -30,7 +30,7 @@ namespace VRCX
             }
 
             if (message.StartsWith("[Behaviour] Authenticated <", StringComparison.Ordinal) ||
-                message.Equals("[Behaviour] Authenticated via steam", StringComparison.Ordinal))
+                message.StartsWith("[Behaviour] Authenticated via ", StringComparison.Ordinal))
             {
                 var seconds = (time - candidateTime).TotalSeconds;
                 Owner = line > candidateLine && line - candidateLine <= 64 && seconds >= 0 && seconds <= 30

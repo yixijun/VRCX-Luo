@@ -573,6 +573,7 @@ public sealed class AccountDatabaseStorageTests : IDisposable
 
     [Theory]
     [InlineData("[Behaviour] Authenticated via steam")]
+    [InlineData("[Behaviour] Authenticated via vrchat")]
     [InlineData("[Behaviour] Authenticated <provider>")]
     public void LoginConfirmationAttributesOnlyTheRecentVerifiedAccount(string confirmation)
     {
