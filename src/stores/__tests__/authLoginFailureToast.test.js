@@ -317,6 +317,19 @@ describe('useAuthStore login failure toast policy', () => {
         vi.useRealTimers();
     });
 
+    test('does not open storage when the saved login authenticates as another account', async () => {
+        const store = await createAuthStore();
+        mocks.request.mockResolvedValueOnce({ id: 'usr_another_account' });
+
+        await expect(store.relogin({
+            user: { id: 'usr_selected' },
+            loginParams: { username: 'selected@example.com', password: 'password' }
+        })).rejects.toThrow('does not match the selected account');
+
+        expect(mocks.runLoginSuccessFlow).not.toHaveBeenCalled();
+        expect(store.authenticatedUserId).toBe('');
+    });
+
     test('shows a single warning toast on the third manual login failure inside 90 seconds', async () => {
         const store = await createAuthStore();
         store.loginForm.username = 'tester@example.com';
@@ -516,6 +529,26 @@ describe('useAuthStore login failure toast policy', () => {
             expect(mocks.modalStore.otpPrompt).toHaveBeenCalledExactlyOnceWith(
                 expect.objectContaining({ methods: ['totp'] })
             );
+        });
+
+        test('clears staged credentials from the previous account before relogin', async () => {
+            const store = await createAuthStore();
+            store.credentialsToSave = {
+                accountId: 'usr_gmail',
+                username: 'gmail@example.com',
+                password: 'old-password'
+            };
+            mocks.request.mockResolvedValueOnce({ id: 'usr_outlook' });
+
+            await store.relogin({
+                user: { id: 'usr_outlook' },
+                loginParams: {
+                    username: 'outlook@example.com',
+                    password: 'new-password'
+                }
+            });
+
+            expect(store.credentialsToSave).toBeNull();
         });
 
         test('ignores a late challenge after logout', async () => {

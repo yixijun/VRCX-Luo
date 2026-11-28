@@ -8,6 +8,7 @@ import {
 } from '../coordinators/authCoordinator';
 import { AppDebug } from '../services/appConfig';
 import { accountHub } from '../services/accountHub.js';
+import { loginAccountSelection, takePrimaryAccountSwitch } from '../services/accountSelection.js';
 import { authRequest } from '../api';
 import { database, dbVars } from '../services/database';
 import { showLoginGreeting } from '../services/loginNotification';
@@ -76,6 +77,7 @@ export const useAuthStore = defineStore('Auth', () => {
     /** @type {import('vue').Ref<import('../services/totpSecrets').TotpIdentity | null>} */
     const activeTotpIdentity = ref(null);
     let totpChallengeVersion = 0;
+    let expectedSavedAccountId = '';
     let loginCompletion = Promise.resolve();
     const totpAccountId = ref('');
     const currentTotpIdentity = computed(() =>
@@ -86,6 +88,11 @@ export const useAuthStore = defineStore('Auth', () => {
 
     function setTotpIdentity(params) {
         totpChallengeVersion++;
+        // A new login attempt must never inherit credentials staged by a
+        // previous account. Otherwise updateStoredUser() can attach the old
+        // username (and its TOTP identity) to the newly authenticated user.
+        credentialsToSave.value = null;
+        expectedSavedAccountId = '';
         authenticatedUserId.value = '';
         totpAccountId.value = '';
         if (twoFactorAuthDialogVisible.value) modalStore.handleOtpDismiss?.('');
@@ -246,10 +253,34 @@ export const useAuthStore = defineStore('Auth', () => {
     /**
      *
      */
-    async function handleLogoutEvent() {
+    async function handleLogoutEvent(nextAccounts = []) {
         setTotpIdentity(null);
-        loginForm.value.loading = false;
-        await runLogoutFlow();
+        loginForm.value.loading = nextAccounts.length > 0;
+        await runLogoutFlow(nextAccounts);
+    }
+
+    async function switchPrimaryAccount(userId) {
+        const primary = accountHub.primarySession;
+        if (!watchState.isLoggedIn || !primary || primary.userId === userId ||
+            !accountHub.sessions.has(userId) || loginForm.value.loading) return;
+
+        loginForm.value.loading = true;
+        try {
+            const credentials = await getAllSavedCredentials();
+            if (accountHub.primarySession !== primary) return;
+            if (!credentials[userId]) {
+                toast.error(t('message.auth.saved_credentials_invalid'));
+                return;
+            }
+            const nextAccounts = [
+                userId,
+                ...accountHub.allSessions.map((session) => session.userId)
+                    .filter((id) => id !== userId && credentials[id])
+            ];
+            await handleLogoutEvent(nextAccounts);
+        } finally {
+            loginForm.value.loading = false;
+        }
     }
 
     /**
@@ -262,6 +293,21 @@ export const useAuthStore = defineStore('Auth', () => {
             console.warn(
                 'Skipping auto-login after mount because database initialization did not complete successfully.'
             );
+            return;
+        }
+        const nextAccounts = takePrimaryAccountSwitch();
+        if (nextAccounts.length) {
+            try {
+                await loginAccountSelection(nextAccounts, await getAllSavedCredentials(), {
+                    accountHub, relogin, waitForLoginComplete,
+                    resolvePassword: checkPrimaryPassword,
+                    onSecondaryFailure: (entry) => toast.error(
+                        t('view.login.secondaryLoginFailed', { name: entry.user.displayName || entry.user.id })
+                    )
+                });
+            } catch (error) {
+                console.warn('[MultiLogin] Could not switch primary account', error);
+            }
             return;
         }
         if (
@@ -540,7 +586,13 @@ export const useAuthStore = defineStore('Auth', () => {
      */
     async function updateStoredUser(user) {
         const savedCredentials = await getAllSavedCredentials();
-        if (credentialsToSave.value) {
+        const pendingCredentials = credentialsToSave.value;
+        const pendingBelongsToUser =
+            pendingCredentials &&
+            (!pendingCredentials.accountId || pendingCredentials.accountId === user.id);
+        if (pendingBelongsToUser) {
+            const loginParams = { ...pendingCredentials };
+            delete loginParams.accountId;
             savedCredentials[user.id] = {
                 user,
                 loginParams: {
@@ -549,7 +601,7 @@ export const useAuthStore = defineStore('Auth', () => {
                     endpoint: '',
                     websocket: '',
                     ...savedCredentials[user.id]?.loginParams,
-                    ...credentialsToSave.value
+                    ...loginParams
                 }
             };
             credentialsToSave.value = null;
@@ -674,9 +726,14 @@ export const useAuthStore = defineStore('Auth', () => {
         { shouldTrackLoginNetworkIssueHint = !attemptingAutoLogin.value } = {}
     ) {
         const version = setTotpIdentity(user.loginParams);
+        expectedSavedAccountId = user.user.id;
+        const { loginParams } = user;
+        AppDebug.endpointDomain = loginParams.endpoint || AppDebug.endpointDomainVrchat;
+        AppDebug.websocketDomain = loginParams.endpoint
+            ? loginParams.websocket
+            : AppDebug.websocketDomainVrchat;
         await webApiService.clearCookies();
         if (version !== totpChallengeVersion) return;
-        const { loginParams } = user;
         if (user.cookies) {
             await webApiService.setCookies(user.cookies);
             if (version !== totpChallengeVersion) return;
@@ -699,13 +756,6 @@ export const useAuthStore = defineStore('Auth', () => {
         }
         if (version !== totpChallengeVersion) return;
         loginForm.value.lastUserLoggedIn = user.user.id; // for resend email 2fa
-        if (loginParams.endpoint) {
-            AppDebug.endpointDomain = loginParams.endpoint;
-            AppDebug.websocketDomain = loginParams.websocket;
-        } else {
-            AppDebug.endpointDomain = AppDebug.endpointDomainVrchat;
-            AppDebug.websocketDomain = AppDebug.websocketDomainVrchat;
-        }
 
         loginForm.value.loading = true;
         let completionVersion = version;
@@ -1071,6 +1121,7 @@ export const useAuthStore = defineStore('Auth', () => {
                 password = cipher;
             }
             credentialsToSave.value = {
+                accountId: null,
                 username,
                 password,
                 endpoint,
@@ -1128,6 +1179,12 @@ export const useAuthStore = defineStore('Auth', () => {
             if (result.value === 'emailOtp') return promptEmailOTP();
             if (result.value === 'totp') return promptTOTP();
             return;
+        }
+        if (expectedSavedAccountId && json.id !== expectedSavedAccountId) {
+            throw new Error('Authenticated user does not match the selected account');
+        }
+        if (credentialsToSave.value && json.id) {
+            credentialsToSave.value.accountId = json.id;
         }
         runLoginSuccessFlow(json);
         authenticatedUserId.value = json.id || '';
@@ -1281,6 +1338,7 @@ export const useAuthStore = defineStore('Auth', () => {
         autoLoginAfterMounted,
         toggleCustomEndpoint,
         logout,
+        switchPrimaryAccount,
         relogin,
         deleteSavedLogin,
         login,
