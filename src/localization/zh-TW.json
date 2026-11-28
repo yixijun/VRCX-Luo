@@ -223,6 +223,7 @@
         "offline": "離線",
         "pending_offline": "即將離線",
         "unknown_world": "未知世界",
+        "account_profile_from": "來自帳號 {name}",
         "settings": {
             "display": "顯示",
             "sort": "排序",
@@ -1191,7 +1192,9 @@
                     "header": "VR 核心功能"
                 },
                 "vr_notifications": {
-                    "header": "VR 通知"
+                    "header": "VR 通知",
+                    "tracked_non_friend": "追蹤非好友同房提醒",
+                    "tracked_non_friend_description": "追蹤的非好友進入或離開你所在的房間時，顯示 VR 通知。這項設定僅對目前的帳號生效。"
                 },
                 "wrist_overlay": {
                     "header": "手腕嵌入介面"
@@ -2535,7 +2538,13 @@
             "vertical_layout": "直式版面",
             "roles": "身分",
             "open_ingame": "於遊戲中開啟",
-            "display_name": "顯示名稱（VRC+）",
+            "display_name": "房間名稱",
+            "minimum_avatar_performance": "最低模型性能評級",
+            "description": "房間描述",
+            "category": "類別",
+            "vibes": "氛圍",
+            "languages": "語言",
+            "none": "無",
             "content_prop_movement": "改變用戶移動方式的道具"
         },
         "launch": {
@@ -2568,13 +2577,13 @@
             "select_placeholder": "選擇好友",
             "add_self": "新增自己",
             "add_friends_in_instance": "全選目前房間好友",
+            "add_friends_by_instance": "依好友房間新增",
             "add_favorite_friends": "新增收藏的好友",
             "invite_with_message": "邀請訊息",
             "invite": "邀請",
             "friends_in_instance": "在房間裡的好友"
         },
         "invite_to_group": {
-            "add_friends_by_instance": "依好友房間新增",
             "header": "邀請到群組",
             "description": "別一直刷邀請用戶，你會被速率限制",
             "choose_group_placeholder": "選擇群組",
@@ -3375,6 +3384,8 @@
             "gradient_top": "漸變頂部",
             "gradient_bottom": "漸變底部",
             "nameplate_effect": "名牌特效",
+            "cosmetics": "個人裝飾",
+            "owned_cosmetics_hint": "可選擇已擁有的裝飾，也可清除目前的裝飾。",
             "profile_effect": "個人檔案特效",
             "icon_frame": "頭像邊框",
             "select_effect": "選擇一個特效"
@@ -3767,6 +3778,7 @@
             "email_2fa_no_credentials": "沒有已儲存的登入憑證，無法發送 2FA 郵件。請重新登入。",
             "incorrect_primary_password": "主要密碼錯誤",
             "saved_credentials_invalid": "已儲存的登入憑證已失效。",
+            "saved_credentials_ambiguous": "此儲存的登入名稱被多個帳號共用，請重新輸入該帳號的登入資訊。",
             "account_removed": "帳號已移除。",
             "auto_login_success": "已自動登入。",
             "auto_login_failed": "自動登入失敗。",
@@ -3921,6 +3933,7 @@
     },
     "notifications": {
         "has_joined": "已加入",
+        "tracked_non_friend_name": "{name}（追蹤）",
         "has_left": "已離開",
         "is_joining": "正在加入",
         "gps": "位於 {location}",
@@ -4270,6 +4283,10 @@
         }
     },
     "status_bar": {
+        "account_view_scope": "點選帳號名稱可切換主帳號，使用該帳號的備註、收藏和遊戲紀錄。",
+        "make_primary_account": "設為主帳號",
+        "view_account_friends": "僅看好友與動態",
+        "disconnect_secondary": "中斷副帳號 {name} 的連線",
         "game": "遊戲",
         "game_running": "VRChat 正在執行",
         "game_stopped": "VRChat 未在執行",
@@ -4278,8 +4295,6 @@
         "game_last_session": "上次活動",
         "game_last_offline": "離線時間",
         "servers": "伺服器",
-        "account_view_scope": "副帳號和合併檢視顯示好友與動態。備註、收藏和遊戲紀錄使用主帳號的資料。",
-        "disconnect_secondary": "中斷副帳號 {name} 的連線",
         "servers_ok": "VRChat 伺服器運作正常",
         "servers_issue": "VRChat 伺服器發生問題",
         "steamvr": "SteamVR",

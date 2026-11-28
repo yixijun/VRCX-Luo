@@ -551,6 +551,22 @@ describe('useAuthStore login failure toast policy', () => {
             expect(store.credentialsToSave).toBeNull();
         });
 
+        test('blocks an ambiguous saved username before showing the wrong account challenge', async () => {
+            const store = await createAuthStore();
+            const savedCredentials = {
+                usr_outlook: { user: { id: 'usr_outlook' }, loginParams: { username: 'shared@gmail.com', password: 'one' } },
+                usr_gmail: { user: { id: 'usr_gmail' }, loginParams: { username: 'shared@gmail.com', password: 'two' } }
+            };
+            mocks.configRepository.getString.mockImplementation(async (key, fallback = '') =>
+                key === 'savedCredentials' ? JSON.stringify(savedCredentials) : fallback
+            );
+
+            await store.relogin(savedCredentials.usr_outlook);
+
+            expect(mocks.request).not.toHaveBeenCalled();
+            expect(mocks.toast.error).toHaveBeenCalledWith('message.auth.saved_credentials_ambiguous');
+        });
+
         test('ignores a late challenge after logout', async () => {
             const store = await createAuthStore();
             let complete;

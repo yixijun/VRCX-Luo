@@ -239,6 +239,7 @@
         "offline": "OFFLINE",
         "pending_offline": "Pending Offline",
         "unknown_world": "Unknown world",
+        "account_profile_from": "Viewed from {name}",
         "settings": {
             "display": "Display",
             "sort": "Sort",
@@ -1434,7 +1435,9 @@
                     "dashboard_description": "Show VRCX-Luo in the SteamVR bottom menu. Turning this off closes the VR workspace; wrist HUD and notifications keep their own settings."
                 },
                 "vr_notifications": {
-                    "header": "VR Notifications"
+                    "header": "VR Notifications",
+                    "tracked_non_friend": "Tracked non-friend room alerts",
+                    "tracked_non_friend_description": "Show a VR alert when a tracked non-friend joins or leaves your room. This setting applies to the current account."
                 },
                 "wrist_overlay": {
                     "header": "Wrist Overlay"
@@ -3034,6 +3037,8 @@
             "gradient_top": "Gradient Top",
             "gradient_bottom": "Gradient Bottom",
             "nameplate_effect": "Nameplate Effect",
+            "cosmetics": "Profile Cosmetics",
+            "owned_cosmetics_hint": "Choose from your owned cosmetics, or clear the current selection.",
             "profile_effect": "Profile Effect",
             "icon_frame": "Icon Frame",
             "select_effect": "Select an effect",
@@ -3125,8 +3130,13 @@
             "vertical_layout": "Vertical layout",
             "roles": "Roles",
             "open_ingame": "Open in-game",
-            "display_name": "Display Name (VRC+)",
+            "display_name": "Display Name",
             "minimum_avatar_performance": "Minimum Avatar Performance",
+            "description": "Description",
+            "category": "Category",
+            "vibes": "Vibes",
+            "languages": "Languages",
+            "none": "None",
             "content_prop_movement": "Props that Modify Player Movement"
         },
         "launch": {
@@ -3169,6 +3179,7 @@
             "select_placeholder": "Choose Friends",
             "add_self": "Add Self",
             "add_friends_in_instance": "Select All Friends in Current Instance",
+            "add_friends_by_instance": "Add Friends by Instance",
             "add_favorite_friends": "Add Favorite Friends",
             "invite_with_message": "Invite With Message",
             "invite": "Invite",
@@ -3176,7 +3187,6 @@
         },
         "invite_to_group": {
             "header": "Invite To Group",
-            "add_friends_by_instance": "Add Friends by Instance",
             "description": "Don't spam invite users, you'll get rate limited.",
             "choose_group_placeholder": "Choose Group",
             "groups_with_invite_permission": "Groups with Invite Permission",
@@ -4211,7 +4221,8 @@
             "email_2fa_resent": "Email 2FA resent.",
             "email_2fa_no_credentials": "Cannot send 2FA email without saved credentials. Please login again.",
             "incorrect_primary_password": "Incorrect primary password",
-            "saved_credentials_invalid": "Saved credentials are no longer valid.",
+        "saved_credentials_invalid": "Saved credentials are no longer valid.",
+        "saved_credentials_ambiguous": "This saved login is shared by multiple accounts. Enter the account credentials again.",
             "account_removed": "Account removed.",
             "auto_login_success": "Automatically logged in.",
             "auto_login_failed": "Failed to login automatically.",
@@ -4412,6 +4423,7 @@
     },
     "notifications": {
         "has_joined": "has joined",
+        "tracked_non_friend_name": "{name} (tracked)",
         "has_left": "has left",
         "is_joining": "is joining",
         "gps": "is in {location}",
@@ -4819,6 +4831,10 @@
         "move_down": "Move Down",
         "view_mode": "View Mode",
         "view_merged": "Merged View",
+        "account_view_scope": "Choose an account to switch its memos, favorites, and GameLog. Use Friends and Feed for a quick look.",
+        "make_primary_account": "Set as primary",
+        "view_account_friends": "Friends and Feed",
+        "disconnect_secondary": "Disconnect {name}",
         "view_primary": "Primary Account"
     },
     "totp": {
@@ -4826,8 +4842,6 @@
         "secret": "TOTP key",
         "placeholder": "Base32 key or otpauth://totp/…",
         "local_storage": "Keys are encrypted on this device and scoped to each account. Backups cannot be decrypted by a different system user.",
-        "account_view_scope": "Secondary and merged views show friends and Feed. Memos, favorites, and GameLog use the primary account.",
-        "disconnect_secondary": "Disconnect {name}",
         "saved": "Key saved. Leave blank to keep it, or enter a new key to replace it.",
         "remove": "Remove saved key",
         "save": "Save key",

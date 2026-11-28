@@ -250,6 +250,18 @@ export const useAuthStore = defineStore('Auth', () => {
         return savedCredentials[userId];
     }
 
+    function normalizeLoginUsername(value) {
+        return String(value || '').trim().toLowerCase();
+    }
+
+    function hasAmbiguousSavedLogin(userId, credentials) {
+        const username = normalizeLoginUsername(credentials?.[userId]?.loginParams?.username);
+        if (!username) return false;
+        return Object.entries(credentials).some(([otherId, entry]) =>
+            otherId !== userId && normalizeLoginUsername(entry?.loginParams?.username) === username
+        );
+    }
+
     /**
      *
      */
@@ -725,6 +737,13 @@ export const useAuthStore = defineStore('Auth', () => {
         user,
         { shouldTrackLoginNetworkIssueHint = !attemptingAutoLogin.value } = {}
     ) {
+        const allCredentials = await getAllSavedCredentials();
+        if (hasAmbiguousSavedLogin(user.user.id, allCredentials)) {
+            setTotpIdentity(null);
+            loginForm.value.loading = false;
+            toast.error(t('message.auth.saved_credentials_ambiguous'));
+            return;
+        }
         const version = setTotpIdentity(user.loginParams);
         expectedSavedAccountId = user.user.id;
         const { loginParams } = user;

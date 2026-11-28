@@ -246,6 +246,7 @@
         "offline": "离线",
         "pending_offline": "可能离线",
         "unknown_world": "未知世界",
+        "account_profile_from": "来自账号 {name}",
         "settings": {
             "display": "显示",
             "sort": "排序",
@@ -1443,7 +1444,9 @@
                     "dashboard_description": "在 SteamVR 底部菜单显示 VRCX-Luo 入口。关闭时会退出 VR 工作区；手背 HUD 和通知仍由各自的设置控制。"
                 },
                 "vr_notifications": {
-                    "header": "通知"
+                    "header": "通知",
+                    "tracked_non_friend": "追踪非好友同房提醒",
+                    "tracked_non_friend_description": "追踪的非好友进入或离开你所在的房间时，弹出 VR 通知。此设置仅对当前账号生效。"
                 },
                 "wrist_overlay": {
                     "header": "手腕叠加界面"
@@ -3056,6 +3059,8 @@
             "gradient_top": "渐变顶部",
             "gradient_bottom": "渐变底部",
             "nameplate_effect": "名牌特效",
+            "cosmetics": "个人装饰",
+            "owned_cosmetics_hint": "可选择已拥有的装饰，也可清除当前装饰。",
             "profile_effect": "个人主页特效",
             "icon_frame": "头像边框",
             "select_effect": "选择一个特效",
@@ -3147,8 +3152,13 @@
             "vertical_layout": "竖版布局",
             "roles": "身份组",
             "open_ingame": "在 VRChat 中打开",
-            "display_name": "自定义房间名称 (需要 VRC+)",
+            "display_name": "房间名称",
             "minimum_avatar_performance": "最低模型性能评级",
+            "description": "房间简介",
+            "category": "类别",
+            "vibes": "氛围",
+            "languages": "语言",
+            "none": "无",
             "content_prop_movement": "改变玩家移动方式的道具"
         },
         "launch": {
@@ -3191,6 +3201,7 @@
             "select_placeholder": "选择好友",
             "add_self": "添加自己",
             "add_friends_in_instance": "全选当前房间好友",
+            "add_friends_by_instance": "按好友房间添加",
             "add_favorite_friends": "添加星标",
             "invite_with_message": "发送带消息的邀请",
             "invite": "邀请",
@@ -3198,7 +3209,6 @@
         },
         "invite_to_group": {
             "header": "邀请好友加入群组",
-            "add_friends_by_instance": "按好友房间添加",
             "description": "请不要滥用邀请功能，短时间内邀请大量玩家加入群组会导致你的账号被封禁。",
             "choose_group_placeholder": "选择群组",
             "groups_with_invite_permission": "有邀请权限的群组",
@@ -4276,6 +4286,7 @@
             "email_2fa_no_credentials": "由于登录数据无效，无法重新发送验证码邮件，请重新登录。",
             "incorrect_primary_password": "独立密码错误",
             "saved_credentials_invalid": "保存的账号信息不再有效，这可能是因为 IP 地址发生了变化导致登录状态过期。",
+            "saved_credentials_ambiguous": "此保存的登录名被多个账号共用，请重新输入该账号的登录信息。",
             "account_removed": "已移除账号。",
             "auto_login_success": "自动登录成功。",
             "auto_login_failed": "自动登录失败。",
@@ -4476,6 +4487,7 @@
     },
     "notifications": {
         "has_joined": "加入了房间",
+        "tracked_non_friend_name": "{name}（追踪）",
         "has_left": "离开了房间",
         "is_joining": "正在加入房间",
         "gps": "现在位于 {location}",
@@ -4883,6 +4895,10 @@
         "move_down": "下移",
         "view_mode": "账号视图",
         "view_merged": "合并视图",
+        "account_view_scope": "点账号名称可切换主账号，使用该账号的备注、收藏和游戏日志。",
+        "make_primary_account": "设为主账号",
+        "view_account_friends": "仅看好友和动态",
+        "disconnect_secondary": "断开副账号 {name}",
         "view_primary": "主账号"
     },
     "totp": {
@@ -4890,8 +4906,6 @@
         "secret": "TOTP 密钥",
         "placeholder": "Base32 密钥或 otpauth://totp/…",
         "local_storage": "密钥在本机加密并按账号保存。备份中的密钥无法在其他系统用户下解密。",
-        "account_view_scope": "副账号和合并视图显示好友与动态。备注、收藏和游戏日志使用主账号的数据。",
-        "disconnect_secondary": "断开副账号 {name}",
         "saved": "已保存密钥。留空可保留，输入新密钥可替换。",
         "remove": "移除已保存的密钥",
         "save": "保存密钥",
