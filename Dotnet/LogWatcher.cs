@@ -127,6 +127,50 @@ namespace VRCX
             }
         }
 
+        /// <summary>
+        /// Returns the listener's in-memory view of the current room. This is
+        /// device-level state and remains available when the active account's
+        /// journal was started after entering the room.
+        /// </summary>
+        public string GetCurrentRoomState(string userId)
+        {
+            var startedAt = Program.AppApiInstance.GetGameProcessStartTime();
+            if (startedAt <= 0 || string.IsNullOrEmpty(userId)) return "";
+            var startedAtUtc = DateTimeOffset.FromUnixTimeMilliseconds(startedAt).UtcDateTime;
+            lock (m_UpdateLock)
+            {
+                if (!threadActive || m_ResetLog || m_FirstRun || m_PendingArchive.Count != 0) return "";
+                LogContext latest = null;
+                foreach (var context in m_LogContextMap.Values)
+                {
+                    if (latest == null || context.CreatedAtUtc > latest.CreatedAtUtc)
+                        latest = context;
+                }
+                if (latest == null || latest.CreatedAtUtc < startedAtUtc ||
+                    latest.Ownership.Owner != userId || latest.CurrentRoomLine == 0 ||
+                    string.IsNullOrEmpty(latest.CurrentLocation)) return "";
+
+                var players = new List<object>();
+                foreach (var player in latest.CurrentPlayers.Values)
+                {
+                    players.Add(new
+                    {
+                        displayName = player.DisplayName,
+                        userId = player.UserId,
+                        joinTime = player.JoinTime
+                    });
+                }
+                return JsonSerializer.Serialize(new
+                {
+                    source = latest.Source,
+                    location = latest.CurrentLocation,
+                    worldName = latest.RecentWorldName,
+                    date = latest.CurrentRoomDate,
+                    players
+                });
+            }
+        }
+
         private void ThreadLoop()
         {
             while (m_Thread != null)
@@ -288,6 +332,8 @@ namespace VRCX
                         {
                             logContext.CurrentLocation = "";
                             logContext.CurrentRoomLine = 0;
+                            logContext.CurrentRoomDate = "";
+                            logContext.CurrentPlayers.Clear();
                             continue;
                         }
                         // check if date is older than last database entry
@@ -369,6 +415,21 @@ namespace VRCX
             {
                 context.CurrentLocation = item[3];
                 context.CurrentRoomLine = context.Line;
+                context.CurrentRoomDate = item[1];
+                context.RecentWorldName = item.Length > 4 ? item[4] : context.RecentWorldName;
+                context.CurrentPlayers.Clear();
+            }
+            else if (item[2] == "player-joined" && !string.IsNullOrEmpty(context.CurrentLocation))
+            {
+                var userId = item.Length > 4 ? item[4] : "";
+                var key = string.IsNullOrEmpty(userId) ? item[3] : userId;
+                context.CurrentPlayers[key] = new CurrentRoomPlayer(item[3], userId, item[1]);
+            }
+            else if (item[2] == "player-left" && !string.IsNullOrEmpty(context.CurrentLocation))
+            {
+                var userId = item.Length > 4 ? item[4] : "";
+                var key = string.IsNullOrEmpty(userId) ? item[3] : userId;
+                context.CurrentPlayers.Remove(key);
             }
             m_PendingArchive.Add(new ArchivedGameLog(context.Ownership.Owner, context.Source, context.Line,
                 context.CurrentLocation, JsonSerializer.Serialize(item), m_FirstRun ? "" : m_LiveRun));
@@ -376,6 +437,8 @@ namespace VRCX
             {
                 context.CurrentLocation = "";
                 context.CurrentRoomLine = 0;
+                context.CurrentRoomDate = "";
+                context.CurrentPlayers.Clear();
             }
             if (item[2] == "vrc-quit") context.Ownership.Reset();
         }
@@ -1505,6 +1568,8 @@ namespace VRCX
             public GameLogOwnership Ownership = new();
             public string CurrentLocation = "";
             public long CurrentRoomLine;
+            public string CurrentRoomDate = "";
+            public readonly Dictionary<string, CurrentRoomPlayer> CurrentPlayers = new();
             public long Line;
             public bool AudioDeviceChanged;
             public string LastAudioDevice;
@@ -1515,5 +1580,7 @@ namespace VRCX
             public string RecentWorldName;
             public bool ShaderKeywordsLimitReached;
         }
+
+        private sealed record CurrentRoomPlayer(string DisplayName, string UserId, string JoinTime);
     }
 }

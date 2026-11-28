@@ -17,7 +17,7 @@ class GameLogService {
 
     async getCurrentRoomLogs(scope, userId, { processedOnly = true } = {}) {
         const room = await LogWatcher.GetCurrentRoomLog(userId);
-        if (!room) return null;
+        if (!room) return this.getCurrentRoomState(userId);
         const { source, line, lastLine } = JSON.parse(room);
         const logs = [];
         const connection = sqliteService.forScope(scope);
@@ -34,7 +34,36 @@ class GameLogService {
             ORDER BY line_number, id`, {
             '@source': source, '@line': line, '@lastLine': lastLine
         });
-        return logs[0]?.type === 'location' ? { source, logs } : null;
+        if (logs[0]?.type === 'location' && logs.some((entry) => entry.type.startsWith('player-'))) {
+            return { source, logs };
+        }
+        return this.getCurrentRoomState(userId, source);
+    }
+
+    async getCurrentRoomState(userId, source = '') {
+        if (typeof LogWatcher.GetCurrentRoomState !== 'function') return null;
+        const state = await LogWatcher.GetCurrentRoomState(userId);
+        if (!state) return null;
+        const parsed = typeof state === 'string' ? JSON.parse(state) : state;
+        if (!parsed?.location || (source && parsed.source !== source)) return null;
+        const date = parsed.date || new Date().toISOString();
+        return {
+            source: parsed.source || source || 'live-room-state',
+            logs: [
+                {
+                    type: 'location',
+                    dt: date,
+                    location: parsed.location,
+                    worldName: parsed.worldName || ''
+                },
+                ...(Array.isArray(parsed.players) ? parsed.players : []).map((player) => ({
+                    type: 'player-joined',
+                    dt: player.joinTime || date,
+                    displayName: player.displayName || '',
+                    userId: player.userId || ''
+                }))
+            ]
+        };
     }
 
     async listPending(scope) {

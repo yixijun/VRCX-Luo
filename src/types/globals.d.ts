@@ -182,6 +182,7 @@ declare global {
     const LogWatcher: {
         GetCurrentGameMode(): Promise<'vr' | 'desktop' | ''>;
         GetCurrentRoomLog(userId: string): Promise<string>;
+        GetCurrentRoomState(userId: string): Promise<string>;
         SetDateTill(date: string): Promise<void>;
         StopRecording(): Promise<void>;
         GetLogLines(): Array<any>;

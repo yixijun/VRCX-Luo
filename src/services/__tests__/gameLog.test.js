@@ -75,6 +75,33 @@ describe('current room logs', () => {
             { '@source': 'log-a', '@line': 22, '@lastLine': 45 }
         );
     });
+
+    test('falls back to the host live room state when the account journal has no player events', async () => {
+        const getCurrentRoomLog = vi.fn().mockResolvedValue(JSON.stringify({
+            source: 'log-a', line: 22, lastLine: 45
+        }));
+        const getCurrentRoomState = vi.fn().mockResolvedValue(JSON.stringify({
+            source: 'log-a',
+            location: 'wrld_a:42',
+            worldName: 'Room',
+            date: '2026-11-28T12:00:00.000Z',
+            players: [{ displayName: 'Player', userId: 'usr_b', joinTime: '2026-11-28T12:01:00.000Z' }]
+        }));
+        vi.stubGlobal('LogWatcher', { GetCurrentRoomLog: getCurrentRoomLog, GetCurrentRoomState: getCurrentRoomState });
+        const execute = vi.fn()
+            .mockImplementationOnce((read) => read([1]))
+            .mockImplementationOnce(() => {});
+        sqliteService.forScope.mockReturnValue({ execute });
+
+        await expect(svc.getCurrentRoomLogs('scope-a', 'usr_a')).resolves.toMatchObject({
+            source: 'log-a',
+            logs: [
+                { type: 'location', location: 'wrld_a:42' },
+                { type: 'player-joined', userId: 'usr_b' }
+            ]
+        });
+        expect(getCurrentRoomState).toHaveBeenCalledWith('usr_a');
+    });
 });
 
 describe('parseRawGameLog', () => {

@@ -42,164 +42,157 @@ import { useVrcxStore } from '../stores/vrcx';
 import gameLogService from '../services/gameLog.js';
 import { useManualRelationsStore } from '../stores/manualRelations';
 import configRepository from '../services/config';
+import {
+    clearCurrentRoomSnapshot,
+    loadCurrentRoomSnapshot,
+    saveCurrentRoomSnapshot
+} from '../services/currentRoomSnapshot';
 import { applyRoomPlayerArrival, recordRoomPlayerDeparture } from '../services/friendLocationTime';
 import { trackFriendLocationTime } from './friendLocationCoordinator';
-import { clearCurrentRoomSnapshot, loadCurrentRoomSnapshot, saveCurrentRoomSnapshot } from '../services/currentRoomSnapshot';
 
 let liveGameSource = '';
 let currentRoomSnapshotWrite = Promise.resolve();
 
 function updateCurrentRoomSnapshot(mutator) {
-    currentRoomSnapshotWrite = currentRoomSnapshotWrite.then(async () => {
-        const snapshot = await loadCurrentRoomSnapshot(configRepository);
-        const next = await mutator(snapshot);
-        if (next) await saveCurrentRoomSnapshot(configRepository, next);
-        else await clearCurrentRoomSnapshot(configRepository);
-    }).catch((error) => console.error('[GameLog] Current room snapshot failed', error));
+    currentRoomSnapshotWrite = currentRoomSnapshotWrite
+        .then(async () => {
+            const snapshot = await loadCurrentRoomSnapshot(configRepository);
+            const next = await mutator(snapshot);
+            if (next) await saveCurrentRoomSnapshot(configRepository, next);
+            else await clearCurrentRoomSnapshot(configRepository);
+        })
+        .catch((error) => console.error('[GameLog] Current room snapshot failed', error));
     return currentRoomSnapshotWrite;
 }
-
-async function persistRoomSnapshotFromStore() {
-    const locationStore = useLocationStore();
-    const userStore = useUserStore();
-    const location = locationStore.lastLocation;
-    if (!location?.location || !location.date) return;
-    await saveCurrentRoomSnapshot(configRepository, {
-        ownerUserId: userStore.currentUser.id,
-        location: location.location,
-        worldName: location.name || '',
-        date: location.date,
-        players: [...location.playerList.values()].filter((player) => player.userId !== userStore.currentUser.id)
-    });
+/**
+ * Loads the player list from game log history and syncs it to
+ * locationStore, instanceStore, vrStore, and userStore.
+ */
+export function tryLoadPlayerList() {
+    return gameLogService.enqueueDrain(restoreCurrentRoom).catch(() => {});
 }
 
-async function restoreDeviceRoomSnapshot() {
-    const snapshot = await loadCurrentRoomSnapshot(configRepository);
-    if (!snapshot) return false;
-    const locationStore = useLocationStore();
+async function restoreCurrentRoom() {
+    const primary = accountHub.primarySession;
+    const gameStore = useGameStore();
+    const advancedSettings = useAdvancedSettingsStore();
+    const isCurrent = () =>
+        watchState.isLoggedIn &&
+        accountHub.primarySession === primary &&
+        gameStore.isGameRunning &&
+        !advancedSettings.gameLogDisabled;
+
+    if (!primary?.databaseScope || !isCurrent()) return;
     const userStore = useUserStore();
+    const roomFromJournal = await gameLogService.getCurrentRoomLogs(
+        primary.databaseScope,
+        primary.userId
+    );
+    const snapshot = roomFromJournal ? null : await loadCurrentRoomSnapshot(configRepository);
+    if ((!roomFromJournal && !snapshot) || !isCurrent()) return;
+
+    const room = roomFromJournal || {
+        source: 'device-snapshot',
+        logs: [
+            {
+                type: 'location',
+                dt: new Date(snapshot.date).toISOString(),
+                location: snapshot.location,
+                worldName: snapshot.worldName
+            },
+            ...(snapshot.ownerUserId
+                ? [{
+                    type: 'player-joined',
+                    dt: new Date(snapshot.date).toISOString(),
+                    userId: userStore.currentUser.id,
+                    displayName: userStore.currentUser.displayName
+                }]
+                : []),
+            ...snapshot.players.map((player) => ({
+                type: 'player-joined',
+                dt: new Date(player.joinTime).toISOString(),
+                userId: player.userId,
+                displayName: player.displayName || ''
+            }))
+        ]
+    };
+
+    const [location, ...events] = room.logs;
+    const locationStore = useLocationStore();
     const friendStore = useFriendStore();
     const instanceStore = useInstanceStore();
     const vrStore = useVrStore();
+    const date = Date.parse(location.dt);
+    const previous = locationStore.lastLocation;
+    const previousPlayers =
+        previous.date === date && previous.location === location.location
+            ? previous.playerList
+            : new Map();
     const playerList = new Map();
     const friendList = new Map();
-    const selfId = userStore.currentUser.id;
-    playerList.set(selfId, { displayName: userStore.currentUser.displayName, userId: selfId, joinTime: snapshot.date, lastAvatar: '' });
-    for (const player of snapshot.players) {
-        const userMap = { ...player, lastAvatar: '' };
-        playerList.set(player.userId, userMap);
-        if (friendStore.friends.has(player.userId)) friendList.set(player.userId, userMap);
-        const ref = userStore.cachedUsers.get(player.userId);
-        if (ref) { ref.$location_at = player.joinTime; void trackFriendLocationTime(ref, true); }
+    const restoredRoom = { date, location: location.location, playerList, friendList };
+    for (const event of events) {
+        const userId = event.userId || findUserByDisplayName(
+            userStore.cachedUsers,
+            event.displayName,
+            userStore.cachedUserIdsByDisplayName
+        )?.id || '';
+        const key = userId || event.displayName;
+        if (event.type === 'player-left') {
+            recordRoomPlayerDeparture(restoredRoom, key);
+            playerList.delete(key);
+            friendList.delete(key);
+            continue;
+        }
+        const player = {
+            displayName: event.displayName,
+            userId,
+            joinTime: Date.parse(event.dt),
+            lastAvatar: previousPlayers.get(key)?.lastAvatar || ''
+        };
+        playerList.set(key, player);
+        if (userId !== userStore.currentUser.id) {
+            const ref = userStore.cachedUsers.get(userId);
+            if (snapshot && ref) {
+                ref.$location_at = player.joinTime;
+            } else {
+                applyRoomPlayerArrival(restoredRoom, ref, key, player.joinTime, friendStore.friends.has(userId));
+            }
+        }
+        if (friendStore.friends.has(userId)) friendList.set(key, player);
     }
-    locationStore.setLastLocation({ date: snapshot.date, location: snapshot.location, name: snapshot.worldName, playerList, friendList });
+
+    liveGameSource = room.source;
+    locationStore.setLastLocation({
+        ...restoredRoom,
+        name: replaceBioSymbols(location.worldName),
+        playerList,
+        friendList
+    });
     locationStore.setIsLeavingInstance(false);
+    for (const { userId } of playerList.values()) {
+        if (!userId) continue;
+        if (!userStore.cachedUsers.has(userId)) userRequest.getUser({ userId });
+        else if (friendStore.friends.has(userId)) {
+            void trackFriendLocationTime(userStore.cachedUsers.get(userId), true);
+        }
+        if (!userStore.cachedProfiles.has(userId)) userRequest.getPublicProfile({ userId });
+    }
+
+    runUpdateCurrentUserLocationFlow();
     instanceStore.updateCurrentInstanceWorld();
     vrStore.updateVRLastLocation();
     instanceStore.getCurrentInstanceUserList();
     userStore.applyUserDialogLocation();
     instanceStore.applyWorldDialogInstances();
     instanceStore.applyGroupDialogInstances();
-    return true;
-}
-/**
- * Loads the player list from game log history and syncs it to
- * locationStore, instanceStore, vrStore, and userStore.
- */
-export async function tryLoadPlayerList() {
-    const gameStore = useGameStore();
-    const locationStore = useLocationStore();
-    const userStore = useUserStore();
-    const friendStore = useFriendStore();
-    const instanceStore = useInstanceStore();
-    const vrStore = useVrStore();
-
-    if (!gameStore.isGameRunning) return;
-    if (!liveGameSource) {
-        await restoreDeviceRoomSnapshot();
-        return;
-    }
-    console.log('Loading player list from game log...');
-    let ctx;
-    let i;
-    const data = await database.getGamelogDatabase();
-    if (data.length === 0) {
-        await restoreDeviceRoomSnapshot();
-        return;
-    }
-    let locationIndex = -1;
-    for (i = data.length - 1; i > -1; i--) {
-        ctx = data[i];
-        if (ctx.type === 'Location') {
-            locationStore.setLastLocation({
-                date: Date.parse(ctx.created_at),
-                location: ctx.location,
-                name: ctx.worldName,
-                playerList: new Map(),
-                friendList: new Map()
-            });
-            locationIndex = i;
-            break;
-        }
-    }
-    if (locationIndex >= 0) {
-        for (i = locationIndex + 1; i < data.length; i++) {
-            ctx = data[i];
-            if (ctx.type === 'OnPlayerJoined') {
-                if (!ctx.userId) {
-                    ctx.userId =
-                        findUserByDisplayName(
-                            userStore.cachedUsers,
-                            ctx.displayName,
-                            userStore.cachedUserIdsByDisplayName
-                        )?.id ?? '';
-                }
-                const userMap = {
-                    displayName: ctx.displayName,
-                    userId: ctx.userId,
-                    joinTime: Date.parse(ctx.created_at),
-                    lastAvatar: ''
-                };
-                locationStore.lastLocation.playerList.set(ctx.userId, userMap);
-                if (ctx.userId !== userStore.currentUser.id) {
-                    applyRoomPlayerArrival(locationStore.lastLocation, userStore.cachedUsers.get(ctx.userId),
-                        ctx.userId, userMap.joinTime, friendStore.friends.has(ctx.userId));
-                }
-                if (friendStore.friends.has(ctx.userId)) {
-                    locationStore.lastLocation.friendList.set(
-                        ctx.userId,
-                        userMap
-                    );
-                }
-            }
-            if (ctx.type === 'OnPlayerLeft') {
-                recordRoomPlayerDeparture(locationStore.lastLocation, ctx.userId);
-                locationStore.lastLocation.playerList.delete(ctx.userId);
-                locationStore.lastLocation.friendList.delete(ctx.userId);
-            }
-        }
-        locationStore.lastLocation.playerList.forEach((ref1) => {
-            if (ref1.userId && typeof ref1.userId === 'string') {
-                if (!userStore.cachedUsers.has(ref1.userId)) {
-                    userRequest.getUser({ userId: ref1.userId });
-                } else if (friendStore.friends.has(ref1.userId)) {
-                    void trackFriendLocationTime(userStore.cachedUsers.get(ref1.userId), true);
-                }
-                if (!userStore.cachedProfiles.has(ref1.userId)) {
-                    userRequest.getPublicProfile({ userId: ref1.userId });
-                }
-            }
-        });
-
-        runUpdateCurrentUserLocationFlow();
-        instanceStore.updateCurrentInstanceWorld();
-        vrStore.updateVRLastLocation();
-        instanceStore.getCurrentInstanceUserList();
-        userStore.applyUserDialogLocation();
-        instanceStore.applyWorldDialogInstances();
-        instanceStore.applyGroupDialogInstances();
-        void persistRoomSnapshotFromStore();
-    }
+    void updateCurrentRoomSnapshot(() => ({
+        ownerUserId: userStore.currentUser.id,
+        location: location.location,
+        worldName: location.worldName,
+        date,
+        players: [...playerList.values()].filter((player) => player.userId !== userStore.currentUser.id)
+    }));
 }
 
 /**
@@ -262,6 +255,7 @@ export async function addGameLogEntry(gameLog, location) {
                 userStore.applyUserDialogLocation();
                 instanceStore.applyWorldDialogInstances();
                 instanceStore.applyGroupDialogInstances();
+                void clearCurrentRoomSnapshot(configRepository);
             }
             break;
         case 'location':
@@ -281,6 +275,7 @@ export async function addGameLogEntry(gameLog, location) {
                     playerList: new Map(),
                     friendList: new Map()
                 });
+                locationStore.setIsLeavingInstance(false);
                 instanceStore.removeQueuedInstance(gameLog.location);
                 runUpdateCurrentUserLocationFlow();
                 vrStore.updateVRLastLocation();
@@ -288,7 +283,13 @@ export async function addGameLogEntry(gameLog, location) {
                 userStore.applyUserDialogLocation();
                 instanceStore.applyWorldDialogInstances();
                 instanceStore.applyGroupDialogInstances();
-                void updateCurrentRoomSnapshot(() => ({ ownerUserId: userStore.currentUser.id, location: gameLog.location, worldName, date: Date.parse(gameLog.dt), players: [] }));
+                void updateCurrentRoomSnapshot(() => ({
+                    ownerUserId: userStore.currentUser.id,
+                    location: gameLog.location,
+                    worldName,
+                    date: Date.parse(gameLog.dt),
+                    players: []
+                }));
             }
             instanceStore.addInstanceJoinHistory(gameLog.location, gameLog.dt);
             const L = parseLocation(gameLog.location);
@@ -313,12 +314,23 @@ export async function addGameLogEntry(gameLog, location) {
                 lastAvatar: ''
             };
             locationStore.lastLocation.playerList.set(userId, userMap);
-            if (userId !== userStore.currentUser.id) void updateCurrentRoomSnapshot((snapshot) => snapshot && ({ ...snapshot, location: locationStore.lastLocation.location, players: [...(snapshot.players || []).filter((player) => player.userId !== userId), { userId, displayName: gameLog.displayName, joinTime }] }));
+            if (userId !== userStore.currentUser.id) {
+                void updateCurrentRoomSnapshot((snapshot) => ({
+                    ownerUserId: snapshot?.ownerUserId || userStore.currentUser.id,
+                    location: locationStore.lastLocation.location,
+                    worldName: snapshot?.worldName || '',
+                    date: snapshot?.date || Date.now(),
+                    players: [
+                        ...(snapshot?.players || []).filter((player) => player.userId !== userId),
+                        { userId, displayName: gameLog.displayName, joinTime }
+                    ]
+                }));
+            }
             const ref = userStore.cachedUsers.get(userId);
             if (!userId) {
                 console.error('Missing userId:', gameLog.displayName);
             } else if (userId === userStore.currentUser.id) {
-                // skip
+                locationStore.setIsLeavingInstance(false);
             } else if (
                 friendStore.friends.has(userId) &&
                 typeof ref !== 'undefined'
@@ -390,8 +402,15 @@ export async function addGameLogEntry(gameLog, location) {
             break;
         case 'player-left':
             recordRoomPlayerDeparture(locationStore.lastLocation, userId);
-            if (userId === userStore.currentUser.id) void clearCurrentRoomSnapshot(configRepository);
-            else void updateCurrentRoomSnapshot((snapshot) => snapshot && ({ ...snapshot, players: snapshot.players.filter((player) => player.userId !== userId) }));
+            if (userId === userStore.currentUser.id) {
+                locationStore.setIsLeavingInstance(true);
+                void clearCurrentRoomSnapshot(configRepository);
+            } else {
+                void updateCurrentRoomSnapshot((snapshot) => snapshot && ({
+                    ...snapshot,
+                    players: snapshot.players.filter((player) => player.userId !== userId)
+                }));
+            }
             const ref1 = locationStore.lastLocation.playerList.get(userId);
             if (typeof ref1 === 'undefined') {
                 break;
@@ -517,9 +536,15 @@ export async function addGameLogEntry(gameLog, location) {
             break;
         case 'vrcx':
             const type = gameLog.data.substr(0, gameLog.data.indexOf(' '));
-            if (type === 'VideoPlay(PyPyDance)' && !gameLogStore.hasNowPlayingProducer()) {
+            if (
+                type === 'VideoPlay(PyPyDance)' &&
+                !gameLogStore.hasNowPlayingProducer()
+            ) {
                 await gameLogStore.addGameLogPyPyDance(gameLog, location);
-            } else if (type === 'VideoPlay(ZuwaZuwaDance)' && !gameLogStore.hasNowPlayingProducer()) {
+            } else if (
+                type === 'VideoPlay(ZuwaZuwaDance)' &&
+                !gameLogStore.hasNowPlayingProducer()
+            ) {
                 await gameLogStore.addGameLogZuwaZuwaDance(gameLog, location);
             } else if (type === 'VideoPlay(VRDancing)') {
                 await gameLogStore.addGameLogVRDancing(gameLog, location);
@@ -576,7 +601,7 @@ export async function addGameLogEntry(gameLog, location) {
                 locationStore.lastLocation.date > 0 &&
                 locationStore.lastLocation.date <= Date.parse(gameLog.dt)
             ) {
-                runLastLocationResetFlow(gameLog.dt);
+                await runLastLocationResetFlow(gameLog.dt);
             }
             if (!gameStore.isGameRunning) {
                 break;
@@ -630,7 +655,7 @@ export async function addGameLogEntry(gameLog, location) {
     }
     if (typeof entry !== 'undefined') {
         sharedFeedStore.addEntry(entry);
-        notificationStore.queueGameLogNoty(entry);
+        notificationStore.queueGameLogNoty(entry, String(gameLog.userId || ''));
         if (persistedEntryPromise) {
             const persistedEntry = await persistedEntryPromise;
             if (persistedEntry) {
@@ -719,6 +744,8 @@ async function drainAccountGameLog(json) {
             await gameLogService.markProcessed(primary.databaseScope, row.id);
         }
     }
+    if (!isCurrent()) return;
+    if (!useLocationStore().lastLocation.date) await restoreCurrentRoom();
     if (refreshHistory && isCurrent()) await useGameLogStore().initGameLogTable();
 }
 
