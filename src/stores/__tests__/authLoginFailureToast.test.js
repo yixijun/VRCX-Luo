@@ -551,6 +551,29 @@ describe('useAuthStore login failure toast policy', () => {
             expect(store.credentialsToSave).toBeNull();
         });
 
+        test('persists manually saved credentials immediately after account confirmation', async () => {
+            const store = await createAuthStore();
+            store.credentialsToSave = {
+                accountId: null,
+                username: 'outlook@example.com',
+                password: 'new-password',
+                endpoint: '',
+                websocket: ''
+            };
+
+            await store.handleCurrentUserUpdate({ id: 'usr_outlook', displayName: 'Outlook User' });
+
+            const savedCall = mocks.configRepository.setString.mock.calls.find(
+                ([key]) => key === 'savedCredentials'
+            );
+            expect(savedCall).toBeTruthy();
+            expect(JSON.parse(savedCall[1]).usr_outlook.loginParams).toMatchObject({
+                username: 'outlook@example.com',
+                password: 'new-password'
+            });
+            expect(store.credentialsToSave).toBeNull();
+        });
+
         test('blocks an ambiguous saved username before showing the wrong account challenge', async () => {
             const store = await createAuthStore();
             const savedCredentials = {

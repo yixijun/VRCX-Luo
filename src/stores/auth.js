@@ -1204,6 +1204,11 @@ export const useAuthStore = defineStore('Auth', () => {
         }
         if (credentialsToSave.value && json.id) {
             credentialsToSave.value.accountId = json.id;
+            // Persist manual-login credentials as soon as the server has
+            // confirmed the account. The login-success watcher runs after
+            // account database setup and can be skipped during navigation or
+            // an account switch, so it cannot be the only save point.
+            await updateStoredUser(json);
         }
         runLoginSuccessFlow(json);
         authenticatedUserId.value = json.id || '';
