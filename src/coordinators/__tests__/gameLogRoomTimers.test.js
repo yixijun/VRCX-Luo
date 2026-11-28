@@ -7,6 +7,8 @@ let store;
 const track = vi.fn();
 const getCurrentRoomLogs = vi.fn();
 const listPending = vi.fn();
+const getGameLogDatabase = vi.fn();
+const snapshotValues = new Map();
 
 beforeAll(async () => {
     const storeModules = {
@@ -50,12 +52,31 @@ beforeAll(async () => {
         getGroupName: vi.fn()
     }));
     vi.doMock('../../services/database', () => ({
-        database: { addGamelogJoinLeaveToDatabase: vi.fn(), getGamelogDatabase: async () => [
-            { type: 'Location', created_at: new Date(500).toISOString(), location: 'wrld_room:1', worldName: 'Room' },
-            { type: 'OnPlayerJoined', created_at: new Date(2000).toISOString(), userId: 'usr_friend', displayName: 'Friend' },
-            { type: 'OnPlayerLeft', created_at: new Date(3000).toISOString(), userId: 'usr_friend', displayName: 'Friend' }
-        ] }
+        database: {
+            addGamelogJoinLeaveToDatabase: vi.fn(),
+            getGamelogDatabase: (...args) => getGameLogDatabase(...args)
+        }
     }));
+    getGameLogDatabase.mockResolvedValue([
+        {
+            type: 'Location',
+            created_at: new Date(500).toISOString(),
+            location: 'wrld_room:1',
+            worldName: 'Room'
+        },
+        {
+            type: 'OnPlayerJoined',
+            created_at: new Date(2000).toISOString(),
+            userId: 'usr_friend',
+            displayName: 'Friend'
+        },
+        {
+            type: 'OnPlayerLeft',
+            created_at: new Date(3000).toISOString(),
+            userId: 'usr_friend',
+            displayName: 'Friend'
+        }
+    ]);
     vi.doMock('../../services/database/gameLogArchiveProjection', () => ({
         projectArchivedGameLog: vi.fn()
     }));
@@ -72,8 +93,13 @@ beforeAll(async () => {
         trackFriendLocationTime: track
     }));
     vi.doMock('../../services/gameLog.js', () => ({
-        default: { enqueueDrain: (fn) => fn(), getCurrentRoomLogs, listPending,
-            parseRawGameLog: (dt, type) => ({ dt, type }), markProcessed: vi.fn() }
+        default: {
+            enqueueDrain: (fn) => fn(),
+            getCurrentRoomLogs,
+            listPending,
+            parseRawGameLog: (dt, type) => ({ dt, type }),
+            markProcessed: vi.fn()
+        }
     }));
     vi.doMock('../../api', () => ({
         userRequest: { getUser: vi.fn(), getPublicProfile: vi.fn() }
@@ -89,13 +115,25 @@ beforeAll(async () => {
         logWebRequest: vi.fn()
     }));
     vi.doMock('../../services/toastAdapter', () => ({ toast: {} }));
-    vi.doMock('../../services/config', () => ({ default: {} }));
+    vi.doMock('../../services/config', () => ({
+        default: {
+            getObject: vi.fn(
+                async (key, fallback) => snapshotValues.get(key) ?? fallback
+            ),
+            setObject: vi.fn(async (key, value) =>
+                snapshotValues.set(key, value)
+            ),
+            remove: vi.fn(async (key) => snapshotValues.delete(key))
+        }
+    }));
     ({ addGameLogEntry, addGameLogEvent, tryLoadPlayerList } =
         await import('../gameLogCoordinator'));
 });
 
 beforeEach(() => {
     vi.clearAllMocks();
+    snapshotValues.clear();
+    getGameLogDatabase.mockResolvedValue([]);
     store = {
         currentUser: { id: 'usr_self' },
         cachedUsers: new Map(),
@@ -129,7 +167,8 @@ beforeEach(() => {
     store.cachedUsers.set('usr_friend', {
         id: 'usr_friend',
         location: 'wrld_room:1',
-        $location_at: 1000
+        $location_at: 1000,
+        displayName: 'Friend'
     });
 });
 
@@ -157,9 +196,23 @@ describe('room timer event integration', () => {
 
     it('replays rejoining and keeps departed players known when restoring the current room', async () => {
         const dt = new Date().toISOString();
-        listPending.mockResolvedValueOnce([{ source: 'log', liveRun: 'run', payload: JSON.stringify([1, dt, 'noop']) }])
+        listPending
+            .mockResolvedValueOnce([
+                {
+                    source: 'log',
+                    liveRun: 'run',
+                    payload: JSON.stringify([1, dt, 'noop'])
+                }
+            ])
             .mockResolvedValue([]);
-        await addGameLogEvent(JSON.stringify({ live: true, owner: 'usr_self', source: 'log', run: 'run' }));
+        await addGameLogEvent(
+            JSON.stringify({
+                live: true,
+                owner: 'usr_self',
+                source: 'log',
+                run: 'run'
+            })
+        );
         getCurrentRoomLogs.mockResolvedValue({
             source: 'log',
             logs: [
@@ -176,5 +229,24 @@ describe('room timer event integration', () => {
         await tryLoadPlayerList();
         await addGameLogEntry(event('player-joined', 4000), 'wrld_room:1');
         expect(store.cachedUsers.get('usr_friend').$location_at).toBe(4000);
+    });
+
+    it('restores the device snapshot when the switched account has no journal rows', async () => {
+        snapshotValues.set('VRCX_currentRoomSnapshot', {
+            ownerUserId: 'usr_old_account',
+            location: 'wrld_room:1',
+            worldName: 'Room',
+            date: 500,
+            savedAt: 500,
+            players: [
+                { userId: 'usr_friend', displayName: 'Friend', joinTime: 2000 }
+            ]
+        });
+        getCurrentRoomLogs.mockResolvedValue(null);
+        await tryLoadPlayerList();
+        expect(store.lastLocation.location).toBe('wrld_room:1');
+        expect(store.lastLocation.playerList.has('usr_friend')).toBe(true);
+        expect(store.lastLocation.playerList.has('usr_self')).toBe(true);
+        expect(store.cachedUsers.get('usr_friend').$location_at).toBe(2000);
     });
 });
