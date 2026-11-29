@@ -35,6 +35,7 @@ import { database } from '../services/database';
 import { resolveRef } from '../shared/utils/resolveRef';
 import { useAppearanceSettingsStore } from './settings/appearance';
 import { useFriendStore } from './friend';
+import { useGameStore } from './game';
 import { useGroupStore } from './group';
 import { useLocationStore } from './location';
 import { useNotificationStore } from './notification';
@@ -45,7 +46,24 @@ import { useUserStore } from './user';
 import { useWorldStore } from './world';
 import { watchState } from '../services/watchState';
 import configRepository from '../services/config';
+
+function createEmptyCurrentInstanceWorld() {
+    return {
+        ref: {},
+        instance: {},
+        isPC: false,
+        isQuest: false,
+        isIos: false,
+        avatarScalingDisabled: false,
+        focusViewDisabled: false,
+        inCache: false,
+        cacheSize: '',
+        fileAnalysis: {}
+    };
+}
+
 export const useInstanceStore = defineStore('Instance', () => {
+    const gameStore = useGameStore();
     const locationStore = useLocationStore();
     const worldStore = useWorldStore();
     const friendStore = useFriendStore();
@@ -89,18 +107,7 @@ export const useInstanceStore = defineStore('Instance', () => {
 
     const lastInstanceApplied = ref('');
 
-    const currentInstanceWorld = ref({
-        ref: {},
-        instance: {},
-        isPC: false,
-        isQuest: false,
-        isIos: false,
-        avatarScalingDisabled: false,
-        focusViewDisabled: false,
-        inCache: false,
-        cacheSize: '',
-        fileAnalysis: {}
-    });
+    const currentInstanceWorld = ref(createEmptyCurrentInstanceWorld());
 
     /** @type {import('vue').Ref<any>} */
     const currentInstanceLocation = ref({});
@@ -164,6 +171,16 @@ export const useInstanceStore = defineStore('Instance', () => {
     const instanceJoinHistory = reactive(new Map());
 
     const currentInstanceUsersData = ref([]);
+
+    watch(
+        () => gameStore.isGameRunning,
+        (isGameRunning) => {
+            if (!isGameRunning) {
+                clearCurrentInstance();
+            }
+        },
+        { flush: 'sync' }
+    );
 
     watch(
         () => watchState.isLoggedIn,
@@ -388,129 +405,84 @@ export const useInstanceStore = defineStore('Instance', () => {
         });
     }
 
-    /**
-     *
-     */
+    function clearCurrentInstance() {
+        currentInstanceWorld.value = createEmptyCurrentInstanceWorld();
+        currentInstanceLocation.value = {};
+        currentInstanceUsersData.value = [];
+    }
+
     function updateCurrentInstanceWorld() {
-        let L;
-        let instanceId = locationStore.lastLocation.location;
-        if (locationStore.lastLocation.location === 'traveling') {
-            instanceId = locationStore.lastLocationDestination;
+        if (!gameStore.isGameRunning) {
+            return;
         }
+        const lastLocation = locationStore.lastLocation.location;
+        const instanceId =
+            lastLocation === 'traveling'
+                ? locationStore.lastLocationDestination
+                : lastLocation;
         if (!instanceId) {
-            currentInstanceWorld.value = {
-                ref: {},
-                instance: {},
-                isPC: false,
-                isQuest: false,
-                isIos: false,
-                avatarScalingDisabled: false,
-                focusViewDisabled: false,
-                inCache: false,
-                cacheSize: '',
-                fileAnalysis: {}
-            };
-            currentInstanceLocation.value = {};
-        } else if (instanceId !== currentInstanceLocation.value.tag) {
-            currentInstanceWorld.value = {
-                ref: {},
-                instance: {},
-                isPC: false,
-                isQuest: false,
-                isIos: false,
-                avatarScalingDisabled: false,
-                focusViewDisabled: false,
-                inCache: false,
-                cacheSize: '',
-                fileAnalysis: {}
-            };
-            L = parseLocation(instanceId);
-            currentInstanceLocation.value = L;
-            worldRequest
-                .getWorld({
-                    worldId: L.worldId
+            clearCurrentInstance();
+            return;
+        }
+
+        const roomChanged = instanceId !== currentInstanceLocation.value.tag;
+        if (roomChanged) {
+            currentInstanceWorld.value = createEmptyCurrentInstanceWorld();
+            currentInstanceLocation.value = parseLocation(instanceId);
+        }
+        // Each visit gets its own state, including when rejoining the same room.
+        const world = currentInstanceWorld.value;
+        const location = currentInstanceLocation.value;
+        const worldParams = { worldId: location.worldId };
+        const worldPromise = roomChanged
+            ? worldRequest.getWorld(worldParams)
+            : queryRequest.fetch('world.location', worldParams);
+
+        worldPromise
+            .then(({ ref }) => {
+                if (currentInstanceWorld.value !== world) return;
+                world.ref = ref;
+                Object.assign(world, getAvailablePlatforms(ref.unityPackages));
+                world.avatarScalingDisabled = ref.tags?.includes(
+                    'feature_avatar_scaling_disabled'
+                ) ?? false;
+                world.focusViewDisabled = ref.tags?.includes(
+                    'feature_focus_view_disabled'
+                ) ?? false;
+                checkVRChatCache(ref)
+                    .then((cacheInfo) => {
+                        if (currentInstanceWorld.value === world && cacheInfo.Item1 > 0) {
+                            world.inCache = true;
+                            world.cacheSize = `${(cacheInfo.Item1 / 1048576).toFixed(2)} MB`;
+                        }
+                    })
+                    .catch((error) => {
+                        console.error('Error checking VRChat cache:', error);
+                    });
+                if (roomChanged) return getBundleDateSize(ref);
+            })
+            .catch((error) => {
+                console.error('Error fetching world data:', error);
+            });
+
+        if (!isRealInstance(instanceId)) return;
+        const cachedInstance = cachedInstances.get(instanceId);
+        if (typeof cachedInstance !== 'undefined') {
+            world.instance = cachedInstance;
+        } else if (location.isRealInstance) {
+            instanceRequest
+                .getInstance({
+                    worldId: location.worldId,
+                    instanceId: location.instanceId
                 })
-                .then((args) => {
-                    currentInstanceWorld.value.ref = args.ref;
-                    const { isPC, isQuest, isIos } = getAvailablePlatforms(
-                        args.ref.unityPackages
-                    );
-                    currentInstanceWorld.value.isPC = isPC;
-                    currentInstanceWorld.value.isQuest = isQuest;
-                    currentInstanceWorld.value.isIos = isIos;
-                    currentInstanceWorld.value.avatarScalingDisabled =
-                        args.ref?.tags.includes(
-                            'feature_avatar_scaling_disabled'
-                        );
-                    currentInstanceWorld.value.focusViewDisabled =
-                        args.ref?.tags.includes('feature_focus_view_disabled');
-                    checkVRChatCache(args.ref)
-                        .then((cacheInfo) => {
-                            if (cacheInfo.Item1 > 0) {
-                                currentInstanceWorld.value.inCache = true;
-                                currentInstanceWorld.value.cacheSize = `${(
-                                    cacheInfo.Item1 / 1048576
-                                ).toFixed(2)} MB`;
-                            }
-                        })
-                        .catch((error) => {
-                            console.error(
-                                'Error checking VRChat cache:',
-                                error
-                            );
-                        });
-                    getBundleDateSize(args.ref);
-                    return args;
+                .then(({ ref }) => {
+                    if (currentInstanceWorld.value === world) {
+                        world.instance = ref;
+                    }
                 })
                 .catch((error) => {
-                    console.error('Error fetching world data:', error);
+                    console.error('Error fetching instance data:', error);
                 });
-        } else {
-            queryRequest
-                .fetch('world.location', {
-                    worldId: currentInstanceLocation.value.worldId
-                })
-                .then((args) => {
-                    currentInstanceWorld.value.ref = args.ref;
-                    const { isPC, isQuest, isIos } = getAvailablePlatforms(
-                        args.ref.unityPackages
-                    );
-                    currentInstanceWorld.value.isPC = isPC;
-                    currentInstanceWorld.value.isQuest = isQuest;
-                    currentInstanceWorld.value.isIos = isIos;
-                    checkVRChatCache(args.ref).then((cacheInfo) => {
-                        if (cacheInfo.Item1 > 0) {
-                            currentInstanceWorld.value.inCache = true;
-                            currentInstanceWorld.value.cacheSize = `${(
-                                cacheInfo.Item1 / 1048576
-                            ).toFixed(2)} MB`;
-                        }
-                    });
-                });
-        }
-        if (isRealInstance(instanceId)) {
-            const ref = cachedInstances.get(instanceId);
-            if (typeof ref !== 'undefined') {
-                currentInstanceWorld.value.instance = ref;
-            } else {
-                L = parseLocation(instanceId);
-                if (L.isRealInstance) {
-                    instanceRequest
-                        .getInstance({
-                            worldId: L.worldId,
-                            instanceId: L.instanceId
-                        })
-                        .then((args) => {
-                            currentInstanceWorld.value.instance = args.ref;
-                        })
-                        .catch((error) => {
-                            console.error(
-                                'Error fetching instance data:',
-                                error
-                            );
-                        });
-                }
-            }
         }
     }
 
@@ -1294,6 +1266,7 @@ export const useInstanceStore = defineStore('Instance', () => {
      *
      */
     function updatePlayerListDebounce() {
+        if (!gameStore.isGameRunning) return;
         const users = [];
         const pushUser = function (ref, profileRef) {
             let photonId = -1;
