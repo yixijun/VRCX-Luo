@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { nextTick } from 'vue';
+import { nextTick, reactive } from 'vue';
 import { watchState } from '../../services/watchState';
+import { defaultOscPort, useChatboxStore } from '../chatbox';
 import { useDesktopChatboxStore } from '../desktopChatbox';
 
 const mocks = vi.hoisted(() => ({
@@ -26,10 +27,11 @@ vi.mock('../../services/config', () => ({
 vi.mock('../../services/nativeThemeColors', () => ({
     readNativeThemeColors: mocks.readColors
 }));
-vi.mock('../chatbox', async (importOriginal) => ({
-    ...(await importOriginal()),
-    useChatboxStore: () => ({ sendMessage: mocks.send })
-}));
+vi.mock('../chatbox', async (importOriginal) => {
+    const actual = await importOriginal();
+    const chatbox = reactive({ port: actual.defaultOscPort, sendMessage: mocks.send });
+    return { ...actual, useChatboxStore: () => chatbox };
+});
 vi.mock('../game', () => ({ useGameStore: vi.fn() }));
 vi.mock('../gameLog', () => ({ useGameLogStore: vi.fn() }));
 vi.mock('../settings/advanced', () => ({
@@ -47,6 +49,7 @@ describe('desktop Chatbox', () => {
 
     beforeEach(() => {
         vi.resetAllMocks();
+        useChatboxStore().port = defaultOscPort;
         mocks.getBool.mockImplementation(async (key) => key === 'VRCX_translationAPI');
         mocks.getString.mockResolvedValue('{}');
         mocks.configureHost.mockResolvedValue(true);
@@ -84,7 +87,8 @@ describe('desktop Chatbox', () => {
             13,
             2,
             false,
-            true
+            true,
+            defaultOscPort
         );
 
         await store.setEnabled(true);
@@ -104,7 +108,8 @@ describe('desktop Chatbox', () => {
             13,
             2,
             false,
-            true
+            true,
+            defaultOscPort
         );
 
         watchState.isLoggedIn = false;
@@ -121,8 +126,23 @@ describe('desktop Chatbox', () => {
             13,
             2,
             false,
-            true
+            true,
+            defaultOscPort
         );
+    });
+
+    it('updates the native typing port with the current Chatbox connection', async () => {
+        watchState.isLoggedIn = true;
+        await store.init();
+        await store.setEnabled(true);
+
+        const chatbox = useChatboxStore();
+        chatbox.port = 9001;
+        await vi.waitFor(() => expect(mocks.configureHost.mock.lastCall.at(-1)).toBe(9001));
+
+        chatbox.port = '';
+        await vi.waitFor(() => expect(mocks.configureHost.mock.lastCall.at(-1)).toBe(0));
+        expect(mocks.configureHost.mock.lastCall[0]).toBe(true);
     });
 
     it('refreshes the native palette when the app theme or its stylesheet changes', async () => {
@@ -147,7 +167,8 @@ describe('desktop Chatbox', () => {
                 13,
                 2,
                 false,
-                true
+                true,
+                defaultOscPort
             )
         );
 
@@ -172,7 +193,8 @@ describe('desktop Chatbox', () => {
                     13,
                     2,
                     false,
-                    true
+                    true,
+                    defaultOscPort
                 )
             );
         } finally {
@@ -220,7 +242,8 @@ describe('desktop Chatbox', () => {
                 13,
                 2,
                 false,
-                true
+                true,
+                defaultOscPort
             )
         );
         await Promise.all([
@@ -245,7 +268,8 @@ describe('desktop Chatbox', () => {
                 13,
                 0,
                 false,
-                true
+                true,
+                defaultOscPort
             )
         );
     });
@@ -281,7 +305,7 @@ describe('desktop Chatbox', () => {
         await store.setEnabled(true);
         await vi.waitFor(() =>
             expect(mocks.configureHost).toHaveBeenLastCalledWith(
-                true, false, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, false, true
+                true, false, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, false, true, defaultOscPort
             )
         );
         await expect(store.run('translate', '你好')).resolves.toBe('');
@@ -335,7 +359,7 @@ describe('desktop Chatbox', () => {
         await store.init();
         await vi.waitFor(() =>
             expect(mocks.configureHost).toHaveBeenLastCalledWith(
-                true, true, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, true, true
+                true, true, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, true, true, defaultOscPort
             )
         );
         await store.run('set-send-translation', 'false');
@@ -359,7 +383,7 @@ describe('desktop Chatbox', () => {
         await store.init();
         await vi.waitFor(() =>
             expect(mocks.configureHost).toHaveBeenLastCalledWith(
-                true, true, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, true, false
+                true, true, 'zh-CN', expect.any(String), 89, 0, true, 13, 2, true, false, defaultOscPort
             )
         );
         mocks.translate.mockResolvedValue('こんにちは');

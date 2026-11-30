@@ -8,9 +8,20 @@ namespace VRCX;
 
 internal static class VrchatChatbox
 {
-    internal static bool Send(string message, int port, bool notify)
+    internal static bool Send(string message, int port, bool notify) =>
+        SendPacket(BuildPacket(message, notify), port);
+
+    internal static bool SendTyping(bool active, int port)
     {
-        if (port is < 1 or > 65535 || BuildPacket(message, notify) is not { } packet)
+        using var packet = new MemoryStream();
+        WriteOscString(packet, "/chatbox/typing");
+        WriteOscString(packet, active ? ",T" : ",F");
+        return SendPacket(packet.ToArray(), port);
+    }
+
+    private static bool SendPacket(byte[] packet, int port)
+    {
+        if (port is < 1 or > 65535 || packet is null)
             return false;
 
         try

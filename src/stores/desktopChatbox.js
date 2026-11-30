@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia';
-import { onScopeDispose, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import configRepository from '../services/config';
 import { readNativeThemeColors } from '../services/nativeThemeColors';
 import { watchState } from '../services/watchState';
-import { normalizeChatboxText, useChatboxStore } from './chatbox';
+import { isOscPortValid, normalizeChatboxText, useChatboxStore } from './chatbox';
 import { useAdvancedSettingsStore } from './settings/advanced';
 import { useAppearanceSettingsStore } from './settings/appearance';
 import {
@@ -43,6 +43,8 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
     const settingsSaveFailed = ref(false);
     const advanced = useAdvancedSettingsStore();
     const appearance = useAppearanceSettingsStore();
+    const chatbox = useChatboxStore();
+    const oscPort = computed(() => (isOscPortValid(chatbox.port) ? chatbox.port : 0));
     let pendingConfig = Promise.resolve();
     let configVersion = 0;
 
@@ -72,7 +74,8 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
                     settings.value.sendShortcut.key,
                     settings.value.sendShortcut.modifiers,
                     settings.value.sendTranslation,
-                    settings.value.showPreview
+                    settings.value.showPreview,
+                    oscPort.value
                 );
             } catch {
                 // The browser or its native window may be closing.
@@ -85,6 +88,7 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
     watch(
         [
             enabled,
+            oscPort,
             () => watchState.isLoggedIn,
             () => settings.value.translationEnabled,
             () => appearance.appLanguage,
@@ -206,7 +210,7 @@ export const useDesktopChatboxStore = defineStore('DesktopChatbox', () => {
         if (!draft || draft.includes('\0')) return '';
 
         if (operation === 'send') {
-            const sent = await useChatboxStore().sendMessage(draft, {
+            const sent = await chatbox.sendMessage(draft, {
                 includeDeviceInfo: false
             });
             return sent ? 'sent' : '';

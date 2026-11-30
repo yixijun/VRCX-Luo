@@ -24,6 +24,9 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
     private bool savedShowPreview;
     private bool? latestShowPreview;
     private bool autoSize;
+    private bool composerActive;
+    private int oscPort;
+    private int typingPort;
     private int key;
     private int modifiers;
     private Keys sendShortcut;
@@ -38,7 +41,7 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
     internal bool Configure(
         bool enabled, bool translationAvailable, string appLanguage, string paletteJson,
         int virtualKey, int modifierKeys, bool resizeToText, int sendKey, int sendModifiers,
-        bool sendTranslation, bool showPreview)
+        bool sendTranslation, bool showPreview, int chatboxPort)
     {
         if (!enabled)
         {
@@ -62,6 +65,8 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
         savedShowPreview = showPreview;
         language = appLanguage;
         palette = DesktopChatboxPalette.FromJson(paletteJson);
+        oscPort = chatboxPort;
+        UpdateTypingIndicator();
         composer?.ApplyOptions(palette, canTranslate, autoSize, sendShortcut, PreferredSendTranslation, PreferredShowPreview);
         if (foregroundHook != IntPtr.Zero)
             return UpdateRegistration();
@@ -133,10 +138,13 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
             PreferredShowPreview,
             RememberShowPreview);
         composer = window;
+        window.Activated += (_, _) => SetComposerActive(true);
+        window.Deactivate += (_, _) => SetComposerActive(false);
         var returnToGame = false;
         window.FormClosing += (_, _) => returnToGame = GetForegroundWindow() == window.Handle;
         window.FormClosed += (_, _) =>
         {
+            SetComposerActive(false);
             composer = null;
             if (foregroundHook == IntPtr.Zero)
                 return;
@@ -146,6 +154,23 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
         };
         window.ShowForGame();
         return true;
+    }
+
+    private void SetComposerActive(bool active)
+    {
+        composerActive = active;
+        UpdateTypingIndicator();
+    }
+
+    private void UpdateTypingIndicator()
+    {
+        var nextPort = composerActive && oscPort is >= 1 and <= 65535 ? oscPort : 0;
+        if (nextPort == typingPort)
+            return;
+
+        if (typingPort != 0)
+            VrchatChatbox.SendTyping(false, typingPort);
+        typingPort = nextPort != 0 && VrchatChatbox.SendTyping(true, nextPort) ? nextPort : 0;
     }
 
     private void RememberSendTranslation(bool value)
@@ -209,6 +234,7 @@ internal sealed class DesktopChatboxHotkey(MainForm owner) : IDisposable
 
     public void Dispose()
     {
+        SetComposerActive(false);
         Unregister();
         if (foregroundHook != IntPtr.Zero)
         {

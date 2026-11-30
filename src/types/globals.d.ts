@@ -412,7 +412,8 @@ declare global {
             sendKey: number,
             sendModifiers: number,
             sendTranslation?: boolean,
-            showPreview?: boolean
+            showPreview?: boolean,
+            oscPort?: number
         ): Promise<boolean>;
         SetDesktopFriendsSidebar?(enabled: boolean, autoHide: boolean, side?: '' | 'left' | 'right'): Promise<boolean>;
         GetChatboxDeviceInfo(): Promise<string>;
