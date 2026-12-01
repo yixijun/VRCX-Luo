@@ -33,7 +33,9 @@ namespace VRCX
                 message.StartsWith("[Behaviour] Authenticated via ", StringComparison.Ordinal))
             {
                 var seconds = (time - candidateTime).TotalSeconds;
-                Owner = line > candidateLine && line - candidateLine <= 64 && seconds >= 0 && seconds <= 30
+                // Verbose startup can log hundreds of unrelated lines in the same second.
+                // The time limit and authentication boundaries still constrain the candidate.
+                Owner = line > candidateLine && seconds >= 0 && seconds <= 30
                     ? candidate : "";
                 candidate = "";
                 return true;

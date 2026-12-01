@@ -571,6 +571,20 @@ public sealed class AccountDatabaseStorageTests : IDisposable
         Assert.Empty(trackerA.Owner);
     }
 
+    [Fact]
+    public void VerboseLogLinesBetweenLoginChecksAndSuccessDoNotLoseTheAccount()
+    {
+        var tracker = new GameLogOwnership();
+        var time = DateTime.UnixEpoch.AddHours(1);
+        Assert.True(tracker.Observe($"[Authentication - Module] Preforming post login checks for Player ({AccountA})", time, 118));
+
+        for (var line = 119; line < 221; line++)
+            Assert.False(tracker.Observe("[Network Processing] Unrelated diagnostic output", time, line));
+
+        Assert.True(tracker.Observe("[Behaviour] Authenticated via steam", time, 221));
+        Assert.Equal(AccountA, tracker.Owner);
+    }
+
     [Theory]
     [InlineData("[Behaviour] Authenticated via steam")]
     [InlineData("[Behaviour] Authenticated via vrchat")]
