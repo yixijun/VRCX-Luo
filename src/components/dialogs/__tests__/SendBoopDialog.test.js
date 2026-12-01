@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
-import { ref } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
+import { reactive, ref } from 'vue';
 
 const mocks = vi.hoisted(() => ({
     sendBoop: vi.fn(),
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('pinia', async (i) => ({ ...(await i()), storeToRefs: (s) => s }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (k) => k }) }));
+vi.mock('vue-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../../../api', () => ({
     miscRequest: { sendBoop: (...a) => mocks.sendBoop(...a) },
     notificationRequest: { hideNotificationV2: vi.fn() },
@@ -84,6 +85,25 @@ describe('SendBoopDialog.vue', () => {
     it('renders boop dialog content', async () => {
         const wrapper = mount(SendBoopDialog);
         expect(wrapper.text()).toContain('dialog.boop_dialog.header');
+    });
+
+    it('sends to the local sidebar recipient and only closes the sidebar dialog', async () => {
+        const dialog = reactive({ visible: true, userId: 'usr_popup', displayName: 'Sidebar friend' });
+        mocks.sendBoop.mockClear().mockResolvedValueOnce(undefined);
+        const wrapper = mount(SendBoopDialog, { props: { dialog, toasterId: 'sidebar' } });
+
+        try {
+            expect(wrapper.text()).toContain('Sidebar friend');
+            expect(mocks.sendBoop).not.toHaveBeenCalled();
+            const send = wrapper.findAll('button').find((button) => button.text() === 'dialog.boop_dialog.send');
+            await send.trigger('click');
+            await flushPromises();
+            expect(mocks.sendBoop).toHaveBeenCalledExactlyOnceWith({ userId: 'usr_popup' });
+            expect(dialog.visible).toBe(false);
+            expect(mocks.boopDialog.value).toEqual({ visible: true, userId: 'usr_1' });
+        } finally {
+            wrapper.unmount();
+        }
     });
 
     it('keeps default emoji names searchable while providing an icon glyph', () => {

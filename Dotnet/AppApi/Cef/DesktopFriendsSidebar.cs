@@ -11,4 +11,12 @@ public partial class AppApiCef
             ? mainForm.InvokeAsync(() => mainForm.ConfigureDesktopFriendsSidebar(enabled, autoHide, side, title))
             : Task.FromResult(false);
     }
+
+    public Task SetDesktopFriendsSidebarPresentation(bool keepOpen, bool animate)
+    {
+        var mainForm = MainForm.Instance;
+        return mainForm?.IsHandleCreated == true
+            ? mainForm.InvokeAsync(() => mainForm.SetDesktopFriendsSidebarPresentation(keepOpen, animate))
+            : Task.CompletedTask;
+    }
 }

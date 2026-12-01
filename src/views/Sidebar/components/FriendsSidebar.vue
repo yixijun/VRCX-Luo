@@ -150,15 +150,28 @@
                             <FriendItem v-if="isAccountProjection" :friend="item.row.friend" read-only />
                             <ContextMenu v-else>
                                 <ContextMenuTrigger as-child>
-                                    <FriendItem
-                                        :friend="item.row.friend"
-                                        :style="item.row.itemStyle"
-                                        :is-group-by-instance="item.row.isGroupByInstance" />
+                                    <div class="relative">
+                                        <FriendItem
+                                            :friend="item.row.friend"
+                                            :style="item.row.itemStyle"
+                                            :class="{ 'pe-9': desktopActions }"
+                                            :is-group-by-instance="item.row.isGroupByInstance" />
+                                        <DesktopFriendMenu
+                                            v-if="desktopActions"
+                                            :name="item.row.friend.ref?.displayName ?? item.row.friend.id"
+                                            :online="item.row.friend.state === 'online'"
+                                            :game-running="isGameRunning"
+                                            :can-invite="canInviteToMyLocation"
+                                            :can-boop="!!currentUser.isBoopingEnabled"
+                                            :has-location="hasFriendLocation(item.row.friend)"
+                                            :can-join="canJoinFriend(item.row.friend)"
+                                            @action="handleFriendAction($event, item.row.friend)" />
+                                    </div>
                                 </ContextMenuTrigger>
                                 <ContextMenuContent>
                                     <ContextMenuItem
                                         v-if="item.row.friend.state === 'online'"
-                                        @click="friendRequestInvite(item.row.friend)">
+                                        @click="handleFriendAction('request', item.row.friend)">
                                         <Mail class="size-4" />
                                         {{ t('dialog.user.actions.request_invite') }}
                                         <ContextMenuShortcut
@@ -169,7 +182,7 @@
                                     <ContextMenuItem
                                         v-if="isGameRunning"
                                         :disabled="!canInviteToMyLocation"
-                                        @click="friendInvite(item.row.friend)">
+                                        @click="handleFriendAction('invite', item.row.friend)">
                                         <MessageSquare class="size-4" />
                                         {{ t('dialog.user.actions.invite') }}
                                         <ContextMenuShortcut v-if="isActionRecent(item.row.friend.id, 'Invite')">
@@ -178,7 +191,7 @@
                                     </ContextMenuItem>
                                     <ContextMenuItem
                                         :disabled="!currentUser.isBoopingEnabled"
-                                        @click="friendSendBoop(item.row.friend)">
+                                        @click="handleFriendAction('boop', item.row.friend)">
                                         <Hand class="size-4" />
                                         {{ t('dialog.user.actions.send_boop') }}
                                     </ContextMenuItem>
@@ -189,14 +202,14 @@
                                     <ContextMenuItem
                                         v-if="item.row.friend.state === 'online' && hasFriendLocation(item.row.friend)"
                                         :disabled="!canJoinFriend(item.row.friend)"
-                                        @click="friendJoin(item.row.friend)">
+                                        @click="handleFriendAction('join', item.row.friend)">
                                         <LogIn class="size-4" />
                                         {{ t('dialog.user.info.launch_invite_tooltip') }}
                                     </ContextMenuItem>
                                     <ContextMenuItem
                                         v-if="item.row.friend.state === 'online' && hasFriendLocation(item.row.friend)"
                                         :disabled="!canJoinFriend(item.row.friend)"
-                                        @click="friendInviteSelf(item.row.friend)">
+                                        @click="handleFriendAction('inviteSelf', item.row.friend)">
                                         <Mail class="size-4" />
                                         {{ t('dialog.user.info.self_invite_tooltip') }}
                                     </ContextMenuItem>
@@ -229,7 +242,7 @@
 
 <script setup>
     import '@/styles/status-icon.css';
-    import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+    import { computed, inject, nextTick, onMounted, reactive, ref, watch } from 'vue';
     import { ChevronDown, Clock, Hand, LogIn, Mail, MessageSquare, Navigation, User } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
     import { toast } from 'vue-sonner';
@@ -271,6 +284,8 @@
     import BackToTop from '../../../components/BackToTop.vue';
     import QuickLaunchButton from '../../../components/QuickLaunchButton.vue';
     import FriendItem from './FriendItem.vue';
+    import DesktopFriendMenu from './DesktopFriendMenu.vue';
+    import { desktopFriendActionsKey, desktopSidebarToastId } from '../desktopFriendActions';
     import Location from '../../../components/Location.vue';
     import configRepository from '../../../services/config';
     import { useStatusPresets } from '../../../components/dialogs/UserDialog/composables/useStatusPresets';
@@ -328,6 +343,8 @@
     const { isGameRunning } = storeToRefs(useGameStore());
     const { currentUser } = storeToRefs(useUserStore());
     const { checkCanInvite, checkCanInviteSelf } = useInviteChecks();
+    const desktopActions = inject(desktopFriendActionsKey, null);
+    const toastOptions = desktopActions ? [{ toasterId: desktopSidebarToastId }] : [];
     const { userImage, userStatusClass } = useUserDisplay();
     const { presets: statusPresets, getStatusClass: presetStatusClass } = useStatusPresets();
 
@@ -913,6 +930,29 @@
 
     const canInviteToMyLocation = computed(() => checkCanInvite(lastLocation.value.location));
 
+    const friendActions = {
+        request: { run: friendRequestInvite, label: 'dialog.user.actions.request_invite' },
+        invite: { run: friendInvite, label: 'dialog.user.actions.invite' },
+        boop: { run: friendSendBoop },
+        join: { run: friendJoin },
+        inviteSelf: { run: friendInviteSelf, label: 'dialog.user.info.self_invite_tooltip' }
+    };
+
+    function handleFriendAction(type, friend) {
+        const { run, label } = friendActions[type];
+        if (!desktopActions || !label) return run(friend);
+
+        const sender = currentUser.value.id;
+        desktopActions.confirm(t(label), friend.ref?.displayName ?? friend.id, () => {
+            if (currentUser.value.id !== sender ||
+                (type === 'invite' && !canInviteToMyLocation.value) ||
+                (type === 'inviteSelf' && !canJoinFriend(friend))) {
+                throw new Error('The friend action is no longer available.');
+            }
+            return run(friend);
+        });
+    }
+
     /**
      * @param {object} friend - friend item from friend list
      * @returns {boolean} whether the friend has a valid joinable location
@@ -936,9 +976,9 @@
      * @param {object} friend - friend item from friend list
      */
     function friendRequestInvite(friend) {
-        notificationRequest.sendRequestInvite({ platform: 'standalonewindows' }, friend.id).then(() => {
+        return notificationRequest.sendRequestInvite({ platform: 'standalonewindows' }, friend.id).then(() => {
             recordRecentAction(friend.id, 'Request Invite');
-            toast.success(t('message.user.request_invite_sent'));
+            toast.success(t('message.user.request_invite_sent'), ...toastOptions);
         });
     }
 
@@ -951,8 +991,8 @@
             currentLocation = lastLocationDestination.value;
         }
         const L = parseLocation(currentLocation);
-        queryRequest.fetch('world.location', { worldId: L.worldId }).then((args) => {
-            notificationRequest
+        return queryRequest.fetch('world.location', { worldId: L.worldId }).then((args) => {
+            return notificationRequest
                 .sendInvite(
                     {
                         instanceId: L.tag,
@@ -963,7 +1003,7 @@
                 )
                 .then(() => {
                     recordRecentAction(friend.id, 'Invite');
-                    toast.success(t('message.invite.sent'));
+                    toast.success(t('message.invite.sent'), ...toastOptions);
                 });
         });
     }
@@ -972,7 +1012,8 @@
      * @param {object} friend - friend item from friend list
      */
     function friendSendBoop(friend) {
-        showSendBoopDialog(friend.id);
+        if (desktopActions) desktopActions.boop(friend);
+        else showSendBoopDialog(friend.id);
     }
 
     /**
@@ -982,7 +1023,8 @@
     function friendJoin(friend) {
         const loc = friend.ref?.location;
         if (!loc) return;
-        launchStore.showLaunchDialog(loc);
+        if (desktopActions) return desktopActions.launch(loc);
+        return launchStore.showLaunchDialog(loc);
     }
 
     /**
@@ -992,13 +1034,13 @@
         const loc = friend.ref?.location;
         if (!loc) return;
         const L = parseLocation(loc);
-        instanceRequest
+        return instanceRequest
             .selfInvite({
                 instanceId: L.instanceId,
                 worldId: L.worldId
             })
             .then(() => {
-                toast.success(t('message.invite.self_sent'));
+                toast.success(t('message.invite.self_sent'), ...toastOptions);
             });
     }
 </script>

@@ -51,6 +51,7 @@
             :class="
                 cn(
                     'bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 z-12000 max-h-(--reka-context-menu-content-available-height) min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-lg p-1 shadow-lg duration-150',
+                    portalDocument && 'origin-(--reka-context-menu-content-transform-origin)',
                     props.class
                 )
             ">

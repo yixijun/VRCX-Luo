@@ -2,6 +2,8 @@
     import { DropdownMenuContent, DropdownMenuPortal, useForwardPropsEmits } from 'reka-ui';
     import { cn } from '@/lib/utils';
     import { reactiveOmit } from '@vueuse/core';
+    import { inject } from 'vue';
+    import { portalDocumentKey } from '@/lib/portalDocument';
 
     defineOptions({
         inheritAttrs: false
@@ -42,10 +44,11 @@
     const delegatedProps = reactiveOmit(props, 'class');
 
     const forwarded = useForwardPropsEmits(delegatedProps, emits);
+    const portalDocument = inject(portalDocumentKey, null);
 </script>
 
 <template>
-    <DropdownMenuPortal>
+    <DropdownMenuPortal :to="portalDocument?.body">
         <DropdownMenuContent
             data-slot="dropdown-menu-content"
             v-bind="{ ...$attrs, ...forwarded }"

@@ -102,7 +102,7 @@
 </template>
 
 <script setup>
-    import { computed, nextTick, onMounted, ref, watch } from 'vue';
+    import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
     import { ChevronDown, Users } from 'lucide-vue-next';
     import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
     import { storeToRefs } from 'pinia';
@@ -127,6 +127,7 @@
     import BackToTop from '../../../components/BackToTop.vue';
     import QuickLaunchButton from '../../../components/QuickLaunchButton.vue';
     import Location from '../../../components/Location.vue';
+    import { desktopFriendActionsKey, desktopSidebarToastId } from '../desktopFriendActions';
 
     defineProps({
         active: { type: Boolean, default: true }
@@ -135,6 +136,7 @@
     const { t } = useI18n();
 
     const launchStore = useLaunchStore();
+    const desktopActions = inject(desktopFriendActionsKey, null);
     const { isAgeGatedInstancesVisible } = storeToRefs(useAppearanceSettingsStore());
     const { sortGroupInstancesByInGame } = useGroupStore();
     const { groupInstances } = storeToRefs(useGroupStore());
@@ -236,7 +238,8 @@
      */
     function groupInstanceLaunch(location) {
         if (!location) return;
-        launchStore.showLaunchDialog(location);
+        if (desktopActions) return desktopActions.launch(location);
+        return launchStore.showLaunchDialog(location);
     }
 
     /**
@@ -252,7 +255,8 @@
                 worldId: L.worldId
             })
             .then(() => {
-                toast.success(t('message.invite.self_sent'));
+                if (desktopActions) toast.success(t('message.invite.self_sent'), { toasterId: desktopSidebarToastId });
+                else toast.success(t('message.invite.self_sent'));
             });
     }
 

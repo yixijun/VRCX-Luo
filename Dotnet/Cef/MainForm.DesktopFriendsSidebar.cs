@@ -15,6 +15,15 @@ public partial class MainForm
     private bool sidebarAutoHide;
     private string sidebarSide = "right";
     private string sidebarTitle = "VRCX-Luo";
+    private bool sidebarKeepOpen;
+    private bool sidebarAnimate = true;
+
+    internal void SetDesktopFriendsSidebarPresentation(bool keepOpen, bool animate)
+    {
+        sidebarKeepOpen = keepOpen;
+        sidebarAnimate = animate;
+        sidebarDock?.SetPresentation(keepOpen, animate);
+    }
 
     internal bool ConfigureDesktopFriendsSidebar(bool enabled, bool autoHide, string side, string title)
     {
@@ -49,6 +58,7 @@ public partial class MainForm
         int.TryParse(VRCXStorage.Instance.Get(DesktopFriendsSidebarWidthKey), out var width);
         var dock = new DesktopFriendsSidebar(popup, width, area, RememberDesktopFriendsSidebarWidth, NotifyDesktopFriendsSidebarDock);
         sidebarDock = dock;
+        dock.SetPresentation(sidebarKeepOpen, sidebarAnimate);
         dock.Configure(sidebarAutoHide, sidebarSide);
 
         FormClosed += CloseSidebarWithMainWindow;
@@ -60,6 +70,7 @@ public partial class MainForm
             {
                 sidebarDock = null;
                 sidebarWindow = null;
+                sidebarKeepOpen = false;
             }
         };
         popup.Show();

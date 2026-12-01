@@ -205,6 +205,9 @@
             "position": "Dock position",
             "dock_left": "Dock left",
             "dock_right": "Dock right",
+            "friend_actions": "Actions for {name}",
+            "action_failed": "The action could not be completed.",
+            "boop_sent": "Boop sent.",
             "failed": "Could not change desktop sidebar mode."
         },
         "search_placeholder": "Quick Search...",

@@ -12,12 +12,16 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     private readonly Action<int> rememberWidth;
     private readonly Action<string> dockChanged;
     private readonly Timer timer = new() { Interval = 100 };
+    private readonly Timer expandTimer = new() { Interval = 15 };
     private int preferredWidth;
     private Edge dock;
     private Rectangle workArea;
     private bool autoHide;
     private bool moving;
     private bool collapsed;
+    private bool animate = true;
+    private bool keepOpen;
+    private long expandStarted;
     private long holdUntil;
     private long? outsideSince;
 
@@ -29,6 +33,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         this.rememberWidth = rememberWidth;
         this.dockChanged = dockChanged;
         timer.Tick += (_, _) => UpdatePointer(Cursor.Position, Environment.TickCount64);
+        expandTimer.Tick += (_, _) => UpdateExpansion();
         window.ResizeBegin += BeginMove;
         window.ResizeEnd += EndMove;
         window.Activated += WindowActivated;
@@ -37,6 +42,14 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         _ = window.Handle;
         var width = (int)Math.Min(Math.Max(window.MinimumSize.Width, this.preferredWidth * (long)window.DeviceDpi / 96), workArea.Width);
         window.Bounds = new Rectangle(workArea.Location, new Size(width, workArea.Height));
+    }
+
+    internal void SetPresentation(bool holdOpen, bool motion)
+    {
+        keepOpen = holdOpen;
+        animate = motion;
+        if (holdOpen || !motion)
+            Reveal();
     }
 
     internal void Configure(bool hideAtEdge, string side)
@@ -61,7 +74,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     internal void UpdatePointer(Point pointer, long now)
     {
-        if (!autoHide || !window.Visible || window.WindowState != FormWindowState.Normal || moving)
+        if (!autoHide || !window.Visible || window.WindowState != FormWindowState.Normal || moving || keepOpen)
             return;
 
         var area = Screen.FromHandle(window.Handle).WorkingArea;
@@ -86,7 +99,14 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         {
             if (EdgeStrip(bounds).Contains(pointer))
             {
-                Expand();
+                if (animate && SystemInformation.IsMenuAnimationEnabled)
+                {
+                    expandStarted = now;
+                    collapsed = false;
+                    expandTimer.Start();
+                }
+                else
+                    Expand();
                 holdUntil = now + 600;
             }
             return;
@@ -99,9 +119,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         outsideSince ??= now;
         if (now - outsideSince.Value < 500) return;
         // Clip the window in place so it never overlaps the next monitor.
-        var strip = EdgeStrip(bounds);
-        strip.Offset(-bounds.Left, -bounds.Top);
-        SetRegion(new Region(strip));
+        ClipWidth(EdgeStrip(bounds).Width);
         collapsed = true;
         outsideSince = null;
     }
@@ -159,9 +177,31 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     private void Expand()
     {
-        if (!collapsed) return;
+        if (!collapsed && !expandTimer.Enabled) return;
+        expandTimer.Stop();
         SetRegion(null);
         collapsed = false;
+    }
+
+    private void UpdateExpansion()
+    {
+        var progress = Math.Clamp((Environment.TickCount64 - expandStarted) / 165d, 0, 1);
+        if (progress >= 1)
+        {
+            Expand();
+            return;
+        }
+
+        var bounds = window.Bounds;
+        var start = EdgeStrip(bounds).Width;
+        var eased = 1 - Math.Pow(1 - progress, 3);
+        ClipWidth(start + (int)Math.Round((bounds.Width - start) * eased));
+    }
+
+    private void ClipWidth(int width)
+    {
+        var x = dock == Edge.Left ? 0 : window.Width - width;
+        SetRegion(new Region(new Rectangle(x, 0, width, window.Height)));
     }
 
     private void SetRegion(Region region)
@@ -186,6 +226,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     public void Dispose()
     {
         timer.Dispose();
+        expandTimer.Dispose();
         window.ResizeBegin -= BeginMove;
         window.ResizeEnd -= EndMove;
         window.Activated -= WindowActivated;

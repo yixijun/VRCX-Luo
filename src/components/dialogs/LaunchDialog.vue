@@ -181,7 +181,10 @@
     const modalStore = useModalStore();
 
     const { launchGame, tryOpenInstanceInVrc } = useLaunchStore();
-    const { launchDialogData } = storeToRefs(useLaunchStore());
+    const props = defineProps({ dialogData: Object, confirm: Function, toasterId: String });
+    const { launchDialogData: globalLaunchDialogData } = storeToRefs(useLaunchStore());
+    const launchDialogData = computed(() => props.dialogData ?? globalLaunchDialogData.value);
+    const toastOptions = computed(() => props.toasterId ? [{ toasterId: props.toasterId }] : []);
 
     const { canOpenInstanceInGame } = storeToRefs(useInviteStore());
     const gameStore = useGameStore();
@@ -295,12 +298,12 @@
             return true;
         }
         if (currentState === null) {
-            toast.error(t('dialog.launch.steamvr_detection_failed'));
+            toast.error(t('dialog.launch.steamvr_detection_failed'), ...toastOptions.value);
             return false;
         }
 
         try {
-            const { ok, reason } = await modalStore.confirm({
+            const { ok, reason } = await (props.confirm ?? modalStore.confirm)({
                 description: t('dialog.launch.steamvr_not_running_warning'),
                 title: t('dialog.launch.steamvr_not_running_title'),
                 confirmText: t('dialog.launch.open_steamvr'),
@@ -312,10 +315,10 @@
 
             const started = await AppApi.StartSteamVR();
             if (!started) {
-                toast.error(t('message.launch.steamvr_not_found'));
+                toast.error(t('message.launch.steamvr_not_found'), ...toastOptions.value);
                 return false;
             }
-            toast.info(t('dialog.launch.steamvr_starting'));
+            toast.info(t('dialog.launch.steamvr_starting'), ...toastOptions.value);
             activeSteamVRWait = waitForSteamVRRunning({
                 checkRunning: async () => {
                     const running = await getCurrentSteamVRState();
@@ -328,11 +331,12 @@
             const result = await activeSteamVRWait.promise;
             activeSteamVRWait = null;
             if (result.status === STEAMVR_START_STATUS.RUNNING) {
-                toast.success(t('dialog.launch.steamvr_detected'));
+                toast.success(t('dialog.launch.steamvr_detected'), ...toastOptions.value);
                 return true;
             }
             if (result.status === STEAMVR_START_STATUS.TIMEOUT) {
                 toast.error(t('dialog.launch.steamvr_timeout'), {
+                    ...toastOptions.value[0],
                     action: {
                         label: t('dialog.launch.retry'),
                         onClick: () => {
@@ -345,11 +349,11 @@
             if (result.status === STEAMVR_START_STATUS.CANCELLED) {
                 return false;
             }
-            toast.error(t('dialog.launch.steamvr_detection_failed'));
+            toast.error(t('dialog.launch.steamvr_detection_failed'), ...toastOptions.value);
             return false;
         } catch (error) {
             console.error(error);
-            toast.error(t('dialog.launch.steamvr_detection_failed'));
+            toast.error(t('dialog.launch.steamvr_detection_failed'), ...toastOptions.value);
             return false;
         }
     }
@@ -445,7 +449,7 @@
                 shortName
             })
             .then((args) => {
-                toast.success(t('message.invite.self_sent'));
+                toast.success(t('message.invite.self_sent'), ...toastOptions.value);
                 return args;
             });
     }
@@ -510,9 +514,9 @@
     async function copyInstanceMessage(input) {
         try {
             await navigator.clipboard.writeText(input);
-            toast.success(t('message.instance.copied'));
+            toast.success(t('message.instance.copied'), ...toastOptions.value);
         } catch (error) {
-            toast.error(t('message.instance.copy_failed'));
+            toast.error(t('message.instance.copy_failed'), ...toastOptions.value);
             console.error(error.message);
         }
     }

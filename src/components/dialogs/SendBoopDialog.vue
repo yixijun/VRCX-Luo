@@ -3,7 +3,7 @@
         <DialogContent>
             <DialogHeader>
                 <DialogTitle>{{ t('dialog.boop_dialog.header') }}</DialogTitle>
-                <DialogDescription>{{ displayName }}</DialogDescription>
+                <DialogDescription>{{ props.dialog?.displayName || displayName }}</DialogDescription>
             </DialogHeader>
 
             <div v-if="sendBoopDialog.visible" class="mt-2">
@@ -108,11 +108,11 @@
             </div>
 
             <DialogFooter>
-                <Button size="sm" variant="outline" class="sm:mr-auto" @click="showGalleryPage('emojis')">{{
+                <Button v-if="!props.dialog" size="sm" variant="outline" class="sm:mr-auto" @click="showGalleryPage('emojis')">{{
                     t('dialog.boop_dialog.emoji_manager')
                 }}</Button>
                 <Button size="sm" variant="secondary" @click="closeDialog">{{ t('dialog.boop_dialog.cancel') }}</Button>
-                <Button size="sm" :disabled="!sendBoopDialog.userId" @click="sendBoop">{{
+                <Button size="sm" :disabled="!sendBoopDialog.userId || sending" @click="sendBoop">{{
                     t('dialog.boop_dialog.send')
                 }}</Button>
             </DialogFooter>
@@ -135,6 +135,7 @@
     import { Check as CheckIcon, ChevronDown } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
+    import { toast } from 'vue-sonner';
     import { miscRequest, notificationRequest, queryRequest } from '../../api';
     import { useGalleryStore, useNotificationStore, useUserStore } from '../../stores';
     import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -143,7 +144,9 @@
     import Emoji from '../Emoji.vue';
     const { t } = useI18n();
 
-    const { sendBoopDialog } = storeToRefs(useUserStore());
+    const props = defineProps({ dialog: Object, toasterId: String });
+    const { sendBoopDialog: globalBoopDialog } = storeToRefs(useUserStore());
+    const sendBoopDialog = computed(() => props.dialog ?? globalBoopDialog.value);
     const { notificationTable } = storeToRefs(useNotificationStore());
     const { showGalleryPage, refreshEmojiTable } = useGalleryStore();
     const { emojiTable } = storeToRefs(useGalleryStore());
@@ -154,16 +157,19 @@
     const displayName = ref('');
     const emojiSearch = ref('');
     const emojiPickerOpen = ref(false);
+    const sending = ref(false);
 
     watch(
-        () => sendBoopDialog.value.visible,
-        (visible) => {
+        () => sendBoopDialog.value.visible ? sendBoopDialog.value.userId : '',
+        (userId) => {
+            const visible = !!userId;
             if (visible) {
                 displayName.value = '';
                 emojiSearch.value = '';
                 emojiPickerOpen.value = false;
-                queryRequest.fetch('user.dialog', { userId: sendBoopDialog.value.userId }).then((user) => {
-                    displayName.value = user.ref.displayName;
+                if (props.dialog) fileId.value = '';
+                else queryRequest.fetch('user.dialog', { userId }).then((user) => {
+                    if (sendBoopDialog.value.userId === userId) displayName.value = user.ref.displayName;
                 });
             }
             if (visible && isLocalUserVrcPlusSupporter.value && emojiTable.value.length === 0) {
@@ -216,17 +222,26 @@
     /**
      *
      */
-    function sendBoop() {
+    async function sendBoop() {
+        if (sending.value) return;
         const D = sendBoopDialog.value;
-        dismissBoop(D.userId);
         const params = {
             userId: D.userId
         };
         if (fileId.value) {
             params.emojiId = fileId.value;
         }
-        miscRequest.sendBoop(params);
-        D.visible = false;
+        sending.value = true;
+        try {
+            await miscRequest.sendBoop(params);
+            dismissBoop(D.userId);
+            D.visible = false;
+            if (props.toasterId) toast.success(t('side_panel.desktop_mode.boop_sent'), { toasterId: props.toasterId });
+        } catch {
+            toast.error(t('side_panel.desktop_mode.action_failed'), { toasterId: props.toasterId });
+        } finally {
+            sending.value = false;
+        }
     }
 
     /**

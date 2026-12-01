@@ -421,6 +421,7 @@ declare global {
             side?: '' | 'left' | 'right',
             title?: string
         ): Promise<boolean>;
+        SetDesktopFriendsSidebarPresentation?(keepOpen: boolean, animate: boolean): Promise<void>;
         GetChatboxDeviceInfo(): Promise<string>;
         FindScreenshotsBySearch(
             searchQuery: string,
