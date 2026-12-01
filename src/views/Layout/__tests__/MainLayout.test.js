@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
-import { markRaw, ref } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
+import { inject, markRaw, ref } from 'vue';
+import { desktopFriendsSidebarKey } from '../../../composables/useDesktopFriendsSidebar';
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key) => key }) }));
 vi.mock('../../../components/dialogs/InventoryBundleDialog.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../../../components/dialogs/FreeStoreItemDialog.vue', () => ({ default: { template: '<div />' } }));
@@ -19,7 +20,7 @@ vi.mock('vue-router', async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
-        useRouter: () => ({ replace: (...a) => mocks.replace(...a) })
+        useRouter: () => ({ replace: (...a) => mocks.replace(...a), currentRoute: ref({ fullPath: '/feed' }) })
     };
 });
 vi.mock('../../../services/watchState', () => ({
@@ -56,10 +57,13 @@ vi.mock('../../../components/ui/sidebar', () => ({
     SidebarInset: { template: '<div><slot /></div>' }
 }));
 vi.mock('../../../components/nav-menu/NavMenu.vue', () => ({
-    default: { template: '<div data-testid="desktop-nav" />' }
+    default: {
+        setup: () => ({ desktopSidebar: inject(desktopFriendsSidebarKey) }),
+        template: '<button data-testid="desktop-nav" @click="desktopSidebar.open()" />'
+    }
 }));
 vi.mock('../../Sidebar/Sidebar.vue', () => ({
-    default: { template: '<div />' }
+    default: { template: '<div data-testid="friends-sidebar" />' }
 }));
 vi.mock('../../../components/StatusBar.vue', () => ({
     default: { template: '<div />' }
@@ -113,6 +117,45 @@ vi.mock('../../Settings/dialogs/ChangelogDialog.vue', () => ({
 import MainLayout from '../MainLayout.vue';
 
 describe('MainLayout.vue', () => {
+    it('moves the same friends sidebar into desktop mode and back', async () => {
+        mocks.watchState.isLoggedIn = true;
+        const native = vi.fn().mockResolvedValue(true);
+        const errorHandler = vi.fn();
+        vi.stubGlobal('AppApi', { SetDesktopFriendsSidebar: native });
+        const wrapper = mount(MainLayout, {
+            attachTo: document.body,
+            global: {
+                config: { errorHandler },
+                stubs: {
+                    RouterView: { template: '<div />' },
+                    AutoFollowDialog: true,
+                    GlobalToolsDialogs: true,
+                    WhatsNewDialog: true,
+                    SpotlightDialog: true
+                }
+            }
+        });
+        try {
+            const sidebar = wrapper.get('[data-testid="friends-sidebar"]').element;
+            const desktopTarget = wrapper.get('#desktop-friends-sidebar-target').element;
+            const mainParent = sidebar.parentElement;
+            await wrapper.get('[data-testid="desktop-nav"]').trigger('click');
+            await flushPromises();
+
+            expect(native).toHaveBeenLastCalledWith(true, true, 'right');
+            expect(sidebar.parentElement).toBe(desktopTarget);
+
+            await wrapper.get('[aria-keyshortcuts="Escape"]').trigger('click');
+            await flushPromises();
+
+            expect(sidebar.parentElement).toBe(mainParent);
+            expect(errorHandler).not.toHaveBeenCalled();
+        } finally {
+            wrapper.unmount();
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('redirects to login when not logged in', () => {
         mocks.watchState.isLoggedIn = false;
         mount(MainLayout, {

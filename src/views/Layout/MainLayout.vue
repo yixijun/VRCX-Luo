@@ -89,7 +89,7 @@
                                 collapsible
                                 :order="2"
                                 :style="{ maxWidth: `${asideMaxPx}px` }">
-                                <Teleport to="#desktop-friends-sidebar-target" :disabled="!desktopSidebarActive">
+                                <Teleport defer to="#desktop-friends-sidebar-target" :disabled="!desktopSidebarActive">
                                     <Sidebar />
                                 </Teleport>
                             </ResizablePanel>
