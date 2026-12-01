@@ -150,23 +150,10 @@
                             <FriendItem v-if="isAccountProjection" :friend="item.row.friend" read-only />
                             <ContextMenu v-else>
                                 <ContextMenuTrigger as-child>
-                                    <div class="relative">
-                                        <FriendItem
-                                            :friend="item.row.friend"
-                                            :style="item.row.itemStyle"
-                                            :class="{ 'pe-9': desktopActions }"
-                                            :is-group-by-instance="item.row.isGroupByInstance" />
-                                        <DesktopFriendMenu
-                                            v-if="desktopActions"
-                                            :name="item.row.friend.ref?.displayName ?? item.row.friend.id"
-                                            :online="item.row.friend.state === 'online'"
-                                            :game-running="isGameRunning"
-                                            :can-invite="canInviteToMyLocation"
-                                            :can-boop="!!currentUser.isBoopingEnabled"
-                                            :has-location="hasFriendLocation(item.row.friend)"
-                                            :can-join="canJoinFriend(item.row.friend)"
-                                            @action="handleFriendAction($event, item.row.friend)" />
-                                    </div>
+                                    <FriendItem
+                                        :friend="item.row.friend"
+                                        :style="item.row.itemStyle"
+                                        :is-group-by-instance="item.row.isGroupByInstance" />
                                 </ContextMenuTrigger>
                                 <ContextMenuContent>
                                     <ContextMenuItem
@@ -284,7 +271,6 @@
     import BackToTop from '../../../components/BackToTop.vue';
     import QuickLaunchButton from '../../../components/QuickLaunchButton.vue';
     import FriendItem from './FriendItem.vue';
-    import DesktopFriendMenu from './DesktopFriendMenu.vue';
     import { desktopFriendActionsKey, desktopSidebarToastId } from '../desktopFriendActions';
     import Location from '../../../components/Location.vue';
     import configRepository from '../../../services/config';

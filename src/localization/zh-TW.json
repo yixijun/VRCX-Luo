@@ -189,7 +189,6 @@
             "position": "停駐位置",
             "dock_left": "停駐左側",
             "dock_right": "停駐右側",
-            "friend_actions": "{name} 的好友操作",
             "action_failed": "操作失敗，請重試。",
             "boop_sent": "已傳送戳一戳。",
             "failed": "無法切換桌面好友側欄。"
