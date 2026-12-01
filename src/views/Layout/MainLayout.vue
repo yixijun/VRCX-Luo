@@ -4,43 +4,10 @@
             <RouterView v-slot="{ Component, route }"><component :is="Component" :key="route.path" /></RouterView>
         </div>
         <div v-else class="flex flex-col flex-1 h-full min-h-0 min-w-0 overflow-hidden">
-            <section v-show="desktopSidebarActive" class="flex h-full min-h-0 flex-col bg-[var(--surface-canvas)]">
-                <header class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-sidebar px-3 py-2">
-                    <h1 class="text-sm font-semibold">{{ t('side_panel.desktop_mode.title') }}</h1>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            :disabled="desktopSidebarBusy"
-                            :aria-label="desktopSidebarMoveLabel"
-                            :title="desktopSidebarMoveLabel"
-                            @click="setDesktopSidebar(true, undefined, oppositeDesktopSidebarSide)">
-                            <PanelLeft v-if="oppositeDesktopSidebarSide === 'left'" aria-hidden="true" />
-                            <PanelRight v-else aria-hidden="true" />
-                        </Button>
-                        <label class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <Switch
-                                :model-value="desktopSidebarAutoHide"
-                                :disabled="desktopSidebarBusy"
-                                @update:model-value="setDesktopSidebar(true, $event)" />
-                            {{ t('side_panel.desktop_mode.auto_hide') }}
-                        </label>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            :disabled="desktopSidebarBusy"
-                            aria-keyshortcuts="Escape"
-                            :title="`${t('side_panel.desktop_mode.restore')} (Esc)`"
-                            @click="setDesktopSidebar(false)">
-                            <Maximize2 aria-hidden="true" />
-                            {{ t('side_panel.desktop_mode.restore') }}
-                        </Button>
-                    </div>
-                </header>
-                <div id="desktop-friends-sidebar-target" class="min-h-0 flex-1 overflow-hidden"></div>
-            </section>
+            <Teleport v-if="desktopSidebarTarget" :to="desktopSidebarTarget">
+                <DesktopFriendsSidebarContent :target="desktopSidebarTarget" />
+            </Teleport>
             <SidebarProvider
-                v-show="!desktopSidebarActive"
                 :open="sidebarOpen"
                 :width="navWidth"
                 :width-icon="48"
@@ -89,9 +56,7 @@
                                 collapsible
                                 :order="2"
                                 :style="{ maxWidth: `${asideMaxPx}px` }">
-                                <Teleport defer to="#desktop-friends-sidebar-target" :disabled="!desktopSidebarActive">
-                                    <Sidebar />
-                                </Teleport>
+                                <Sidebar />
                             </ResizablePanel>
                         </template>
                     </ResizablePanelGroup>
@@ -107,7 +72,7 @@
                     </TooltipWrapper>
                 </SidebarInset>
             </SidebarProvider>
-            <StatusBar v-show="!desktopSidebarActive" />
+            <StatusBar />
         </div>
 
         <!-- ## Dialogs ## -->
@@ -157,17 +122,17 @@
 </template>
 
 <script setup>
-    import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
+    import { computed, nextTick, onUnmounted, provide, ref, watch } from 'vue';
     import { storeToRefs } from 'pinia';
     import { useEventListener } from '@vueuse/core';
-    import { onBeforeRouteLeave, useRouter } from 'vue-router';
+    import { useRouter } from 'vue-router';
     import { useI18n } from 'vue-i18n';
-    import { ChevronLeft, Maximize2, PanelLeft, PanelRight } from 'lucide-vue-next';
+    import { ChevronLeft } from 'lucide-vue-next';
     import { toast } from 'vue-sonner';
     import { Button } from '../../components/ui/button';
     import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../components/ui/resizable';
     import { SidebarInset, SidebarProvider } from '../../components/ui/sidebar';
-    import { Switch } from '../../components/ui/switch';
+    import DesktopFriendsSidebarContent from '../Sidebar/DesktopFriendsSidebarContent.vue';
     import { useAppearanceSettingsStore } from '../../stores';
     import { useMainLayoutResizable } from '../../composables/useMainLayoutResizable';
     import { desktopFriendsSidebarKey, useDesktopFriendsSidebar } from '../../composables/useDesktopFriendsSidebar';
@@ -204,6 +169,7 @@
     const { t } = useI18n();
     const {
         active: desktopSidebarActive,
+        target: desktopSidebarTarget,
         autoHide: desktopSidebarAutoHide,
         side: desktopSidebarSide,
         busy: desktopSidebarBusy,
@@ -212,51 +178,23 @@
         rememberDock: rememberDesktopSidebarDock
     } = useDesktopFriendsSidebar();
 
-    const oppositeDesktopSidebarSide = computed(() => desktopSidebarSide.value === 'left' ? 'right' : 'left');
-    const desktopSidebarMoveLabel = computed(() => t(`side_panel.desktop_mode.dock_${oppositeDesktopSidebarSide.value}`));
-
     async function setDesktopSidebar(enabled, autoHide, side) {
-        if (!(await configureDesktopSidebar(enabled, autoHide, side)))
+        if (!(await configureDesktopSidebar(enabled, autoHide, side, t('side_panel.desktop_mode.title'))))
             toast.error(t('side_panel.desktop_mode.failed'));
     }
 
     provide(desktopFriendsSidebarKey, {
         available: computed(() => desktopSidebarSupported && !vrWorkspace.active),
+        active: desktopSidebarActive,
         busy: desktopSidebarBusy,
         autoHide: desktopSidebarAutoHide,
         side: desktopSidebarSide,
-        open: () => setDesktopSidebar(true),
-        setAutoHide: (value) => setDesktopSidebar(desktopSidebarActive.value, value),
-        setSide: (value) => setDesktopSidebar(desktopSidebarActive.value, undefined, value)
+        setEnabled: (enabled) => setDesktopSidebar(enabled),
+        setAutoHide: (value) => setDesktopSidebar(undefined, value),
+        setSide: (value) => setDesktopSidebar(undefined, undefined, value)
     });
 
     useEventListener(window, 'vrcx-desktop-friends-sidebar-docked', (event) => rememberDesktopSidebarDock(event.detail));
-    useEventListener(window, 'keydown', (event) => {
-        if (!desktopSidebarActive.value || desktopSidebarBusy.value || event.key !== 'Escape' ||
-            event.defaultPrevented || event.isComposing || event.repeat) return;
-        if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
-            event.target.closest('input, textarea, select, [role="combobox"]'))) return;
-        if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]'))
-            return;
-        event.preventDefault();
-        void setDesktopSidebar(false);
-    });
-
-    onMounted(() => {
-        if (!vrWorkspace.active && desktopSidebarSupported) void configureDesktopSidebar(false);
-    });
-
-    onBeforeRouteLeave(async () => {
-        if (desktopSidebarActive.value || desktopSidebarBusy.value) await configureDesktopSidebar(false);
-    });
-
-    watch(
-        () => router.currentRoute.value.fullPath,
-        () => {
-            if (desktopSidebarActive.value || desktopSidebarBusy.value) void configureDesktopSidebar(false);
-        }
-    );
-
     const appearanceSettingsStore = useAppearanceSettingsStore();
     const { navWidth, isNavCollapsed } = storeToRefs(appearanceSettingsStore);
 
@@ -304,7 +242,7 @@
 
     onUnmounted(() => {
         cleanupNavResize?.();
-        if (desktopSidebarActive.value) void configureDesktopSidebar(false);
+        if (desktopSidebarActive.value || desktopSidebarBusy.value) void configureDesktopSidebar(false);
     });
 
     const {
@@ -322,7 +260,7 @@
     const asideLayoutStorage = {
         getItem: (name) => localStorage.getItem(name),
         setItem: (name, value) => {
-            if (isSideBarTabShow.value && !desktopSidebarActive.value && !desktopSidebarBusy.value)
+            if (isSideBarTabShow.value)
                 localStorage.setItem(name, value);
         }
     };

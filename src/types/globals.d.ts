@@ -415,7 +415,12 @@ declare global {
             showPreview?: boolean,
             oscPort?: number
         ): Promise<boolean>;
-        SetDesktopFriendsSidebar?(enabled: boolean, autoHide: boolean, side?: '' | 'left' | 'right'): Promise<boolean>;
+        SetDesktopFriendsSidebarWindow?(
+            enabled: boolean,
+            autoHide: boolean,
+            side?: '' | 'left' | 'right',
+            title?: string
+        ): Promise<boolean>;
         GetChatboxDeviceInfo(): Promise<string>;
         FindScreenshotsBySearch(
             searchQuery: string,

@@ -35,7 +35,7 @@
                                     class="rounded-full relative"
                                     variant="ghost"
                                     size="icon-sm"
-                                    @click="isNotificationCenterOpen = !isNotificationCenterOpen">
+                                    @click="toggleNotificationCenter">
                                     <Bell />
                                     <span class="absolute top-1 right-1.25 size-1.5 rounded-full bg-red-500" />
                                 </Button>
@@ -52,7 +52,7 @@
                             class="rounded-full relative"
                             variant="ghost"
                             size="icon-sm"
-                            @click="isNotificationCenterOpen = !isNotificationCenterOpen"
+                            @click="toggleNotificationCenter"
                             @contextmenu.prevent="
                                 toast.info(t('side_panel.notification_center.no_unseen_notifications'))
                             ">
@@ -332,9 +332,9 @@
                 </div>
             </template>
         </TabsUnderline>
-        <NotificationCenterSheet />
+        <NotificationCenterSheet v-if="!desktop" />
         <FavoriteFriendGroupOrderDialog v-model:open="isGroupOrderDialogOpen" />
-        <QuickSearchDialog />
+        <QuickSearchDialog v-if="!desktop" />
     </div>
 </template>
 
@@ -353,7 +353,7 @@
     import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
     import { Field, FieldContent, FieldLabel } from '@/components/ui/field';
     import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-    import { computed, ref, watch } from 'vue';
+    import { computed, inject, ref, watch } from 'vue';
     import { useMagicKeys, whenever } from '@vueuse/core';
     import { Button } from '@/components/ui/button';
     import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -362,6 +362,7 @@
     import { Spinner } from '@/components/ui/spinner';
     import { Switch } from '@/components/ui/switch';
     import { TabsUnderline } from '@/components/ui/tabs';
+    import { portalDocumentKey } from '@/lib/portalDocument';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
     import {
@@ -384,6 +385,9 @@
     import NotificationCenterSheet from './components/NotificationCenterSheet.vue';
     import TrackedNonFriendsSidebar from './components/TrackedNonFriendsSidebar.vue';
     import InactiveFriendsSidebar from './components/InactiveFriendsSidebar.vue';
+
+    const props = defineProps({ desktop: Boolean });
+    const portalDocument = inject(portalDocumentKey, null);
     const { friends, inactiveFriends, isRefreshFriendsLoading, onlineFriendCount } = storeToRefs(useFriendStore());
     const { groupInstances } = storeToRefs(useGroupStore());
     const notificationStore = useNotificationStore();
@@ -397,7 +401,7 @@
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
 
     // Keyboard shortcut: Ctrl+K (Windows) / ⌘K (Mac)
-    const keys = useMagicKeys();
+    const keys = useMagicKeys({ target: portalDocument?.defaultView ?? window });
     whenever(keys['Meta+k'], () => openQuickSearch());
     whenever(keys['Ctrl+k'], () => openQuickSearch());
 
@@ -405,7 +409,17 @@
      *
      */
     function openQuickSearch() {
+        if (props.desktop) void window.AppApi.FocusWindow();
         quickSearchStore.open();
+    }
+
+    function toggleNotificationCenter() {
+        if (props.desktop) {
+            void window.AppApi.FocusWindow();
+            isNotificationCenterOpen.value = true;
+        } else {
+            isNotificationCenterOpen.value = !isNotificationCenterOpen.value;
+        }
     }
 
     /**

@@ -107,6 +107,7 @@ namespace VRCX
                 DownloadHandler = new CustomDownloadHandler(),
                 DialogHandler = new VrWorkspaceDialogHandler(),
                 RequestHandler = new CustomRequestHandler(),
+                LifeSpanHandler = new DesktopFriendsSidebarPopupHandler(this),
                 BrowserSettings =
                 {
                     DefaultEncoding = "UTF-8",
@@ -212,8 +213,6 @@ namespace VRCX
 
         private void MainForm_Resize(object sender, System.EventArgs e)
         {
-            if (desktopFriendsSidebar?.IsActive == true)
-                return;
             if (WindowState != FormWindowState.Minimized)
                 LastWindowStateToRestore = WindowState;
 
@@ -234,8 +233,6 @@ namespace VRCX
 
         private void MainForm_Move(object sender, System.EventArgs e)
         {
-            if (desktopFriendsSidebar?.IsActive == true)
-                return;
             if (WindowState != FormWindowState.Normal)
             {
                 return;
@@ -543,9 +540,8 @@ namespace VRCX
             Show();
             if (WindowState == FormWindowState.Minimized)
             {
-                WindowState = desktopFriendsSidebar?.IsActive == true ? FormWindowState.Normal : LastWindowStateToRestore;
+                WindowState = LastWindowStateToRestore;
             }
-            desktopFriendsSidebar?.Reveal();
             // Focus();
             Activate();
         }

@@ -64,21 +64,27 @@
                     <h2 id="desktop-friends-sidebar-title" class="text-sm font-semibold">
                         {{ t('side_panel.desktop_mode.title') }}
                     </h2>
-                    <p class="mt-1 text-sm text-muted-foreground">
+                    <p id="desktop-friends-sidebar-hint" class="mt-1 text-sm text-muted-foreground">
                         {{ t('side_panel.desktop_mode.hint') }}
                     </p>
-                    <p v-if="!desktopSidebarAvailable" class="mt-2 text-xs text-muted-foreground">
+                    <p
+                        v-if="!desktopSidebarAvailable"
+                        id="desktop-friends-sidebar-unavailable"
+                        class="mt-2 text-xs text-muted-foreground">
                         {{ t('side_panel.desktop_mode.unavailable') }}
                     </p>
                 </div>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    class="ms-auto"
+                <Switch
+                    class="ms-auto mt-1"
+                    :model-value="desktopSidebarActive"
                     :disabled="!desktopSidebarAvailable || desktopSidebarBusy"
-                    @click="desktopSidebar?.open()">
-                    {{ t('side_panel.desktop_mode.enter') }}
-                </Button>
+                    aria-labelledby="desktop-friends-sidebar-title"
+                    :aria-describedby="
+                        desktopSidebarAvailable
+                            ? 'desktop-friends-sidebar-hint'
+                            : 'desktop-friends-sidebar-hint desktop-friends-sidebar-unavailable'
+                    "
+                    @update:model-value="desktopSidebar?.setEnabled($event)" />
             </div>
             <div v-if="desktopSidebarAvailable" class="flex flex-wrap items-center gap-x-5 gap-y-3 border-t px-4 py-3">
                 <div class="flex items-center gap-2" role="group" aria-labelledby="desktop-friends-sidebar-position">
@@ -128,6 +134,7 @@
     const desktopChatbox = useDesktopChatboxStore();
     const shortcutLabel = computed(() => formatDesktopChatboxShortcut(desktopChatbox.settings.shortcut));
     const desktopSidebar = inject(desktopFriendsSidebarKey, null);
+    const desktopSidebarActive = computed(() => desktopSidebar?.active.value === true);
     const desktopSidebarAvailable = computed(() => desktopSidebar?.available.value === true);
     const desktopSidebarBusy = computed(() => desktopSidebar?.busy.value === true);
     const desktopSidebarSide = computed(() => desktopSidebar?.side.value);

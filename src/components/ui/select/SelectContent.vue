@@ -1,4 +1,6 @@
 <script setup>
+    import { inject } from 'vue';
+    import { portalDocumentKey } from '@/lib/portalDocument';
     import { SelectContent, SelectPortal, SelectViewport, useForwardPropsEmits } from 'reka-ui';
     import { cn } from '@/lib/utils';
     import { reactiveOmit } from '@vueuse/core';
@@ -40,10 +42,11 @@
     const delegatedProps = reactiveOmit(props, 'class');
 
     const forwarded = useForwardPropsEmits(delegatedProps, emits);
+    const portalDocument = inject(portalDocumentKey, null);
 </script>
 
 <template>
-    <SelectPortal>
+    <SelectPortal :to="portalDocument?.body">
         <SelectContent
             data-slot="select-content"
             v-bind="{ ...$attrs, ...forwarded }"

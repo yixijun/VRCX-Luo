@@ -13,12 +13,6 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     private readonly Action<string> dockChanged;
     private readonly Timer timer = new() { Interval = 100 };
     private int preferredWidth;
-    private Rectangle mainBounds;
-    private Rectangle mainWorkArea;
-    private FormWindowState mainState;
-    private bool mainTopMost;
-    private bool mainMaximizeBox;
-    private Region mainRegion;
     private Edge dock;
     private Rectangle workArea;
     private bool autoHide;
@@ -27,12 +21,11 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     private long holdUntil;
     private long? outsideSince;
 
-    internal bool IsActive { get; private set; }
-
-    internal DesktopFriendsSidebar(Form window, int preferredWidth, Action<int> rememberWidth, Action<string> dockChanged)
+    internal DesktopFriendsSidebar(Form window, int preferredWidth, Rectangle workArea, Action<int> rememberWidth, Action<string> dockChanged)
     {
         this.window = window;
         this.preferredWidth = preferredWidth > 0 ? preferredWidth : 420;
+        this.workArea = workArea;
         this.rememberWidth = rememberWidth;
         this.dockChanged = dockChanged;
         timer.Tick += (_, _) => UpdatePointer(Cursor.Position, Environment.TickCount64);
@@ -40,45 +33,22 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         window.ResizeEnd += EndMove;
         window.Activated += WindowActivated;
         window.VisibleChanged += WindowVisibilityChanged;
+
+        _ = window.Handle;
+        var width = (int)Math.Min(Math.Max(window.MinimumSize.Width, this.preferredWidth * (long)window.DeviceDpi / 96), workArea.Width);
+        window.Bounds = new Rectangle(workArea.Location, new Size(width, workArea.Height));
     }
 
-    internal void Configure(bool enabled, bool hideAtEdge, string side = "")
+    internal void Configure(bool hideAtEdge, string side)
     {
-        if (!enabled)
-        {
-            if (IsActive) Restore();
-            return;
-        }
-
         autoHide = hideAtEdge;
-        if (IsActive)
-        {
-            Reveal();
-            if (side is "left" or "right")
-            {
-                workArea = Screen.FromHandle(window.Handle).WorkingArea;
-                dock = side == "left" ? Edge.Left : Edge.Right;
-                SnapToEdge();
-            }
-            timer.Enabled = autoHide;
-            return;
-        }
-
-        workArea = Screen.FromHandle(window.Handle).WorkingArea;
-        mainState = window.WindowState == FormWindowState.Maximized ? FormWindowState.Maximized : FormWindowState.Normal;
-        mainBounds = window.WindowState == FormWindowState.Normal ? window.Bounds : window.RestoreBounds;
-        mainWorkArea = Screen.FromRectangle(mainBounds).WorkingArea;
-        mainTopMost = window.TopMost;
-        mainMaximizeBox = window.MaximizeBox;
-        mainRegion = window.Region?.Clone();
-        IsActive = true;
-        window.WindowState = FormWindowState.Normal;
-        window.MaximizeBox = false;
-        window.TopMost = true;
-        dock = side == "left" ? Edge.Left : Edge.Right;
-        var width = (int)Math.Min(Math.Max(window.MinimumSize.Width, preferredWidth * (long)window.DeviceDpi / 96), workArea.Width);
-        window.Bounds = new Rectangle(dock == Edge.Left ? workArea.Left : workArea.Right - width, workArea.Top, width, workArea.Height);
         Reveal();
+        if (side is "left" or "right")
+        {
+            workArea = Screen.FromHandle(window.Handle).WorkingArea;
+            dock = side == "left" ? Edge.Left : Edge.Right;
+            SnapToEdge();
+        }
         timer.Enabled = autoHide;
     }
 
@@ -91,7 +61,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     internal void UpdatePointer(Point pointer, long now)
     {
-        if (!IsActive || !autoHide || !window.Visible || window.WindowState != FormWindowState.Normal || moving)
+        if (!autoHide || !window.Visible || window.WindowState != FormWindowState.Normal || moving)
             return;
 
         var area = Screen.FromHandle(window.Handle).WorkingArea;
@@ -145,14 +115,12 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     private void BeginMove(object sender, EventArgs args)
     {
-        if (!IsActive) return;
         moving = true;
         Reveal();
     }
 
     private void EndMove(object sender, EventArgs args)
     {
-        if (!IsActive) return;
         moving = false;
         workArea = Screen.FromHandle(window.Handle).WorkingArea;
         UpdateDock(DetectEdge(window.Bounds));
@@ -189,30 +157,10 @@ internal sealed class DesktopFriendsSidebar : IDisposable
             Math.Clamp(window.Top, workArea.Top, workArea.Bottom - height), width, height);
     }
 
-    private void Restore()
-    {
-        timer.Stop();
-        Expand();
-        var area = Screen.FromRectangle(mainBounds).WorkingArea;
-        var width = Math.Min(mainBounds.Width, area.Width);
-        var height = Math.Min(mainBounds.Height, area.Height);
-        window.WindowState = FormWindowState.Normal;
-        window.MaximizeBox = mainMaximizeBox;
-        window.Bounds = area == mainWorkArea ? mainBounds : new Rectangle(
-            Math.Clamp(mainBounds.Left, area.Left, area.Right - width),
-            Math.Clamp(mainBounds.Top, area.Top, area.Bottom - height), width, height);
-        window.TopMost = mainTopMost;
-        window.WindowState = mainState;
-        mainRegion?.Dispose();
-        mainRegion = null;
-        IsActive = false;
-        moving = false;
-    }
-
     private void Expand()
     {
         if (!collapsed) return;
-        SetRegion(mainRegion?.Clone());
+        SetRegion(null);
         collapsed = false;
     }
 
@@ -227,12 +175,12 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     private void WindowActivated(object sender, EventArgs args)
     {
-        if (IsActive) Reveal();
+        Reveal();
     }
 
     private void WindowVisibilityChanged(object sender, EventArgs args)
     {
-        if (IsActive) Reveal();
+        Reveal();
     }
 
     public void Dispose()
@@ -242,6 +190,5 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         window.ResizeEnd -= EndMove;
         window.Activated -= WindowActivated;
         window.VisibleChanged -= WindowVisibilityChanged;
-        mainRegion?.Dispose();
     }
 }

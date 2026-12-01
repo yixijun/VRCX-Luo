@@ -10,6 +10,7 @@
     import { inject, onBeforeUnmount, ref, watch } from 'vue';
     import { X } from 'lucide-vue-next';
     import { acquireModalPortalLayer } from '@/lib/modalPortalLayers';
+    import { portalDocumentKey } from '@/lib/portalDocument';
     import { cn } from '@/lib/utils';
     import { reactiveOmit } from '@vueuse/core';
 
@@ -45,7 +46,7 @@
     const injectedOpen = inject(DIALOG_OPEN_INJECTION_KEY, null);
     const open = injectedOpen ?? ref(true);
 
-    const portalLayer = acquireModalPortalLayer();
+    const portalLayer = acquireModalPortalLayer(inject(portalDocumentKey, undefined));
     const portalTo = portalLayer.element;
 
     watch(

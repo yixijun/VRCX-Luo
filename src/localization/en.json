@@ -198,7 +198,7 @@
         "desktop_mode": {
             "title": "Friends sidebar",
             "enter": "Open desktop friends sidebar",
-            "hint": "View friends and group instances in a narrow window that can hide at the screen edge.",
+            "hint": "View friends and group instances in a separate window alongside the main window. The sidebar can hide at the screen edge.",
             "unavailable": "Desktop friends sidebar is unavailable in this window.",
             "restore": "Restore main window",
             "auto_hide": "Auto-hide",

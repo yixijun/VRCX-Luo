@@ -1,4 +1,6 @@
 <script setup>
+    import { inject } from 'vue';
+    import { portalDocumentKey } from '@/lib/portalDocument';
     import { reactiveOmit } from '@vueuse/core';
     import { ContextMenuContent, ContextMenuPortal, useForwardPropsEmits } from 'reka-ui';
     import { cn } from '@/lib/utils';
@@ -38,10 +40,11 @@
     const delegatedProps = reactiveOmit(props, 'class');
 
     const forwarded = useForwardPropsEmits(delegatedProps, emits);
+    const portalDocument = inject(portalDocumentKey, null);
 </script>
 
 <template>
-    <ContextMenuPortal>
+    <ContextMenuPortal :to="portalDocument?.body">
         <ContextMenuContent
             data-slot="context-menu-content"
             v-bind="{ ...$attrs, ...forwarded }"

@@ -4,11 +4,11 @@ namespace VRCX;
 
 public partial class AppApiCef
 {
-    public Task<bool> SetDesktopFriendsSidebar(bool enabled, bool autoHide, string side = "")
+    public Task<bool> SetDesktopFriendsSidebarWindow(bool enabled, bool autoHide, string side = "", string title = "")
     {
         var mainForm = MainForm.Instance;
         return mainForm?.IsHandleCreated == true
-            ? mainForm.InvokeAsync(() => mainForm.ConfigureDesktopFriendsSidebar(enabled, autoHide, side))
+            ? mainForm.InvokeAsync(() => mainForm.ConfigureDesktopFriendsSidebar(enabled, autoHide, side, title))
             : Task.FromResult(false);
     }
 }

@@ -224,30 +224,37 @@ describe('FloatingWindows.vue', () => {
         desktopChatbox.enabled = true;
     });
 
-    test('opens the shared desktop friends sidebar from its floating windows card', async () => {
+    test('toggles the shared desktop friends sidebar from its floating windows card', async () => {
         const desktopSidebar = {
-            available: ref(true), busy: ref(false), autoHide: ref(true), side: ref('right'),
-            open: vi.fn(), setSide: vi.fn(), setAutoHide: vi.fn()
+            available: ref(true), active: ref(false), busy: ref(false), autoHide: ref(true), side: ref('right'),
+            setEnabled: vi.fn(), setSide: vi.fn(), setAutoHide: vi.fn()
         };
         const wrapper = mount(FloatingWindows, {
             global: { provide: { [desktopFriendsSidebarKey]: desktopSidebar } }
         });
         const card = wrapper.get('section[aria-labelledby="desktop-friends-sidebar-title"]');
-        const button = card.get('button');
-        expect(button.text()).toBe('side_panel.desktop_mode.enter');
-        await button.trigger('click');
-        expect(desktopSidebar.open).toHaveBeenCalledOnce();
+        const toggle = card.get('[role="switch"][aria-labelledby="desktop-friends-sidebar-title"]');
+        expect(toggle.attributes('aria-checked')).toBe('false');
+        await toggle.trigger('click');
+        expect(desktopSidebar.setEnabled).toHaveBeenLastCalledWith(true);
+        desktopSidebar.active.value = true;
+        await flushPromises();
+        expect(toggle.attributes('aria-checked')).toBe('true');
+        await toggle.trigger('click');
+        expect(desktopSidebar.setEnabled).toHaveBeenLastCalledWith(false);
         await card.get('[aria-pressed="false"]').trigger('click');
         expect(desktopSidebar.setSide).toHaveBeenCalledWith('left');
-        await card.get('[role="switch"]').trigger('click');
+        await card.get('label [role="switch"]').trigger('click');
         expect(desktopSidebar.setAutoHide).toHaveBeenCalledWith(false);
 
         desktopSidebar.busy.value = true;
         await flushPromises();
-        expect(button.attributes('disabled')).toBeDefined();
+        expect(toggle.attributes('disabled')).toBeDefined();
 
+        desktopSidebar.busy.value = false;
         desktopSidebar.available.value = false;
         await flushPromises();
+        expect(toggle.attributes('disabled')).toBeDefined();
         expect(card.text()).toContain('side_panel.desktop_mode.unavailable');
         wrapper.unmount();
     });

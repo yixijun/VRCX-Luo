@@ -1,4 +1,6 @@
 <script setup>
+    import { inject } from 'vue';
+    import { portalDocumentKey } from '@/lib/portalDocument';
     import { TooltipArrow, TooltipContent, TooltipPortal, useForwardPropsEmits } from 'reka-ui';
     import { cn } from '@/lib/utils';
     import { reactiveOmit } from '@vueuse/core';
@@ -31,10 +33,11 @@
 
     const delegatedProps = reactiveOmit(props, 'class');
     const forwarded = useForwardPropsEmits(delegatedProps, emits);
+    const portalDocument = inject(portalDocumentKey, null);
 </script>
 
 <template>
-    <TooltipPortal>
+    <TooltipPortal :to="portalDocument?.body">
         <TooltipContent
             data-slot="tooltip-content"
             v-bind="{ ...forwarded, ...$attrs }"

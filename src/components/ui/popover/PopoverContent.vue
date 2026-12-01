@@ -1,4 +1,6 @@
 <script setup>
+    import { inject } from 'vue';
+    import { portalDocumentKey } from '@/lib/portalDocument';
     import { PopoverContent, PopoverPortal, useForwardPropsEmits } from 'reka-ui';
     import { cn } from '@/lib/utils';
     import { reactiveOmit } from '@vueuse/core';
@@ -43,10 +45,11 @@
     const delegatedProps = reactiveOmit(props, 'class');
 
     const forwarded = useForwardPropsEmits(delegatedProps, emits);
+    const portalDocument = inject(portalDocumentKey, null);
 </script>
 
 <template>
-    <PopoverPortal>
+    <PopoverPortal :to="portalDocument?.body">
         <PopoverContent
             data-slot="popover-content"
             v-bind="{ ...$attrs, ...forwarded }"

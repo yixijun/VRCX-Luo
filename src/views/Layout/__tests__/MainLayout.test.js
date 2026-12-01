@@ -20,7 +20,7 @@ vi.mock('vue-router', async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
-        useRouter: () => ({ replace: (...a) => mocks.replace(...a), currentRoute: ref({ fullPath: '/feed' }) })
+        useRouter: () => ({ replace: (...a) => mocks.replace(...a) })
     };
 });
 vi.mock('../../../services/watchState', () => ({
@@ -59,7 +59,7 @@ vi.mock('../../../components/ui/sidebar', () => ({
 vi.mock('../../../components/nav-menu/NavMenu.vue', () => ({
     default: {
         setup: () => ({ desktopSidebar: inject(desktopFriendsSidebarKey) }),
-        template: '<button data-testid="desktop-nav" @click="desktopSidebar.open()" />'
+        template: '<button data-testid="desktop-nav" :aria-pressed="desktopSidebar.active.value" @click="desktopSidebar.setEnabled(!desktopSidebar.active.value)" />'
     }
 }));
 vi.mock('../../Sidebar/Sidebar.vue', () => ({
@@ -117,11 +117,16 @@ vi.mock('../../Settings/dialogs/ChangelogDialog.vue', () => ({
 import MainLayout from '../MainLayout.vue';
 
 describe('MainLayout.vue', () => {
-    it('moves the same friends sidebar into desktop mode and back', async () => {
+    it('keeps the main window and its sidebar while the separate sidebar opens and closes', async () => {
         mocks.watchState.isLoggedIn = true;
         const native = vi.fn().mockResolvedValue(true);
+        const popupDocument = document.implementation.createHTMLDocument();
+        const popup = Object.assign(new EventTarget(), {
+            document: popupDocument, closed: false, close: vi.fn()
+        });
         const errorHandler = vi.fn();
-        vi.stubGlobal('AppApi', { SetDesktopFriendsSidebar: native });
+        vi.stubGlobal('AppApi', { SetDesktopFriendsSidebarWindow: native });
+        vi.stubGlobal('open', vi.fn().mockReturnValue(popup));
         const wrapper = mount(MainLayout, {
             attachTo: document.body,
             global: {
@@ -135,20 +140,25 @@ describe('MainLayout.vue', () => {
                 }
             }
         });
+
         try {
-            const sidebar = wrapper.get('[data-testid="friends-sidebar"]').element;
-            const desktopTarget = wrapper.get('#desktop-friends-sidebar-target').element;
-            const mainParent = sidebar.parentElement;
-            await wrapper.get('[data-testid="desktop-nav"]').trigger('click');
+            const originalSidebar = wrapper.get('[data-testid="friends-sidebar"]').element;
+            const toggle = wrapper.get('[data-testid="desktop-nav"]');
+            await toggle.trigger('click');
             await flushPromises();
 
-            expect(native).toHaveBeenLastCalledWith(true, true, 'right');
-            expect(sidebar.parentElement).toBe(desktopTarget);
+            expect(native).toHaveBeenLastCalledWith(true, true, 'right', 'side_panel.desktop_mode.title');
+            expect(toggle.attributes('aria-pressed')).toBe('true');
+            expect(toggle.isVisible()).toBe(true);
+            expect(wrapper.get('[data-testid="friends-sidebar"]').element).toBe(originalSidebar);
+            expect(popupDocument.querySelector('[data-testid="friends-sidebar"]')).not.toBeNull();
 
-            await wrapper.get('[aria-keyshortcuts="Escape"]').trigger('click');
+            popup.dispatchEvent(new Event('pagehide'));
             await flushPromises();
 
-            expect(sidebar.parentElement).toBe(mainParent);
+            expect(toggle.attributes('aria-pressed')).toBe('false');
+            expect(popupDocument.querySelector('[data-testid="friends-sidebar"]')).toBeNull();
+            expect(wrapper.get('[data-testid="friends-sidebar"]').element).toBe(originalSidebar);
             expect(errorHandler).not.toHaveBeenCalled();
         } finally {
             wrapper.unmount();
