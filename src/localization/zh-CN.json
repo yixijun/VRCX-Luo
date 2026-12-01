@@ -679,6 +679,7 @@
             "actions": {
                 "accept": "接受",
                 "accept_and_launch": "接受并启动 VRChat",
+                "view_boop_image": "放大戳一戳图片",
                 "invite": "邀请",
                 "decline": "拒绝",
                 "delete_log": "删除日志",

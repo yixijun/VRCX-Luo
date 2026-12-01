@@ -38,6 +38,9 @@ const mocks = vi.hoisted(() => ({
     instanceStore: {
         cachedInstances: new Map()
     },
+    galleryStore: {
+        showFullscreenImageDialog: vi.fn()
+    },
     showUserDialog: vi.fn(),
     showGroupDialog: vi.fn()
 }));
@@ -57,7 +60,8 @@ vi.mock('../../../../stores', () => ({
     useGroupStore: () => mocks.groupStore,
     useLocationStore: () => mocks.locationStore,
     useGameStore: () => mocks.gameStore,
-    useInstanceStore: () => mocks.instanceStore
+    useInstanceStore: () => mocks.instanceStore,
+    useGalleryStore: () => mocks.galleryStore
 }));
 
 vi.mock('../../../../coordinators/userCoordinator', () => ({
@@ -200,6 +204,7 @@ describe('NotificationItem.vue', () => {
         mocks.userStore.cachedUsers = new Map();
         mocks.friendStore.friends = new Map();
         mocks.instanceStore.cachedInstances = new Map();
+        mocks.galleryStore.showFullscreenImageDialog.mockReset();
     });
 
     test('renders sender and opens user dialog on sender click', async () => {
@@ -263,6 +268,26 @@ describe('NotificationItem.vue', () => {
 
         expect(wrapper.text()).toContain('Splash');
         expect(wrapper.get('[data-testid="boop-emoji-glyph"]').text()).toBe('💦');
+        expect(wrapper.find('[data-testid="boop-emoji-image-button"]').exists()).toBe(false);
+    });
+
+    test.each(['hover-trigger', 'hover-content'])('opens a custom boop image from %s', async (container) => {
+        const imageUrl = 'https://example.com/file/file_11111111-1111-1111-1111-111111111111/1';
+        const wrapper = mount(NotificationItem, {
+            props: {
+                notification: makeNotification({
+                    type: 'boop',
+                    message: 'Alice Booped You!',
+                    imageUrl
+                })
+            }
+        });
+
+        const button = wrapper.get(`[data-testid="${container}"] button[data-testid="boop-emoji-image-button"]`);
+        expect(button.get('img').attributes('src')).toBe(imageUrl);
+        await button.trigger('click');
+
+        expect(mocks.galleryStore.showFullscreenImageDialog).toHaveBeenCalledExactlyOnceWith(imageUrl);
     });
 
     test.each([

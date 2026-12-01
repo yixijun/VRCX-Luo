@@ -53,12 +53,19 @@
                                 :title="boopEmojiLabel">
                                 {{ boopEmojiGlyph }}
                             </span>
-                            <img
+                            <button
                                 v-else-if="boopEmojiImageUrl"
-                                :src="boopEmojiImageUrl"
-                                :alt="boopEmojiLabel"
-                                :title="boopEmojiLabel"
-                                class="size-4 shrink-0 rounded object-contain" />
+                                type="button"
+                                data-testid="boop-emoji-image-button"
+                                class="inline-flex size-5 shrink-0 cursor-zoom-in items-center justify-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                :aria-label="t('view.notification.actions.view_boop_image')"
+                                :title="t('view.notification.actions.view_boop_image')"
+                                @click.stop="showFullscreenImageDialog(boopEmojiImageUrl)">
+                                <img
+                                    :src="boopEmojiImageUrl"
+                                    alt=""
+                                    class="size-4 rounded object-contain" />
+                            </button>
                             <span v-if="boopEmojiLabel" class="ml-1 text-[10px] text-muted-foreground">
                                 {{ boopEmojiLabel }}
                             </span>
@@ -235,12 +242,19 @@
                             :title="boopEmojiLabel">
                             {{ boopEmojiGlyph }}
                         </span>
-                        <img
+                        <button
                             v-else-if="boopEmojiImageUrl"
-                            :src="boopEmojiImageUrl"
-                            :alt="boopEmojiLabel"
-                            :title="boopEmojiLabel"
-                            class="size-5 rounded object-contain" />
+                            type="button"
+                            data-testid="boop-emoji-image-button"
+                            class="inline-flex size-7 cursor-zoom-in items-center justify-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            :aria-label="t('view.notification.actions.view_boop_image')"
+                            :title="t('view.notification.actions.view_boop_image')"
+                            @click.stop="showFullscreenImageDialog(boopEmojiImageUrl)">
+                            <img
+                                :src="boopEmojiImageUrl"
+                                alt=""
+                                class="size-6 rounded object-contain" />
+                        </button>
                         <span v-if="boopEmojiLabel">{{ boopEmojiLabel }}</span>
                     </div>
                 </template>
@@ -310,7 +324,14 @@
 
     import dayjs from 'dayjs';
 
-    import { useGameStore, useGroupStore, useLocationStore, useNotificationStore, useUserStore } from '../../../stores';
+    import {
+        useGalleryStore,
+        useGameStore,
+        useGroupStore,
+        useLocationStore,
+        useNotificationStore,
+        useUserStore
+    } from '../../../stores';
     import { showGroupDialog } from '../../../coordinators/groupCoordinator';
     import { showUserDialog } from '../../../coordinators/userCoordinator';
     import { useInviteChecks } from '../../../composables/useInviteChecks';
@@ -330,6 +351,7 @@
     const userStore = useUserStore();
     const groupStore = useGroupStore();
     const notificationStore = useNotificationStore();
+    const { showFullscreenImageDialog } = useGalleryStore();
     const { lastLocation } = storeToRefs(useLocationStore());
     const { isGameRunning } = storeToRefs(useGameStore());
     const { openNotificationLink, isNotificationExpired } = useNotificationStore();
