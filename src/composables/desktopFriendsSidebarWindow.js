@@ -53,8 +53,8 @@ export function openDesktopFriendsSidebarWindow(title, onClosed) {
             let mirror = mirroredStyles.get(source);
             if (mirror?.signature !== signature) {
                 const clone = targetDocument.importNode(source, true);
-                if (source.tagName === 'LINK') {
-                    clone.href = source.href;
+                if (source instanceof HTMLLinkElement) {
+                    clone.setAttribute('href', source.href);
                     if (firstSync) {
                         initialLinks.add(clone);
                         clone.addEventListener('load', () => styleSettled(clone), { once: true });

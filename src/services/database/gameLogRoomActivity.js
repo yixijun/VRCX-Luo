@@ -31,6 +31,7 @@ export function getCurrentRoomVisit(verifiedRoom, userId) {
 export function collectRecordedRoomVisits(rows, userId) {
     const visits = [];
     let currentSource;
+    /** @type {{location: string, worldName: string, requestedAt: number, joinedAt?: number, displayName?: string} | undefined} */
     let room;
     for (const [source, id, location, payload] of rows) {
         if (source !== currentSource) {
@@ -58,7 +59,7 @@ export function collectRecordedRoomVisits(rows, userId) {
         const roomEnded = type === 'vrc-quit' || type === 'location-destination';
         const selfLeft = type === 'player-left' && playerIdOrWorldName === userId;
         if (!roomEnded && !selfLeft) continue;
-        if (location === room.location && timestamp > room.joinedAt) {
+        if (location === room.location && room.joinedAt !== undefined && timestamp > room.joinedAt) {
             visits.push([
                 `journal:${id}`, dt, 'OnPlayerLeft', room.displayName, location,
                 userId, timestamp - room.joinedAt, room.worldName, room.requestedAt

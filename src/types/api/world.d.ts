@@ -86,6 +86,7 @@ interface WorldSearchResponseItem extends BaseWorld {
 interface GetWorldResponse extends BaseWorld {
     // World detail specific fields
     instances: any[];
+    slimInstances?: { instanceId: string; n_users: number }[];
     occupants: number;
     privateOccupants: number;
     publicOccupants: number;

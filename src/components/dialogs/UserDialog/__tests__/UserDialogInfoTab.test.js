@@ -287,8 +287,10 @@ describe('UserDialogInfoTab.vue', () => {
                 }
             });
 
-            expect(wrapper.text()).toContain('Room Owner');
-            expect(wrapper.findAll('.user-instance-member')).toHaveLength(1);
+            const ownerRows = wrapper.findAll('.user-instance-member--owner');
+            expect(ownerRows).toHaveLength(1);
+            expect(ownerRows[0].text()).toContain('Room Owner');
+            expect(wrapper.findAll('.user-instance-member')).toHaveLength(2);
         });
 
         test('renders info body when instance details are still missing', () => {

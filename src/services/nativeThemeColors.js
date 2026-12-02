@@ -1,3 +1,7 @@
+/**
+ * @param {Record<string, string>} variables
+ * @param {{fallback?: Record<string, string>, background?: string}} [options]
+ */
 export function readNativeThemeColors(
     variables,
     { fallback = {}, background } = {}
@@ -20,7 +24,7 @@ export function readNativeThemeColors(
         for (const [key, variable] of Object.entries(variables)) {
             if (!rootStyle.getPropertyValue(variable).trim()) continue;
             context.clearRect(0, 0, 1, 1);
-            if (theme[background] && key !== background) {
+            if (background && theme[background] && key !== background) {
                 context.fillStyle = theme[background];
                 context.fillRect(0, 0, 1, 1);
             }

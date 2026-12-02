@@ -122,6 +122,7 @@ async function publicWorlds(search, favorites, knownWorlds, assertAccount) {
     }
     const { json } = await worldRequest.getWorlds({
         n: 50,
+        offset: 0,
         ...(search && { search }),
         ...(search
             ? { sort: 'relevance' }

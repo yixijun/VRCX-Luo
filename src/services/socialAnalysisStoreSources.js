@@ -53,13 +53,13 @@ export function analysisStoreSources(account) {
                 }
             }
             const sources = [
-                [favorites.favoriteFriendGroups, favorites.localFriendFavorites],
-                [favorites.favoriteWorldGroups, favorites.localWorldFavorites],
-                [favorites.favoriteAvatarGroups, favorites.localAvatarFavorites]
+                { remote: favorites.favoriteFriendGroups, local: favorites.localFriendFavorites },
+                { remote: favorites.favoriteWorldGroups, local: favorites.localWorldFavorites },
+                { remote: favorites.favoriteAvatarGroups, local: favorites.localAvatarFavorites }
             ];
             return {
                 ready,
-                rows: sources.flatMap(([remote, local], kind) => [
+                rows: sources.flatMap(({ remote, local }, kind) => [
                     ...remote.map((group) => ({
                         key: group.key,
                         label: group.displayName || group.name,

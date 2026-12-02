@@ -143,7 +143,7 @@ export function analysisDataCatalog(mode, { albumOnly = false } = {}) {
 
 export function selectAnalysisData(
     catalog,
-    { datasets: requested, from, through, search, person },
+    { datasets: requested, from, through, search = undefined, person = undefined },
     now = Date.now()
 ) {
     if (

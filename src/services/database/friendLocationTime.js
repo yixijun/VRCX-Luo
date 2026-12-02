@@ -17,14 +17,16 @@ export const friendLocationTime = {
     },
 
     async getFriendLocationTime(userId, location, displayName) {
-        let saved = null;
+        /** @type {[string, number][]} */
+        const savedRows = [];
         await sqliteService.execute(
             (row) => {
-                saved = row;
+                savedRows.push(row);
             },
             `SELECT location, arrival_at FROM ${dbVars.userPrefix}_friend_location_time WHERE user_id = @userId`,
             { '@userId': userId }
         );
+        const [saved] = savedRows;
         // A saved different location invalidates older visits to this room.
         if (saved && saved[0] !== location) return null;
         let arrival = saved?.[0] === location ? Number(saved[1]) : null;

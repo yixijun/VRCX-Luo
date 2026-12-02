@@ -965,7 +965,7 @@ export const useAdvancedSettingsStore = defineStore('AdvancedSettings', () => {
         provider,
         model,
         targetLang,
-        usage,
+        usage = null,
         isTest,
         input,
         output

@@ -17,6 +17,7 @@ export type CreateInstance = (params: {
     ownerId: string;
     roleIds?: string[];
     groupAccessType?: string;
+    canRequestInvite?: boolean;
     queueEnabled?: boolean;
     minimumAvatarPerformance?: 'None' | 'Poor' | 'Medium' | 'Good';
     description?: string;
@@ -26,6 +27,7 @@ export type CreateInstance = (params: {
 }) => Promise<{
     json: any;
     params: any;
+    ref: GetInstanceResponse;
 }>;
 
 export type GetInstanceShortName = (instance: {

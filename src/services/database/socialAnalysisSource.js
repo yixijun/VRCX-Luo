@@ -30,9 +30,10 @@ export async function readAnalysisVisitEvents(account, id, signal, now) {
         signal.throwIfAborted();
         if (!isAnalysisAccountCurrent(account)) throw new Error('account_changed');
     }
-    let visit;
+    /** @type {[string, string, string, string, number|null, string|null][]} */
+    const visits = [];
     assertCurrent();
-    await connection.execute((row) => { visit = row; }, `
+    await connection.execute((row) => visits.push(row), `
         SELECT v.created_at, v.location, v.world_id, v.world_name, v.time, (
             SELECT n.created_at FROM gamelog_location n
             WHERE (n.created_at, n.id) > (v.created_at, v.id)
@@ -40,12 +41,13 @@ export async function readAnalysisVisitEvents(account, id, signal, now) {
         )
         FROM gamelog_location v WHERE v.id = @id`, { '@id': id });
     assertCurrent();
+    const [visit] = visits;
     if (!visit) return null;
     const [startedAt, location, world, worldName, duration, nextAt] = visit;
     if (typeof location !== 'string' || !location.startsWith(`${world}:`)) return null;
     const start = Date.parse(startedAt);
-    const next = Date.parse(nextAt);
-    const end = Number.isFinite(duration) && duration > 0 ? start + duration : null;
+    const next = Date.parse(nextAt || '');
+    const end = duration !== null && Number.isFinite(duration) && duration > 0 ? start + duration : null;
     const through = Math.min(now, end ?? now, Number.isFinite(next) ? next - 1 : now);
     if (!Number.isFinite(start) || through < start) return null;
 
@@ -77,6 +79,7 @@ export async function readSocialAnalysisSource(
     const prefix = computeUserPrefix(account.userId);
     const truncated = [];
     const sourceDates = { '@from': range.from, '@to': range.to };
+    /** @param {Record<string, string>} [params] */
     async function read(name, sql, params = sourceDates, limit = sourceLimit) {
         signal.throwIfAborted();
         if (!isAnalysisAccountCurrent(account))
@@ -134,7 +137,7 @@ export async function readSocialAnalysisSource(
           AND type IN ('Online', 'Offline')
           AND user_id IN (SELECT value FROM json_each(@friendIds))
         ORDER BY created_at DESC, id DESC LIMIT @limit`,
-                  { '@friendIds': selectedFriends }
+                  { ...sourceDates, '@friendIds': selectedFriends }
               )
             : [];
     const favorites = enabled.favorites

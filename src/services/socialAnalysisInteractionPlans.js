@@ -113,9 +113,21 @@ async function setEventFollow(args, { entity, assertActive, groupStore }) {
     };
 }
 
-export const analysisInteractionPlans = new Map([
+/**
+ * @typedef {{
+ *   account: {userId: string},
+ *   entity: (key: string) => {kind: string, id: string, label?: string, ownerId?: string} | null,
+ *   assertActive: () => void,
+ *   groupStore: ReturnType<typeof import('../stores/group').useGroupStore>,
+ *   userStore: ReturnType<typeof import('../stores/user').useUserStore>,
+ *   resolveFriend: (key: string) => {id: string, label: string} | null
+ * }} InteractionContext
+ */
+/** @type {[string, (args: any, context: InteractionContext) => any][]} */
+const interactionPlans = [
     ['propose_update_friend_note', updateFriendNote],
     ['propose_send_boop', sendBoop],
     ['propose_update_status', updateStatus],
     ['propose_set_event_follow', setEventFollow]
-]);
+];
+export const analysisInteractionPlans = new Map(interactionPlans);

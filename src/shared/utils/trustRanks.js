@@ -5,11 +5,11 @@ export const TRUST_RANKS = [
     { tag: 'system_trust_basic', level: 'New User', color: 'basic', order: 2 }
 ];
 
-const rankOrder = new Map([
-    ...TRUST_RANKS.map(({ level, order }) => [level, order]),
-    ['Veteran User', TRUST_RANKS[0].order],
-    ['Visitor', 1]
-]);
+const rankOrder = new Map(
+    TRUST_RANKS.map(({ level, order }) => /** @type {const} */ ([level, order]))
+);
+rankOrder.set('Veteran User', TRUST_RANKS[0].order);
+rankOrder.set('Visitor', 1);
 
 export function getTrustRankOrder(level) {
     return rankOrder.get(level) ?? 0;

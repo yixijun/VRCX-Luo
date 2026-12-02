@@ -19,14 +19,18 @@ import {
 
 async function getSharedPlayEvents(userIds, displayNames, { location = '', all = false } = {}) {
     const events = [];
-    const appendEvent = ([createdAt, userId, time, location, displayName, type, id]) => {
+    /** @param {any[]} row */
+    const appendEvent = (row) => {
+        const [createdAt, userId, time, location, displayName, type, id] = row;
         events.push({ createdAt, userId, time, location, displayName, type, id });
     };
     const byUserIds = 'user_id IN (SELECT value FROM json_each(@userIds))';
     const byUserOrNames = `${byUserIds} OR ((user_id IS NULL OR user_id = '') AND display_name IN (SELECT value FROM json_each(@names)))`;
     let filter = byUserOrNames;
     let legacyFilter = byUserIds;
+    /** @type {Record<string, string>} */
     let args = { '@userIds': JSON.stringify(userIds), '@names': JSON.stringify(displayNames) };
+    /** @type {Record<string, string>} */
     let legacyArgs = { '@userIds': args['@userIds'] };
     if (location || all) {
         filter = location ? 'location = @location' : "user_id <> '' AND user_id <> @ownerId";

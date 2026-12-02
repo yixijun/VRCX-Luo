@@ -24,7 +24,7 @@ export function useDesktopFriendsSidebar(
     const side = ref(validSide(saved?.side) ? saved.side : 'right');
     const busy = ref(false);
     let pending = 0;
-    let queue = Promise.resolve();
+    let queue = Promise.resolve(false);
     let popup = null;
 
     function savePreferences() {
