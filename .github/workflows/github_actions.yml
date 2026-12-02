@@ -445,19 +445,20 @@ jobs:
                   body: |
                       ## VRCX-Luo ${{ needs.set_version.outputs.version }}
 
-                      本版本相对 `2026.10.29` 更新，保留 Luo 定制。
+                      本版本以 GitHub 上一正式版 `2026.11.08` 为对照。
                       完整中文日志：[CHANGELOG.md](https://github.com/yixijun/VRCX-Luo/blob/${{ needs.set_version.outputs.version }}/CHANGELOG.md)
+                      提交差异：[2026.11.08 → ${{ needs.set_version.outputs.version }}](https://github.com/yixijun/VRCX-Luo/compare/2026.11.08...${{ needs.set_version.outputs.version }})
 
                       ### 本版本摘要
 
-                      - 新增扫码登录，以及登录后的 TOTP 密钥管理、验证码预览和主动填充；未登录时填充需按账号手动开启，默认关闭。
-                      - 修复取消验证误报登录成功、连续登录及切换账号时的验证请求干扰。
-                      - 好友动态默认实时更新，浏览旧记录时保留阅读位置；房间活动按钮仅在加入房间后显示。
-                      - 修复离线间隔计入每日游玩时长、无效简介误记清空等记录问题，并移除重复的玩家管理二级菜单。
-                      - 同步 Jirai 与原版 VRCX 的群组管理、模型商城、购买历史、免费物品及媒体功能，并补齐新增功能的简体、繁体中文。
-                      - 商店增加“一键领取免费物品”清单入口，改善货架与商品卡片布局；领取仍需用户确认。
+                      - 新版会自动备份旧库并迁移到独立账号库，保留原数据库。账号备份支持手动创建和定期执行。
+                      - 改善多账号登录、账号切换、好友动态与游戏日志隔离，补齐能确认归属的房间访问和共处历史。
+                      - 新增贴边自动隐藏的独立桌面好友侧栏，支持在侧栏内处理邀请及申请加入，并优化头像加载和滚动响应。
+                      - 新增 OSC Chatbox、桌面快捷聊天和独立翻译设置，补充社交分析、本地 MCP 与账号确认流程。
+                      - 新增本地截图相册、星标和批量 ZIP 导出，优化搜索、收藏和 SteamVR 工作区。
+                      - 个人房主可重命名自己的房间，无需 VRC+。
 
-                      验证方式以 VRChat 服务器允许的方式为准。Windows、Linux 和 macOS 安装包由本次 GitHub Actions 构建。
+                      升级前可先退出 Luo 并备份数据目录。Windows 默认位于 `%APPDATA%\VRCX`。首次启动后登录原常用主账号，应用会自动迁移旧库。
                   files: release_assets/*
                   generate_release_notes: false
                   draft: false
