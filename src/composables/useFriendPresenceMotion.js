@@ -27,21 +27,33 @@ export function useFriendPresenceMotion(getFriends, isEnabled) {
         { immediate: true }
     );
 
-    function animate(element, done, entering) {
+    function animate(element, entering) {
         const time = changed.get(element.dataset.friendId);
         if (
-            !isEnabled() ||
-            window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
             time === undefined ||
             Date.now() - time > 500 ||
+            !isEnabled() ||
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
             !element.animate
         ) {
-            done();
             return;
         }
-        if (!entering) element.inert = true;
+
+        let visual = element;
+        if (!entering) {
+            const parent = element.parentElement;
+            if (!parent) return;
+            // Keep the outgoing pixels while Vue removes the virtual row immediately.
+            visual = element.cloneNode(true);
+            visual.removeAttribute('data-index');
+            visual.removeAttribute('data-friend-id');
+            visual.setAttribute('inert', '');
+            visual.setAttribute('aria-hidden', 'true');
+            parent.append(visual);
+        }
+
         // The virtualizer owns the row transform; animate opacity only.
-        const animation = element.animate(
+        const animation = visual.animate(
             entering
                 ? [{ opacity: 0 }, { opacity: 1 }]
                 : [{ opacity: 1 }, { opacity: 0 }],
@@ -50,7 +62,7 @@ export function useFriendPresenceMotion(getFriends, isEnabled) {
         animations.add(animation);
         const finish = () => {
             animations.delete(animation);
-            done();
+            if (!entering) visual.remove();
         };
         animation.onfinish = finish;
         animation.oncancel = finish;
@@ -63,7 +75,7 @@ export function useFriendPresenceMotion(getFriends, isEnabled) {
     });
 
     return {
-        presenceEnter: (element, done) => animate(element, done, true),
-        presenceLeave: (element, done) => animate(element, done, false)
+        mounted: (element) => animate(element, true),
+        beforeUnmount: (element) => animate(element, false)
     };
 }

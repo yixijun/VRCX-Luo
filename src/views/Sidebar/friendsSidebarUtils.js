@@ -36,7 +36,6 @@ export function buildToggleRow({
  * @param {object} [options] - Additional options
  * @param {boolean} [options.isGroupByInstance] - Whether grouped by instance
  * @param {number} [options.paddingBottom] - Bottom padding
- * @param {object} [options.itemStyle] - Additional style
  * @returns {object} Row object
  */
 export function buildFriendRow(friend, key, options = {}) {
@@ -45,8 +44,7 @@ export function buildFriendRow(friend, key, options = {}) {
         key,
         friend,
         isGroupByInstance: options.isGroupByInstance,
-        paddingBottom: options.paddingBottom,
-        itemStyle: options.itemStyle
+        paddingBottom: options.paddingBottom
     };
 }
 
@@ -84,5 +82,7 @@ export function estimateRowSize(row) {
     if (row.type === 'instance-header') {
         return 26 + (row.paddingBottom || 0);
     }
-    return 52 + (row.paddingBottom || 0);
+    // Avatar rows use a 36px avatar/text block and 6px of padding on each side.
+    const height = row.type === 'friend-item' && !row.friend?.ref ? 36 : 48;
+    return height + (row.paddingBottom || 0);
 }

@@ -2,17 +2,12 @@
     <div class="relative h-full">
         <div ref="scrollViewportRef" class="h-full w-full overflow-auto overflow-x-hidden">
             <div class="px-1.5 py-2.5">
-                <TransitionGroup
-                    tag="div"
-                    class="relative w-full box-border"
-                    :style="virtualContainerStyle"
-                    :css="false"
-                    @enter="presenceEnter"
-                    @leave="presenceLeave">
+                <div class="relative w-full box-border" :style="virtualContainerStyle">
                     <div
                         v-for="item in virtualItems"
                         :key="String(item.virtualItem.key)"
                         v-measure-row
+                        v-friend-presence
                         class="absolute left-0 top-0 w-full box-border"
                         :data-friend-id="item.row?.friend?.id"
                         :data-index="item.virtualItem.index"
@@ -148,14 +143,13 @@
 
                         <template v-else-if="item.row.type === 'friend-item'">
                             <FriendItem v-if="isAccountProjection" :friend="item.row.friend" read-only />
-                            <ContextMenu v-else>
+                            <ContextMenu v-else @update:open="(open) => open && (lastFriendMenuKey = item.row.key)">
                                 <ContextMenuTrigger as-child>
                                     <FriendItem
                                         :friend="item.row.friend"
-                                        :style="item.row.itemStyle"
                                         :is-group-by-instance="item.row.isGroupByInstance" />
                                 </ContextMenuTrigger>
-                                <ContextMenuContent>
+                                <ContextMenuContent v-if="lastFriendMenuKey === item.row.key">
                                     <ContextMenuItem
                                         v-if="item.row.friend.state === 'online'"
                                         @click="handleFriendAction('request', item.row.friend)">
@@ -204,7 +198,7 @@
                             </ContextMenu>
                         </template>
                     </div>
-                </TransitionGroup>
+                </div>
             </div>
         </div>
         <QuickLaunchButton v-if="active" :target="scrollViewportRef" :teleport="false" />
@@ -306,7 +300,7 @@
         sortedFriends
     } = storeToRefs(friendStore);
     const appearanceSettingsStore = useAppearanceSettingsStore();
-    const { presenceEnter, presenceLeave } = useFriendPresenceMotion(
+    const vFriendPresence = useFriendPresenceMotion(
         () => [...onlineFriends.value, ...activeFriends.value, ...offlineFriends.value],
         () => appearanceSettingsStore.animationsEnabled && !accountHub.isMergedView && !accountHub.selectedSecondary
     );
@@ -342,6 +336,8 @@
     const isSidebarGroupByInstanceCollapsed = ref(false);
     const collapsedFavGroups = reactive(new Set());
     const scrollViewportRef = ref(null);
+    // Keep the most recently opened menu mounted so its close animation can finish.
+    const lastFriendMenuKey = ref(null);
 
     loadFriendsGroupStates();
 
@@ -561,8 +557,7 @@
                         rows.push(
                             buildFriendRow(friend, `instance:${groupKey}:${friend?.id ?? idx}`, {
                                 isGroupByInstance: true,
-                                paddingBottom: idx === friendArr.length - 1 ? 5 : undefined,
-                                itemStyle: idx === friendArr.length - 1 ? { marginBottom: '6px' } : undefined
+                                paddingBottom: idx === friendArr.length - 1 ? 11 : undefined
                             })
                         );
                     });

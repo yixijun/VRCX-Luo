@@ -60,21 +60,17 @@ describe('buildFriendRow', () => {
             key: 'friend:usr_123',
             friend,
             isGroupByInstance: undefined,
-            paddingBottom: undefined,
-            itemStyle: undefined
+            paddingBottom: undefined
         });
     });
 
     test('passes options through', () => {
-        const style = { opacity: 0.5 };
         const row = buildFriendRow(friend, 'k', {
             isGroupByInstance: true,
-            paddingBottom: 4,
-            itemStyle: style
+            paddingBottom: 4
         });
         expect(row.isGroupByInstance).toBe(true);
         expect(row.paddingBottom).toBe(4);
-        expect(row.itemStyle).toBe(style);
     });
 
     test('always sets type to friend-item', () => {
@@ -136,10 +132,14 @@ describe('estimateRowSize', () => {
         ).toBe(30);
     });
 
-    test('returns 52 + paddingBottom for any other type (friend-item)', () => {
-        expect(estimateRowSize({ type: 'friend-item' })).toBe(52);
-        expect(estimateRowSize({ type: 'friend-item', paddingBottom: 6 })).toBe(
-            58
-        );
+    test('matches the rendered 48px avatar rows and includes the room spacing', () => {
+        const friend = { id: 'usr_123', ref: {} };
+        expect(estimateRowSize({ type: 'me-item' })).toBe(48);
+        expect(estimateRowSize(buildFriendRow(friend, 'online:usr_123'))).toBe(48);
+        expect(estimateRowSize(buildFriendRow(friend, 'room:usr_123', { paddingBottom: 11 }))).toBe(59);
+    });
+
+    test('estimates the placeholder row separately until the profile loads', () => {
+        expect(estimateRowSize(buildFriendRow({ id: 'usr_123' }, 'offline:usr_123'))).toBe(36);
     });
 });

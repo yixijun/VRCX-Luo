@@ -182,7 +182,10 @@ vi.mock('vue-i18n', () => ({
 }));
 
 vi.mock('../../../../components/ui/context-menu', () => ({
-    ContextMenu: { template: '<div><slot /></div>' },
+    ContextMenu: {
+        emits: ['update:open'],
+        template: '<div @contextmenu="$emit(\'update:open\', true)"><slot /></div>'
+    },
     ContextMenuTrigger: { template: '<div><slot /></div>' },
     ContextMenuContent: { template: '<div><slot /></div>' },
     ContextMenuItem: {
@@ -360,6 +363,24 @@ describe('FriendsSidebar.vue', () => {
         } finally {
             wrapper.unmount();
             mocks.friendStore.offlineFriends = previousOffline;
+        }
+    });
+
+    test('creates a friend action menu only when its row opens it', async () => {
+        const previousOnline = mocks.friendStore.onlineFriends.value;
+        mocks.friendStore.onlineFriends.value = [makeFriend('usr_menu', 'online')];
+        const wrapper = mount(FriendsSidebar);
+
+        try {
+            await flushPromises();
+            const row = wrapper.get('[data-friend-id="usr_menu"]');
+            expect(row.text()).not.toContain('dialog.user.actions.request_invite');
+
+            await row.get('[data-testid="friend-item"]').trigger('contextmenu');
+            expect(row.text()).toContain('dialog.user.actions.request_invite');
+        } finally {
+            wrapper.unmount();
+            mocks.friendStore.onlineFriends.value = previousOnline;
         }
     });
 
