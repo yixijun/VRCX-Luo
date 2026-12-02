@@ -550,11 +550,12 @@
         if (!resolvedInstanceLocation.value || !props.instance || Object.keys(props.instance).length === 0) return;
 
         instanceInfoState.isValidInstance = true;
-        if (props.instance.ownerId === userStore.currentUser.id) {
+        const ownerId = props.instance.ownerId;
+        if (ownerId && ownerId === userStore.currentUser.id) {
             instanceInfoState.canCloseInstance = true;
-            instanceInfoState.canRenameInstance = userStore.isLocalUserVrcPlusSupporter;
-        } else if (props.instance.ownerId?.startsWith('grp_')) {
-            const group = groupStore.cachedGroups.get(props.instance.ownerId);
+            instanceInfoState.canRenameInstance = true;
+        } else if (ownerId?.startsWith('grp_')) {
+            const group = groupStore.cachedGroups.get(ownerId);
             instanceInfoState.canCloseInstance = hasGroupPermission(group, 'group-instance-moderate');
             instanceInfoState.canRenameInstance = hasGroupPermission(group, 'group-instance-manage');
             instanceInfoState.canSendAnnouncement =
@@ -658,7 +659,15 @@
 
     watch(() => resolvedLastJoinLocation.value, parseLastJoin, { immediate: true });
     watch(() => props.currentlocation, parseLastJoin);
-    watch([resolvedInstanceLocation, () => props.instance, () => props.friendcount], parseInstanceInfo, {
-        immediate: true
-    });
+    watch(
+        [
+            resolvedInstanceLocation,
+            () => props.instance,
+            () => props.instance?.ownerId,
+            () => props.friendcount,
+            () => userStore.currentUser.id
+        ],
+        parseInstanceInfo,
+        { immediate: true }
+    );
 </script>

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 
 const mocks = vi.hoisted(() => ({
@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
     })),
     hasGroupPermission: vi.fn(() => false),
     formatDateFilter: vi.fn(() => 'formatted-date'),
+    getInstance: vi.fn().mockResolvedValue({}),
+    updateInstance: vi.fn().mockResolvedValue({}),
     selfInvite: vi.fn(() => Promise.resolve({})),
     closeInstance: vi.fn(() =>
         Promise.resolve({ json: { id: 'inst_closed' } })
@@ -22,6 +24,7 @@ const mocks = vi.hoisted(() => ({
     showLaunchDialog: vi.fn(),
     tryOpenInstanceInVrc: vi.fn(),
     modalConfirm: vi.fn(() => Promise.resolve({ ok: true })),
+    modalPrompt: vi.fn(),
     instanceJoinHistory: { value: new Map() },
     canOpenInstanceInGame: false,
     isOpeningInstance: false,
@@ -66,7 +69,8 @@ vi.mock('../../stores', () => ({
         lastLocation: mocks.lastLocation
     }),
     useUserStore: () => ({
-        currentUser: mocks.currentUser
+        currentUser: mocks.currentUser,
+        isLocalUserVrcPlusSupporter: false
     }),
     useGroupStore: () => ({
         cachedGroups: mocks.cachedGroups
@@ -76,7 +80,8 @@ vi.mock('../../stores', () => ({
         applyInstance: (...args) => mocks.applyInstance(...args)
     }),
     useModalStore: () => ({
-        confirm: (...args) => mocks.modalConfirm(...args)
+        confirm: (...args) => mocks.modalConfirm(...args),
+        prompt: (...args) => mocks.modalPrompt(...args)
     }),
     useLaunchStore: () => ({
         isOpeningInstance: mocks.isOpeningInstance,
@@ -102,6 +107,8 @@ vi.mock('../../shared/utils', () => ({
 
 vi.mock('../../api', () => ({
     instanceRequest: {
+        getInstance: (...args) => mocks.getInstance(...args),
+        updateInstance: (...args) => mocks.updateInstance(...args),
         selfInvite: (...args) => mocks.selfInvite(...args)
     },
     miscRequest: {
@@ -127,6 +134,7 @@ vi.mock('lucide-vue-next', () => ({
     LogIn: { template: '<i data-testid="icon-login" />' },
     Mail: { template: '<i data-testid="icon-mail" />' },
     MapPin: { template: '<i data-testid="icon-map" />' },
+    Pencil: { template: '<i />' },
     PowerIcon: { template: '<i data-testid="icon-power" />' },
     RefreshCw: { template: '<i data-testid="icon-refresh" />' },
     IdCard: { template: '<i data-testid="icon-id-card" />' },
@@ -196,6 +204,9 @@ describe('InstanceActionBar.vue', () => {
             tag: 'wrld_1:inst_1'
         });
         mocks.hasGroupPermission.mockReturnValue(false);
+        mocks.getInstance.mockClear();
+        mocks.updateInstance.mockClear();
+        mocks.modalPrompt.mockReset();
         mocks.selfInvite.mockClear();
         mocks.closeInstance.mockClear();
         mocks.showUserDialog.mockClear();
@@ -363,6 +374,43 @@ describe('InstanceActionBar.vue', () => {
         });
 
         expect(wrapper.findAll('[data-testid="btn"]')).toHaveLength(0);
+    });
+
+    it('lets a personal room owner without VRC+ rename and refresh the room', async () => {
+        mocks.modalPrompt.mockResolvedValue({ ok: true, value: ' New name ' });
+        const wrapper = mountBar({
+            instance: { ownerId: 'usr_me', displayName: 'Old name' }
+        });
+
+        await wrapper.get('button[title="dialog.user.info.rename_instance"]').trigger('click');
+        await flushPromises();
+
+        expect(mocks.modalPrompt).toHaveBeenCalledWith(expect.objectContaining({ inputValue: 'Old name' }));
+        expect(mocks.updateInstance).toHaveBeenCalledExactlyOnceWith({
+            location: 'wrld_base:111',
+            displayName: 'New name'
+        });
+        expect(mocks.getInstance).toHaveBeenCalledExactlyOnceWith({
+            worldId: 'wrld_1',
+            instanceId: 'inst_1'
+        });
+    });
+
+    it('requires ownership or group instance management permission to show rename', async () => {
+        const selector = 'button[title="dialog.user.info.rename_instance"]';
+        const wrapper = mountBar({ instance: { ownerId: 'usr_other' } });
+        expect(wrapper.find(selector).exists()).toBe(false);
+
+        const group = { id: 'grp_owner' };
+        mocks.cachedGroups.set(group.id, group);
+        await wrapper.setProps({ instance: { ownerId: group.id } });
+        expect(wrapper.find(selector).exists()).toBe(false);
+
+        mocks.hasGroupPermission.mockImplementation(
+            (candidate, permission) => candidate === group && permission === 'group-instance-manage'
+        );
+        await wrapper.setProps({ instance: { ownerId: group.id } });
+        expect(wrapper.find(selector).exists()).toBe(true);
     });
 
     it('hides the action cluster when showButtons is disabled', () => {
