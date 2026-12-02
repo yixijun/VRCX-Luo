@@ -13,11 +13,15 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     private readonly Action<string> dockChanged;
     private readonly Timer timer = new() { Interval = 100 };
     private readonly Timer expandTimer = new() { Interval = 15 };
+    private readonly Timer dragTimer = new() { Interval = 15 };
     private int preferredWidth;
     private Edge dock;
     private Rectangle workArea;
     private bool autoHide;
-    private bool moving;
+    private string dragMode;
+    private Rectangle dragBounds;
+    private Point dragOrigin;
+    private Rectangle? clip;
     private bool collapsed;
     private bool animate = true;
     private bool keepOpen;
@@ -34,8 +38,8 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         this.dockChanged = dockChanged;
         timer.Tick += (_, _) => UpdatePointer(Cursor.Position, Environment.TickCount64);
         expandTimer.Tick += (_, _) => UpdateExpansion();
-        window.ResizeBegin += BeginMove;
-        window.ResizeEnd += EndMove;
+        dragTimer.Tick += (_, _) => UpdateDrag();
+        window.SizeChanged += WindowSizeChanged;
         window.Activated += WindowActivated;
         window.VisibleChanged += WindowVisibilityChanged;
 
@@ -48,8 +52,10 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     {
         keepOpen = holdOpen;
         animate = motion;
-        if (holdOpen || !motion)
+        if (holdOpen)
             Reveal();
+        else if (!motion && expandTimer.Enabled)
+            Expand();
     }
 
     internal void Configure(bool hideAtEdge, string side)
@@ -74,7 +80,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     internal void UpdatePointer(Point pointer, long now)
     {
-        if (!autoHide || !window.Visible || window.WindowState != FormWindowState.Normal || moving || keepOpen)
+        if (!autoHide || !window.Visible || window.WindowState != FormWindowState.Normal || dragTimer.Enabled || keepOpen)
             return;
 
         var area = Screen.FromHandle(window.Handle).WorkingArea;
@@ -98,17 +104,7 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         if (collapsed)
         {
             if (EdgeStrip(bounds).Contains(pointer))
-            {
-                if (animate && SystemInformation.IsMenuAnimationEnabled)
-                {
-                    expandStarted = now;
-                    collapsed = false;
-                    expandTimer.Start();
-                }
-                else
-                    Expand();
-                holdUntil = now + 600;
-            }
+                StartExpansion(now);
             return;
         }
         if (bounds.Contains(pointer) || now < holdUntil)
@@ -131,15 +127,45 @@ internal sealed class DesktopFriendsSidebar : IDisposable
         return new Rectangle(x, bounds.Top, width, bounds.Height);
     }
 
-    private void BeginMove(object sender, EventArgs args)
+    internal void BeginPointerDrag(string mode)
     {
-        moving = true;
+        if (mode is not ("move" or "left" or "right") || (Control.MouseButtons & MouseButtons.Left) == 0)
+            return;
+
         Reveal();
+        dragMode = mode;
+        dragOrigin = Cursor.Position;
+        dragBounds = window.Bounds;
+        dragTimer.Start();
     }
 
-    private void EndMove(object sender, EventArgs args)
+    private void UpdateDrag()
     {
-        moving = false;
+        if ((Control.MouseButtons & MouseButtons.Left) == 0)
+        {
+            EndDrag();
+            return;
+        }
+
+        var pointer = Cursor.Position;
+        var dx = pointer.X - dragOrigin.X;
+        if (dragMode == "move")
+        {
+            window.Location = new Point(dragBounds.Left + dx, dragBounds.Top + pointer.Y - dragOrigin.Y);
+            return;
+        }
+
+        var fromLeft = dragMode == "left";
+        var limit = fromLeft ? dragBounds.Right - workArea.Left : workArea.Right - dragBounds.Left;
+        var minimum = window.MinimumSize.Width;
+        var width = Math.Clamp(dragBounds.Width + (fromLeft ? -dx : dx), minimum, Math.Max(minimum, limit));
+        window.Bounds = new Rectangle(fromLeft ? dragBounds.Right - width : dragBounds.Left,
+            dragBounds.Top, width, dragBounds.Height);
+    }
+
+    private void EndDrag()
+    {
+        dragTimer.Stop();
         workArea = Screen.FromHandle(window.Handle).WorkingArea;
         UpdateDock(DetectEdge(window.Bounds));
         if (dock != Edge.None) SnapToEdge();
@@ -179,8 +205,24 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     {
         if (!collapsed && !expandTimer.Enabled) return;
         expandTimer.Stop();
-        SetRegion(null);
         collapsed = false;
+        ClipWidth(window.Width);
+    }
+
+    private void StartExpansion(long now)
+    {
+        outsideSince = null;
+        holdUntil = now + 600;
+        if (animate && SystemInformation.IsMenuAnimationEnabled)
+        {
+            expandStarted = now;
+            collapsed = false;
+            expandTimer.Start();
+        }
+        else
+        {
+            Expand();
+        }
     }
 
     private void UpdateExpansion()
@@ -201,13 +243,11 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     private void ClipWidth(int width)
     {
         var x = dock == Edge.Left ? 0 : window.Width - width;
-        SetRegion(new Region(new Rectangle(x, 0, width, window.Height)));
-    }
-
-    private void SetRegion(Region region)
-    {
+        var bounds = new Rectangle(x, 0, width, window.Height);
+        if (clip == bounds) return;
         var previous = window.Region;
-        window.Region = region;
+        window.Region = new Region(bounds);
+        clip = bounds;
         previous?.Dispose();
     }
 
@@ -215,7 +255,22 @@ internal sealed class DesktopFriendsSidebar : IDisposable
 
     private void WindowActivated(object sender, EventArgs args)
     {
-        Reveal();
+        var now = Environment.TickCount64;
+        if (collapsed)
+            StartExpansion(now);
+        else
+        {
+            outsideSince = null;
+            holdUntil = now + 1000;
+        }
+    }
+
+    private void WindowSizeChanged(object sender, EventArgs args)
+    {
+        if (expandTimer.Enabled)
+            Expand();
+        else if (clip.HasValue)
+            ClipWidth(collapsed ? EdgeStrip(window.Bounds).Width : window.Width);
     }
 
     private void WindowVisibilityChanged(object sender, EventArgs args)
@@ -227,8 +282,8 @@ internal sealed class DesktopFriendsSidebar : IDisposable
     {
         timer.Dispose();
         expandTimer.Dispose();
-        window.ResizeBegin -= BeginMove;
-        window.ResizeEnd -= EndMove;
+        dragTimer.Dispose();
+        window.SizeChanged -= WindowSizeChanged;
         window.Activated -= WindowActivated;
         window.VisibleChanged -= WindowVisibilityChanged;
     }

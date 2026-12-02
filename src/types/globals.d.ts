@@ -422,6 +422,7 @@ declare global {
             title?: string
         ): Promise<boolean>;
         SetDesktopFriendsSidebarPresentation?(keepOpen: boolean, animate: boolean): Promise<void>;
+        BeginDesktopFriendsSidebarDrag?(edge: 'move' | 'left' | 'right'): Promise<void>;
         GetChatboxDeviceInfo(): Promise<string>;
         FindScreenshotsBySearch(
             searchQuery: string,

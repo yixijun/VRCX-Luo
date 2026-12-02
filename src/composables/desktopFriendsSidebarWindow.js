@@ -20,28 +20,74 @@ export function openDesktopFriendsSidebarWindow(title, onClosed) {
             if (value === null) targetDocument.documentElement.removeAttribute(name);
             else targetDocument.documentElement.setAttribute(name, value);
         }
+        targetDocument.body.style.backgroundColor = window.getComputedStyle(document.body).backgroundColor;
     }
 
-    let styles = [];
+    const mirroredStyles = new Map();
+    const initialLinks = new Set();
+    let firstSync = true;
+    let revealTimer;
+
+    function reveal() {
+        root.style.visibility = '';
+        window.clearTimeout(revealTimer);
+    }
+
+    function styleSettled(link) {
+        if (initialLinks.delete(link) && !initialLinks.size && !firstSync) reveal();
+    }
+
     function syncStyles() {
-        for (const style of styles) style.remove();
-        styles = Array.from(document.head.querySelectorAll('link[rel="stylesheet"], style'),
-            (node) => targetDocument.importNode(node, true)
-        );
-        targetDocument.head.append(...styles);
+        const sources = new Set(document.head.querySelectorAll('link[rel="stylesheet"], style'));
+        for (const [source, { clone }] of mirroredStyles) {
+            if (!sources.has(source)) {
+                clone.remove();
+                styleSettled(clone);
+                mirroredStyles.delete(source);
+            }
+        }
+
+        let previous = base;
+        for (const source of sources) {
+            const signature = source.outerHTML;
+            let mirror = mirroredStyles.get(source);
+            if (mirror?.signature !== signature) {
+                const clone = targetDocument.importNode(source, true);
+                if (source.tagName === 'LINK') {
+                    clone.href = source.href;
+                    if (firstSync) {
+                        initialLinks.add(clone);
+                        clone.addEventListener('load', () => styleSettled(clone), { once: true });
+                        clone.addEventListener('error', () => styleSettled(clone), { once: true });
+                    }
+                }
+                mirror?.clone.remove();
+                if (mirror) styleSettled(mirror.clone);
+                mirror = { signature, clone };
+                mirroredStyles.set(source, mirror);
+            }
+            if (previous.nextSibling !== mirror.clone) previous.after(mirror.clone);
+            previous = mirror.clone;
+        }
     }
     syncTheme();
     syncStyles();
+    firstSync = false;
+    if (initialLinks.size) {
+        root.style.visibility = 'hidden';
+        revealTimer = window.setTimeout(reveal, 2500);
+    }
 
     const themeObserver = new MutationObserver(syncTheme);
     const styleObserver = new MutationObserver(syncStyles);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'lang', 'dir'] });
-    styleObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
+    styleObserver.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
 
     function release() {
         themeObserver.disconnect();
         styleObserver.disconnect();
         popup.removeEventListener('pagehide', handlePageHide);
+        window.clearTimeout(revealTimer);
         window.clearInterval(checkClosed);
     }
 

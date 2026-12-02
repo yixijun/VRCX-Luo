@@ -19,4 +19,12 @@ public partial class AppApiCef
             ? mainForm.InvokeAsync(() => mainForm.SetDesktopFriendsSidebarPresentation(keepOpen, animate))
             : Task.CompletedTask;
     }
+
+    public Task BeginDesktopFriendsSidebarDrag(string edge)
+    {
+        var mainForm = MainForm.Instance;
+        return mainForm?.IsHandleCreated == true
+            ? mainForm.InvokeAsync(() => mainForm.BeginDesktopFriendsSidebarDrag(edge))
+            : Task.CompletedTask;
+    }
 }

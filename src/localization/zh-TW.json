@@ -189,6 +189,8 @@
             "position": "停駐位置",
             "dock_left": "停駐左側",
             "dock_right": "停駐右側",
+            "move_window": "拖動側欄",
+            "close_window": "關閉側欄",
             "action_failed": "操作失敗，請重試。",
             "boop_sent": "已傳送戳一戳。",
             "failed": "無法切換桌面好友側欄。"

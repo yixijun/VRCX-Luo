@@ -205,6 +205,8 @@
             "position": "Dock position",
             "dock_left": "Dock left",
             "dock_right": "Dock right",
+            "move_window": "Move sidebar",
+            "close_window": "Close sidebar",
             "action_failed": "The action could not be completed.",
             "boop_sent": "Boop sent.",
             "failed": "Could not change desktop sidebar mode."

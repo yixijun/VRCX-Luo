@@ -1,5 +1,32 @@
 <template>
-    <Sidebar desktop />
+    <div class="relative flex h-full min-h-0 flex-col overflow-hidden">
+        <div class="flex h-7 shrink-0 items-center gap-1 px-2">
+            <div
+                class="flex h-full flex-1 cursor-move touch-none select-none items-center justify-center text-muted-foreground"
+                :title="t('side_panel.desktop_mode.move_window')"
+                @pointerdown.left.prevent="beginDrag('move')">
+                <GripHorizontal class="size-4" aria-hidden="true" />
+            </div>
+            <Button
+                variant="ghost"
+                size="icon-sm"
+                class="size-6"
+                :aria-label="t('side_panel.desktop_mode.close_window')"
+                :title="t('side_panel.desktop_mode.close_window')"
+                @click="portalDocument.defaultView?.close()">
+                <X aria-hidden="true" />
+            </Button>
+        </div>
+        <Sidebar desktop class="min-h-0 !flex-1 !h-auto" />
+        <div
+            aria-hidden="true"
+            class="absolute inset-y-0 left-0 z-10 w-1 cursor-ew-resize touch-none select-none"
+            @pointerdown.left.prevent="beginDrag('left')" />
+        <div
+            aria-hidden="true"
+            class="absolute inset-y-0 right-0 z-10 w-1 cursor-ew-resize touch-none select-none"
+            @pointerdown.left.prevent="beginDrag('right')" />
+    </div>
     <Dialog v-if="confirmation" :open="true" @update:open="handleConfirmationOpen">
         <DialogContent :show-close-button="!sending">
             <DialogHeader>
@@ -28,6 +55,7 @@
     import { nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
     import { useI18n } from 'vue-i18n';
     import { useMediaQuery } from '@vueuse/core';
+    import { GripHorizontal, X } from 'lucide-vue-next';
     import { Button } from '@/components/ui/button';
     import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { Toaster } from '@/components/ui/sonner';
@@ -51,7 +79,8 @@
     const boopDialog = ref({ visible: false, userId: '', displayName: '' });
     const launchDialog = ref({ visible: false, loading: false, tag: '', shortName: null });
 
-    provide(portalDocumentKey, props.target.ownerDocument);
+    const portalDocument = props.target.ownerDocument;
+    provide(portalDocumentKey, portalDocument);
     provide(desktopFriendActionsKey, {
         confirm(title, name, run) {
             if (sending.value) return;
@@ -70,6 +99,10 @@
 
     function setPresentation(keepOpen, animate) {
         window.AppApi?.SetDesktopFriendsSidebarPresentation?.(keepOpen, animate)?.catch(() => {});
+    }
+
+    function beginDrag(edge) {
+        window.AppApi?.BeginDesktopFriendsSidebarDrag?.(edge)?.catch(() => {});
     }
 
     watch(

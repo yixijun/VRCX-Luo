@@ -15,7 +15,7 @@ vi.mock('../Sidebar.vue', () => ({
             const actions = inject(desktopFriendActionsKey);
             return { open: () => actions.confirm('Request invite', 'Test friend', mocks.send) };
         },
-        template: '<button @click="open">Open actions</button>'
+        template: '<button data-testid="open-actions" @click="open">Open actions</button>'
     }
 }));
 vi.mock('@/components/dialogs/SendBoopDialog.vue', () => ({ default: { template: '<span />' } }));
@@ -33,7 +33,7 @@ it('confirms a friend action in the popup document and holds the window open whi
     const wrapper = mount(DesktopFriendsSidebarContent, { props: { target }, attachTo: target });
 
     try {
-        await wrapper.get('button').trigger('click');
+        await wrapper.get('[data-testid="open-actions"]').trigger('click');
         await flushPromises();
         expect(mocks.send).not.toHaveBeenCalled();
         expect(configure).toHaveBeenLastCalledWith(true, true);

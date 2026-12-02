@@ -25,6 +25,8 @@ public partial class MainForm
         sidebarDock?.SetPresentation(keepOpen, animate);
     }
 
+    internal void BeginDesktopFriendsSidebarDrag(string edge) => sidebarDock?.BeginPointerDrag(edge);
+
     internal bool ConfigureDesktopFriendsSidebar(bool enabled, bool autoHide, string side, string title)
     {
         sidebarAutoHide = autoHide;
@@ -45,6 +47,7 @@ public partial class MainForm
             Text = sidebarTitle,
             Icon = Icon,
             ShowInTaskbar = false,
+            FormBorderStyle = FormBorderStyle.None,
             StartPosition = FormStartPosition.Manual,
             Location = area.Location,
             MinimumSize = new Size(270, 200),
