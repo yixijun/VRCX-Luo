@@ -359,7 +359,27 @@ describe('FriendsSidebar.vue', () => {
 
             expect(wrapper.text()).toContain('usr_appended');
             expect(mocks.measureRows).not.toHaveBeenCalled();
-            expect(mocks.measureRow.mock.calls.map(([row]) => row?.dataset.friendId)).toEqual(['usr_appended']);
+            expect(mocks.measureRow).not.toHaveBeenCalled();
+        } finally {
+            wrapper.unmount();
+            mocks.friendStore.offlineFriends = previousOffline;
+        }
+    });
+
+    test('measures unresolved profiles and stops measuring after the profile loads', async () => {
+        const previousOffline = mocks.friendStore.offlineFriends;
+        const offline = { ...makeFriend('usr_loading', 'offline'), state: 'offline' };
+        mocks.friendStore.offlineFriends = shallowRef([{ ...offline, ref: null }]);
+        const wrapper = mount(FriendsSidebar);
+
+        try {
+            await flushPromises();
+            expect(mocks.measureRow.mock.calls.some(([row]) => row?.dataset.friendId === offline.id)).toBe(true);
+            mocks.measureRow.mockClear();
+
+            mocks.friendStore.offlineFriends.value = [offline];
+            await flushPromises();
+            expect(mocks.measureRow.mock.calls.map(([row]) => row)).toEqual([null]);
         } finally {
             wrapper.unmount();
             mocks.friendStore.offlineFriends = previousOffline;

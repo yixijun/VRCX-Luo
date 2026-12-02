@@ -6,7 +6,7 @@
                     <div
                         v-for="item in virtualItems"
                         :key="String(item.virtualItem.key)"
-                        v-measure-row
+                        v-measure-row="!hasFixedRowHeight(item.row)"
                         v-friend-presence
                         class="absolute left-0 top-0 w-full box-border"
                         :data-friend-id="item.row?.friend?.id"
@@ -228,7 +228,7 @@
     import { storeToRefs } from 'pinia';
     import { toast } from 'vue-sonner';
     import { useI18n } from 'vue-i18n';
-    import { useVirtualizer } from '@tanstack/vue-virtual';
+    import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual';
     import {
         ContextMenu,
         ContextMenuCheckboxItem,
@@ -723,13 +723,30 @@
         return rows;
     });
 
+    function hasFixedRowHeight(row) {
+        return row.type === 'me-item' || (row.type === 'friend-item' && Boolean(row.friend?.ref));
+    }
+
     const virtualRowKeys = computed((previous) => {
-        const keys = virtualRows.value.map((row) => row.key);
+        // A loaded profile uses its known height instead of the placeholder's measured height.
+        const keys = virtualRows.value.map((row) =>
+            row.type === 'friend-item' && !hasFixedRowHeight(row) ? `placeholder:${row.key}` : row.key
+        );
         if (previous?.length === keys.length && keys.every((key, index) => key === previous[index])) {
             return previous;
         }
         return keys;
     });
+
+    let previousRangeStart = null;
+    function extractSidebarRange(range) {
+        const visibleRows = range.endIndex - range.startIndex + 1;
+        const jumped =
+            previousRangeStart !== null && Math.abs(range.startIndex - previousRangeStart) >= visibleRows * 0.75;
+        previousRangeStart = range.startIndex;
+        // A large jump already uses up the usual buffer. Mount visible rows first.
+        return defaultRangeExtractor(jumped ? { ...range, overscan: 2 } : range);
+    }
 
     const virtualizer = useVirtualizer(computed(() => {
         const keys = virtualRowKeys.value;
@@ -738,15 +755,19 @@
             getScrollElement: () => scrollViewportRef.value,
             estimateSize: (index) => estimateRowSize(virtualRows.value[index]),
             getItemKey: (index) => keys[index] ?? index,
+            rangeExtractor: extractSidebarRange,
             overscan: 6
         };
     }));
 
-    // The virtualizer observes actual size changes after registration. A
-    // function ref would also read the row's height on every content update.
+    // Only headers and unresolved profiles need ResizeObserver during scrolling.
     const vMeasureRow = {
-        mounted: (element) => virtualizer.value.measureElement(element),
-        unmounted: () => virtualizer.value.measureElement(null)
+        mounted(element, { value }) {
+            if (value) virtualizer.value.measureElement(element);
+        },
+        unmounted(_element, { value }) {
+            if (value) virtualizer.value.measureElement(null);
+        }
     };
 
     const virtualItems = computed(() => {
@@ -768,6 +789,7 @@
         const paddingBottom = item?.row?.paddingBottom;
         return {
             transform: `translateY(${item.virtualItem.start}px)`,
+            height: hasFixedRowHeight(item.row) ? `${item.virtualItem.size}px` : undefined,
             ...(paddingBottom ? { paddingBottom: `${paddingBottom}px` } : {})
         };
     };
