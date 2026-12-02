@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { nextTick, shallowRef } from 'vue';
 
 const mocks = vi.hoisted(() => ({
     hub: { selectedSecondary: undefined, isMergedView: false },
@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
         stopFollow: vi.fn(),
         openDialog: vi.fn()
     },
+    measureRows: vi.fn(),
+    measureRow: vi.fn(),
     friendStore: {
         allFavoriteOnlineFriends: { value: [] },
         allFavoriteFriendIds: { value: new Set() },
@@ -112,8 +114,8 @@ vi.mock('@tanstack/vue-virtual', () => ({
                 }));
             },
             getTotalSize: () => optionsRef.value.count * 52,
-            measure: vi.fn(),
-            measureElement: vi.fn()
+            measure: mocks.measureRows,
+            measureElement: mocks.measureRow
         }
     })
 }));
@@ -333,6 +335,32 @@ describe('FriendsSidebar.vue', () => {
             'usr_recent',
             'usr_old'
         ]);
+    });
+
+    test('keeps existing row measurements when a friend is appended', async () => {
+        const previousOffline = mocks.friendStore.offlineFriends;
+        const existing = makeFriend('usr_existing', 'offline');
+        existing.state = 'offline';
+        mocks.friendStore.offlineFriends = shallowRef([existing]);
+        const wrapper = mount(FriendsSidebar);
+
+        try {
+            await flushPromises();
+            mocks.measureRows.mockClear();
+            mocks.measureRow.mockClear();
+
+            const appended = makeFriend('usr_appended', 'offline');
+            appended.state = 'offline';
+            mocks.friendStore.offlineFriends.value = [existing, appended];
+            await flushPromises();
+
+            expect(wrapper.text()).toContain('usr_appended');
+            expect(mocks.measureRows).not.toHaveBeenCalled();
+            expect(mocks.measureRow.mock.calls.map(([row]) => row?.dataset.friendId)).toEqual(['usr_appended']);
+        } finally {
+            wrapper.unmount();
+            mocks.friendStore.offlineFriends = previousOffline;
+        }
     });
 
     test('uses the latest activity when offline timestamp is unavailable', async () => {

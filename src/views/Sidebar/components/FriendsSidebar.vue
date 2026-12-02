@@ -12,10 +12,10 @@
                     <div
                         v-for="item in virtualItems"
                         :key="String(item.virtualItem.key)"
+                        v-measure-row
                         class="absolute left-0 top-0 w-full box-border"
                         :data-friend-id="item.row?.friend?.id"
                         :data-index="item.virtualItem.index"
-                        :ref="virtualizer.measureElement"
                         :style="rowStyle(item)">
                         <template v-if="item.row.type === 'toggle-header'">
                             <div
@@ -229,7 +229,7 @@
 
 <script setup>
     import '@/styles/status-icon.css';
-    import { computed, inject, nextTick, onMounted, reactive, ref, watch } from 'vue';
+    import { computed, inject, reactive, ref, watch } from 'vue';
     import { ChevronDown, Clock, Hand, LogIn, Mail, MessageSquare, Navigation, User } from 'lucide-vue-next';
     import { storeToRefs } from 'pinia';
     import { toast } from 'vue-sonner';
@@ -728,15 +728,31 @@
         return rows;
     });
 
-    const virtualizer = useVirtualizer(
-        computed(() => ({
-            count: virtualRows.value.length,
+    const virtualRowKeys = computed((previous) => {
+        const keys = virtualRows.value.map((row) => row.key);
+        if (previous?.length === keys.length && keys.every((key, index) => key === previous[index])) {
+            return previous;
+        }
+        return keys;
+    });
+
+    const virtualizer = useVirtualizer(computed(() => {
+        const keys = virtualRowKeys.value;
+        return {
+            count: keys.length,
             getScrollElement: () => scrollViewportRef.value,
             estimateSize: (index) => estimateRowSize(virtualRows.value[index]),
-            getItemKey: (index) => virtualRows.value[index]?.key ?? index,
+            getItemKey: (index) => keys[index] ?? index,
             overscan: 6
-        }))
-    );
+        };
+    }));
+
+    // The virtualizer observes actual size changes after registration. A
+    // function ref would also read the row's height on every content update.
+    const vMeasureRow = {
+        mounted: (element) => virtualizer.value.measureElement(element),
+        unmounted: () => virtualizer.value.measureElement(null)
+    };
 
     const virtualItems = computed(() => {
         const items = virtualizer.value?.getVirtualItems?.() ?? [];
@@ -834,19 +850,6 @@
         isOfflineFriends.value = !isOfflineFriends.value;
         saveFriendsGroupStates();
     }
-
-    onMounted(() => {
-        nextTick(() => {
-            virtualizer.value?.measure?.();
-        });
-    });
-
-    const virtualRowCount = computed(() => virtualRows.value.length);
-    watch(virtualRowCount, () => {
-        nextTick(() => {
-            virtualizer.value?.measure?.();
-        });
-    });
 
     const statusOptions = computed(() => [
         {
