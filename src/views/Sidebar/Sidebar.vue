@@ -21,9 +21,9 @@
                         class="rounded-full"
                         variant="ghost"
                         size="icon-sm"
-                        :disabled="isRefreshFriendsLoading"
-                        @click="runRefreshFriendsListFlow">
-                        <Spinner v-if="isRefreshFriendsLoading" />
+                        :disabled="isRefreshingFriends"
+                        @click="refreshVisibleFriends">
+                        <Spinner v-if="isRefreshingFriends" />
                         <RefreshCw v-else />
                     </Button>
                 </TooltipWrapper>
@@ -297,7 +297,7 @@
             style="height: calc(100% - 70px); margin-top: 6px">
             <template #label-friends>
                 <span>{{ t('side_panel.friends') }}</span>
-                <span class="sidebar-tab-count"> ({{ onlineFriendCount }}/{{ friends.size }}) </span>
+                <span class="sidebar-tab-count"> ({{ visibleFriendCounts.online }}/{{ visibleFriendCounts.total }}) </span>
             </template>
             <template #label-groups>
                 <span>{{ t('side_panel.groups') }}</span>
@@ -313,7 +313,7 @@
             </template>
             <template #friends>
                 <div class="h-full overflow-hidden">
-                    <FriendsSidebar :active="activeSidebarTab === 'friends'" />
+                    <FriendsSidebar :active="activeSidebarTab === 'friends'" :account-friends="accountFriends" />
                 </div>
             </template>
             <template #groups>
@@ -374,6 +374,8 @@
         useNotificationsSettingsStore
     } from '../../stores';
     import { runRefreshFriendsListFlow } from '../../coordinators/friendSyncCoordinator';
+    import { accountHub } from '../../services/accountHub.js';
+    import { mergeFriends } from '../../services/aggregatedView.js';
     import { normalizeFavoriteGroupsChange, resolveFavoriteGroups } from './sidebarSettingsUtils';
     import { useQuickSearchStore } from '../../stores/quickSearch';
     import { useTrackedNonFriendsStore } from '../../stores/trackedNonFriends';
@@ -388,7 +390,7 @@
 
     const props = defineProps({ desktop: Boolean });
     const portalDocument = inject(portalDocumentKey, null);
-    const { friends, inactiveFriends, isRefreshFriendsLoading, onlineFriendCount } = storeToRefs(useFriendStore());
+    const { friends, sortedFriends, inactiveFriends, isRefreshFriendsLoading, onlineFriendCount } = storeToRefs(useFriendStore());
     const { groupInstances } = storeToRefs(useGroupStore());
     const notificationStore = useNotificationStore();
     const { isNotificationCenterOpen, hasUnseenNotifications } = storeToRefs(notificationStore);
@@ -397,6 +399,37 @@
     const trackedNonFriendsStore = useTrackedNonFriendsStore();
     const { trackedList: trackedNonFriendsList } = storeToRefs(trackedNonFriendsStore);
     const { t } = useI18n();
+    const accountFriends = computed(() => accountHub.selectedSecondary?.friendsCache ??
+        (accountHub.isMergedView ? mergeFriends(sortedFriends.value) : null));
+    const visibleFriendCounts = computed(() => {
+        const rows = accountFriends.value;
+        if (!rows) return { online: onlineFriendCount.value, total: friends.value.size };
+        let online = 0;
+        for (const friend of rows.values()) {
+            if (friend.state === 'online') online++;
+        }
+        return { online, total: rows.size };
+    });
+    const isRefreshingAccounts = ref(false);
+    const isRefreshingFriends = computed(() =>
+        isRefreshingAccounts.value || (!accountHub.selectedSecondary && isRefreshFriendsLoading.value)
+    );
+
+    async function refreshVisibleFriends() {
+        const selected = accountHub.selectedSecondary;
+        const accounts = selected ? [selected] : accountHub.isMergedView ? accountHub.secondarySessions : [];
+        const refreshes = accounts.map((session) => session.refreshFriends());
+        if (!selected) refreshes.push(runRefreshFriendsListFlow());
+        isRefreshingAccounts.value = true;
+        try {
+            const results = await Promise.allSettled(refreshes);
+            if (results.some((result) => result.status === 'rejected')) {
+                toast.error(t('message.friend.load_failed'));
+            }
+        } finally {
+            isRefreshingAccounts.value = false;
+        }
+    }
 
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
 

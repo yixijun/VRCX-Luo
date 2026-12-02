@@ -207,6 +207,7 @@
 
     const columns = computed(() =>
         createPreviousInstancesColumns(props.variant, {
+            compact: Boolean(props.worldId),
             shiftHeld,
             currentUserId: currentUser.value?.id,
             onLaunch: showLaunchDialog,

@@ -244,6 +244,7 @@ export function useUserDialogCommands(
             'Edit Language': 'showLanguageDialog',
             'Edit Bio': 'showBioDialog',
             'Edit Pronouns': 'showPronounsDialog',
+            'Edit Cosmetics': 'showProfileCosmeticsDialog',
             'Request Invite': () => {
                 notificationRequest
                     .sendRequestInvite(

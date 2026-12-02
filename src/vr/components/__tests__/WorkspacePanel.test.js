@@ -54,12 +54,12 @@ describe('VR workspace controller input', () => {
         ).toEqual(['down', 'move', 'up']);
         expect(commands()[2].input.pressed).toBe(true);
     });
-    it('retains the right button during movement and release outside the viewport', () => {
+    it('retains the right button during movement and cancels when released outside the viewport', () => {
         wrapper.vm.input(input({ phase: 'down', button: 'right' }));
         wrapper.vm.input(input({ phase: 'move' }));
-        wrapper.vm.input(input({ phase: 'up', y: 0 }));
+        wrapper.vm.input(input({ phase: 'up', button: 'right', y: 0 }));
         expect(commands().at(-1).input).toMatchObject({
-            type: 'up',
+            type: 'cancel',
             button: 'right'
         });
         expect(commands()[2].input).toMatchObject({
@@ -88,13 +88,55 @@ describe('VR workspace controller input', () => {
         expect(commands()).toHaveLength(count);
         expect(commands().at(-1).type).toBe('close');
     });
-    it('releases a held right button before closing the session', () => {
+    it('cancels a held right button before closing the session', () => {
         wrapper.vm.input(input({ phase: 'down', button: 'right' }));
         wrapper.unmount();
         expect(commands().at(-2).input).toMatchObject({
-            type: 'up',
+            type: 'cancel',
             button: 'right'
         });
         expect(commands().at(-1).type).toBe('close');
+    });
+    it('ignores a toolbar release over a different control and preserves the frame area when toggling tools', async () => {
+        const right = wrapper
+            .findAll('button')
+            .find((button) => button.text() === '右键');
+        const tools = wrapper
+            .findAll('button')
+            .find((button) => button.text() === '输入工具');
+        const originalHitTest = Object.getOwnPropertyDescriptor(
+            document,
+            'elementFromPoint'
+        );
+        Object.defineProperty(document, 'elementFromPoint', {
+            value: (x) => (x < 512 ? right.element : tools.element),
+            configurable: true
+        });
+        try {
+            wrapper.vm.input(input({ x: 0.25, y: 0.04, phase: 'down' }));
+            wrapper.vm.input(
+                input({ x: 0.75, y: 0.04, phase: 'up', click: true })
+            );
+            expect(tools.attributes('aria-pressed')).toBe('false');
+            wrapper.vm.input(input({ x: 0.75, y: 0.04, phase: 'down' }));
+            wrapper.vm.input(
+                input({ x: 0.75, y: 0.04, phase: 'up', click: true })
+            );
+            await wrapper.vm.$nextTick();
+            expect(tools.attributes('aria-pressed')).toBe('true');
+            await wrapper
+                .findAll('button')
+                .find((button) => button.text() === '粘贴')
+                .trigger('click');
+            expect(commands().at(-1)).toMatchObject({ type: 'paste' });
+        } finally {
+            if (originalHitTest)
+                Object.defineProperty(
+                    document,
+                    'elementFromPoint',
+                    originalHitTest
+                );
+            else delete document.elementFromPoint;
+        }
     });
 });

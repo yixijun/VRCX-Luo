@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { nextTick, shallowRef } from 'vue';
 
 const mocks = vi.hoisted(() => ({
-    hub: { selectedSecondary: undefined, isMergedView: false },
+    hub: { selectedSecondary: undefined, isMergedView: false, primaryId: 'usr_primary' },
     autoFollowStore: {
         isActive: { value: false },
         stopFollow: vi.fn(),
@@ -229,8 +229,23 @@ vi.mock('../../../../components/Location.vue', () => ({
 
 vi.mock('../FriendItem.vue', () => ({
     default: {
-        props: { friend: Object, readOnly: Boolean },
-        template: '<div data-testid="friend-item" :data-read-only="String(readOnly)">{{ friend.id }}</div>'
+        props: { friend: Object, readOnly: Boolean, isGroupByInstance: Boolean },
+        emits: ['open-account-profile'],
+        template: '<div data-testid="friend-item" :data-read-only="String(readOnly)" :data-grouped="String(isGroupByInstance)" @click="$emit(\'open-account-profile\', friend.id)">{{ friend.id }}</div>'
+    }
+}));
+
+vi.mock('../AccountFriendProfileDialog.vue', () => ({
+    default: {
+        props: ['friend'],
+        template: '<div data-testid="account-profile">{{ friend.id }}</div>'
+    }
+}));
+
+vi.mock('../../../../components/AccountLocationText.vue', () => ({
+    default: {
+        props: ['location'],
+        template: '<span data-testid="account-location">{{ location }}</span>'
     }
 }));
 
@@ -311,13 +326,42 @@ describe('FriendsSidebar.vue', () => {
         mocks.hub.selectedSecondary = {
             friendsCache: new Map([['usr_secondary_friend', makeFriend('usr_secondary_friend')]])
         };
-        const wrapper = mount(FriendsSidebar);
+        const wrapper = mount(FriendsSidebar, {
+            props: { accountFriends: mocks.hub.selectedSecondary.friendsCache }
+        });
         await flushPromises();
         const friend = wrapper.get('[data-testid="friend-item"]');
         expect(friend.text()).toBe('usr_secondary_friend');
         expect(friend.attributes('data-read-only')).toBe('true');
         expect(wrapper.text()).not.toContain('usr_primary_friend');
         expect(wrapper.text()).not.toContain('side_panel.me');
+        await friend.trigger('click');
+        expect(wrapper.get('[data-testid="account-profile"]').text()).toBe('usr_secondary_friend');
+        await wrapper.setProps({
+            accountFriends: new Map([['usr_secondary_friend', {
+                ...makeFriend('usr_secondary_friend'),
+                $accountId: 'usr_primary'
+            }]])
+        });
+        expect(wrapper.find('[data-testid="account-profile"]').exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    test('groups shared rooms and leaves solo friends in normal rows', async () => {
+        mocks.appearanceStore.isSidebarGroupByInstance.value = true;
+        const friends = [
+            { ...makeFriend('usr_a', 'wrld_shared:42'), $accountId: 'usr_secondary' },
+            { ...makeFriend('usr_b', 'wrld_shared:42'), $accountId: 'usr_secondary' },
+            { ...makeFriend('usr_solo', 'wrld_solo:13'), $accountId: 'usr_primary' }
+        ];
+        const wrapper = mount(FriendsSidebar, {
+            props: { accountFriends: new Map(friends.map((friend) => [friend.id, friend])) }
+        });
+        await flushPromises();
+        expect(wrapper.findAll('[data-testid="account-location"]').map((item) => item.text())).toEqual(['wrld_shared:42']);
+        const rows = wrapper.findAll('[data-testid="friend-item"]');
+        expect(rows.map((row) => row.attributes('data-grouped'))).toEqual(['true', 'true', 'false']);
+        expect(rows[2].attributes('data-read-only')).toBe('false');
         wrapper.unmount();
     });
 

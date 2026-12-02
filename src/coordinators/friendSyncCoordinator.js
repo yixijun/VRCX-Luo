@@ -1,7 +1,6 @@
 import { toast } from '../services/toastAdapter';
 
 import { AppDebug } from '../services/appConfig';
-import { migrateMemos } from './memoCoordinator';
 import { syncFriendSearchIndex } from './searchIndexCoordinator';
 import { runSilentInfoFetch } from './infoFetchCoordinator';
 import { reconnectWebSocket } from '../services/websocket';
@@ -72,7 +71,6 @@ export async function runInitFriendsListFlow(t) {
     // remove old data from json file and migrate to SQLite (July 2021)
     if (await VRCXStorage.Get(`${userId}_friendLogUpdatedAt`)) {
         VRCXStorage.Remove(`${userId}_feedTable`);
-        migrateMemos();
         friendStore.migrateFriendLog(userId);
     }
 

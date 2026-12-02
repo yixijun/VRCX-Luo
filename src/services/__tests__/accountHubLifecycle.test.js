@@ -123,6 +123,34 @@ describe('secondary account lifecycle', () => {
         expect(accountHub.hasSecondarySessions).toBe(false);
     });
 
+    it('uses the current presence event instead of stale location and state in its profile', async () => {
+        mocks.executeAs.mockImplementation(
+            respondTo('auth/user', () => response({ id: 'usr_secondary' }))
+        );
+        await accountHub.addSession(credentials);
+        const session = accountHub.sessions.get('usr_secondary');
+
+        session._handleWsMessage({
+            type: 'friend-location',
+            content: {
+                userId: 'usr_friend',
+                location: 'wrld_current:24',
+                user: { id: 'usr_friend', state: 'offline', location: 'offline' }
+            }
+        });
+        const friend = session.friendsCache.get('usr_friend');
+        expect(friend.state).toBe('online');
+        expect(friend.ref.location).toBe('wrld_current:24');
+        expect(mocks.write.mock.lastCall[1]['@loc']).toBe('wrld_current:24');
+
+        session._handleWsMessage({
+            type: 'friend-active',
+            content: { userId: 'usr_friend', user: { state: 'online', location: 'wrld_current:24' } }
+        });
+        expect(friend.state).toBe('active');
+        expect(friend.ref.location).toBe('offline');
+    });
+
     it('discards a late login after reset without tearing down the replacement client', async () => {
         const firstAuth = Promise.withResolvers();
         const firstRequestStarted = Promise.withResolvers();

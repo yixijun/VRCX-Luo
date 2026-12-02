@@ -16,7 +16,8 @@ describe('dedicated VR workspace session', () => {
         const input = vi.fn(async () => true);
         vi.stubGlobal('AppApi', {
             SetVrWorkspaceCapture: capture,
-            SendVrWorkspaceInput: input
+            SendVrWorkspaceInput: input,
+            GetClipboard: vi.fn(async () => '搜索世界')
         });
         await handleVrWorkspaceCommand({ type: 'open' });
         expect(vrWorkspace.active).toBe(true);
@@ -28,6 +29,10 @@ describe('dedicated VR workspace session', () => {
             input: { type: 'key', key: 'Escape' }
         });
         expect(input).toHaveBeenCalledWith('{"type":"key","key":"Escape"}');
+        await handleVrWorkspaceCommand({ type: 'paste' });
+        expect(input).toHaveBeenLastCalledWith(
+            '{"type":"text","text":"搜索世界"}'
+        );
         await handleVrWorkspaceCommand({ type: 'close' });
         expect(vrWorkspace.active).toBe(false);
         expect(capture).toHaveBeenLastCalledWith(false);

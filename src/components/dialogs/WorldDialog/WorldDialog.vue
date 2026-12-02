@@ -1,310 +1,293 @@
 <template>
-    <div class="w-223 flex-1 min-h-0 flex flex-col">
+    <div class="world-dialog flex min-h-0 min-w-0 flex-1 flex-col">
         <DialogHeader class="sr-only">
             <DialogTitle>{{ worldDialog.ref?.name || t('dialog.world.info.header') }}</DialogTitle>
             <DialogDescription>
                 {{ worldDialog.ref?.description || worldDialog.ref?.name || t('dialog.world.info.header') }}
             </DialogDescription>
         </DialogHeader>
-        <div class="flex-1 min-h-0 flex flex-col">
-            <div class="flex-shrink-0" style="display: flex">
-                <div style="flex: none; width: 160px; height: 120px">
-                    <img
-                        v-if="!worldDialog.loading && !imageError"
-                        :src="worldDialog.ref.thumbnailImageUrl"
-                        class="cursor-pointer"
-                        style="width: 160px; height: 120px; border-radius: var(--radius-xl)"
-                        @click="showFullscreenImageDialog(worldDialog.ref.imageUrl)"
-                        @error="imageError = true"
-                        loading="lazy" />
-                    <div
-                        v-else-if="!worldDialog.loading"
-                        class="flex items-center justify-center bg-muted"
-                        style="width: 160px; height: 120px; border-radius: var(--radius-xl)">
-                        <Image class="size-8 text-muted-foreground" />
-                    </div>
+        <div class="world-dialog__layout">
+            <aside class="world-dialog__summary">
+                <div class="world-dialog__cover">
+                    <button
+                        v-if="!worldDialog.loading && !imageError && worldDialog.ref.thumbnailImageUrl"
+                        type="button"
+                        class="block size-full cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        :aria-label="`${t('common.actions.open')} ${worldDialog.ref.name}`"
+                        @click="
+                            showFullscreenImageDialog(worldDialog.ref.imageUrl || worldDialog.ref.thumbnailImageUrl)
+                        ">
+                        <img
+                            :src="worldDialog.ref.thumbnailImageUrl"
+                            alt=""
+                            class="block size-full object-cover"
+                            @error="imageError = true"
+                            loading="lazy" />
+                    </button>
+                    <Image v-else class="size-8 text-muted-foreground" aria-hidden="true" />
                 </div>
-                <div class="relative ml-4 min-w-0 flex-1 pr-36">
-                    <div class="min-w-0">
-                        <div>
-                            <span class="font-bold mr-1.5" style="cursor: pointer" @click="copyWorldName">
-                                <Home
-                                    v-if="
-                                        currentUser.$homeLocation &&
-                                        currentUser.$homeLocation.worldId === worldDialog.id
-                                    "
-                                    class="inline-block" />
-                                {{ worldDialog.ref.name }}
-                            </span>
-                        </div>
-                        <div class="mt-1.5">
-                            <span
-                                class="cursor-pointer x-grey font-mono"
-                                @click="showUserDialog(worldDialog.ref.authorId)"
-                                v-text="worldDialog.ref.authorName" />
-                        </div>
-                        <div class="flex flex-wrap items-center">
-                            <Badge class="mr-1.5 mt-1.5" v-if="worldDialog.ref.$isLabs" variant="outline">
-                                {{ t('dialog.world.tags.labs') }}
-                            </Badge>
-                            <Badge
-                                class="mr-1.5 mt-1.5"
-                                v-else-if="worldDialog.ref.releaseStatus === 'public'"
-                                variant="outline">
-                                {{ t('dialog.world.tags.public') }}
-                            </Badge>
-                            <Badge class="mr-1.5 mt-1.5" v-else variant="outline">
-                                {{ t('dialog.world.tags.private') }}
-                            </Badge>
-                            <TooltipWrapper v-if="worldDialog.isPC" side="top" content="PC">
-                                <Badge class="text-platform-pc border-platform-pc! mr-1.5 mt-1.5" variant="outline">
-                                    <Monitor class="h-4 w-4 text-platform-pc" />
-                                    <span
-                                        v-if="worldDialog.fileAnalysis.standalonewindows?._fileSize"
-                                        class="x-grey text-platform-pc border-l-[0.8px] border-solid ml-1.5 pl-1.5">
-                                        {{ worldDialog.fileAnalysis.standalonewindows._fileSize }}
-                                    </span>
-                                </Badge>
-                            </TooltipWrapper>
 
-                            <TooltipWrapper v-if="worldDialog.isQuest" side="top" content="Quest">
-                                <Badge
-                                    class="text-platform-quest border-platform-quest! mr-1.5 mt-1.5"
-                                    variant="outline">
-                                    <Smartphone class="h-4 w-4 text-platform-quest" />
-                                    <span
-                                        v-if="worldDialog.fileAnalysis.android?._fileSize"
-                                        class="x-grey text-platform-quest border-l-[0.8px] border-solid ml-1.5 pl-1.5">
-                                        {{ worldDialog.fileAnalysis.android._fileSize }}
-                                    </span>
-                                </Badge>
-                            </TooltipWrapper>
-
-                            <TooltipWrapper v-if="worldDialog.isIos" side="top" content="iOS">
-                                <Badge class="text-platform-ios border-platform-ios mr-1.5 mt-1.5" variant="outline">
-                                    <Apple class="h-4 w-4 text-platform-ios" />
-                                    <span
-                                        v-if="worldDialog.fileAnalysis.ios?._fileSize"
-                                        class="x-grey text-platform-ios border-platform-ios border-l-[0.8px] border-solid ml-1.5 pl-1.5">
-                                        {{ worldDialog.fileAnalysis.ios._fileSize }}
-                                    </span>
-                                </Badge>
-                            </TooltipWrapper>
-
-                            <Badge class="mr-1.5 mt-1.5" v-if="worldDialog.avatarScalingDisabled" variant="outline">
-                                {{ t('dialog.world.tags.avatar_scaling_disabled') }}
-                            </Badge>
-                            <Badge class="mr-1.5 mt-1.5" v-if="worldDialog.focusViewDisabled" variant="outline">
-                                {{ t('dialog.world.tags.focus_view_disabled') }}
-                            </Badge>
-                            <Badge class="mr-1.5 mt-1.5" v-if="worldDialog.ref.unityPackageUrl" variant="outline">
-                                {{ t('dialog.world.tags.future_proofing') }}
-                            </Badge>
-                            <Badge
+                <div class="flex min-w-0 flex-col gap-2.5 p-3">
+                    <button
+                        v-if="worldDialog.ref.name"
+                        type="button"
+                        class="self-start cursor-pointer text-left font-bold leading-snug wrap-anywhere hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                        :title="t('dialog.world.info.copy_name')"
+                        @click="copyWorldName">
+                        <Home
+                            v-if="currentUser.$homeLocation?.worldId === worldDialog.id"
+                            class="mr-1 inline-block size-4 align-text-bottom" />
+                        {{ worldDialog.ref.name }}
+                    </button>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                            v-if="worldDialog.ref.authorName"
+                            type="button"
+                            class="max-w-full min-w-0 cursor-pointer truncate text-left font-mono text-xs text-muted-foreground hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                            :title="worldDialog.ref.authorName"
+                            @click="showUserDialog(worldDialog.ref.authorId)">
+                            {{ worldDialog.ref.authorName }}
+                        </button>
+                        <div class="ml-auto flex shrink-0 items-center gap-1.5">
+                            <TooltipWrapper
                                 v-if="worldDialog.inCache"
-                                variant="outline"
-                                class="cursor-pointer mr-1.5 mt-1.5"
-                                @click="openFolderGeneric(worldDialog.cachePath)">
-                                <span v-text="worldDialog.cacheSize" />
-                                | {{ t('dialog.world.tags.cache') }}
-                            </Badge>
-                        </div>
-                        <div>
-                            <template v-for="tag in worldDialog.ref.tags" :key="tag">
-                                <Badge class="mr-1.5 mt-1.5" v-if="tag.startsWith('content_')" variant="outline">
-                                    <span v-if="tag === 'content_horror'">
-                                        {{ t('dialog.world.tags.content_horror') }}
-                                    </span>
-                                    <span v-else-if="tag === 'content_gore'">
-                                        {{ t('dialog.world.tags.content_gore') }}
-                                    </span>
-                                    <span v-else-if="tag === 'content_violence'">
-                                        {{ t('dialog.world.tags.content_violence') }}
-                                    </span>
-                                    <span v-else-if="tag === 'content_adult'">
-                                        {{ t('dialog.world.tags.content_adult') }}
-                                    </span>
-                                    <span v-else-if="tag === 'content_sex'">
-                                        {{ t('dialog.world.tags.content_sex') }}
-                                    </span>
-                                    <span v-else>
-                                        {{ tag.replace('content_', '') }}
-                                    </span>
-                                </Badge>
-                            </template>
-                        </div>
-                        <div style="margin-top: 6px; display: flex; align-items: center">
-                            <span
-                                v-show="worldDialog.ref.name !== worldDialog.ref.description"
-                                class="text-xs"
-                                style="flex: 1; margin-right: 0.5em"
-                                >{{ translatedDescription || worldDialog.ref.description }}</span
-                            >
-                            <Button
-                                v-if="
-                                    translationApi &&
-                                    worldDialog.ref.description &&
-                                    worldDialog.ref.name !== worldDialog.ref.description
-                                "
-                                class="w-3 h-6 text-xs"
-                                size="icon-sm"
-                                variant="ghost"
-                                @click="translateDescription">
-                                <Spinner v-if="isTranslating" class="size-1" />
-                                <Languages v-else class="h-3 w-3" />
-                            </Button>
-                        </div>
-                    </div>
-                    <div class="absolute top-0 right-0 z-10 flex items-center gap-2">
-                        <TooltipWrapper
-                            v-if="worldDialog.inCache"
-                            side="top"
-                            :content="t('dialog.world.actions.delete_cache_tooltip')">
-                            <Button
-                                class="rounded-full"
-                                size="icon-lg"
-                                variant="outline"
-                                :disabled="isGameRunning && worldDialog.cacheLocked"
-                                @click="deleteVRChatCache(worldDialog.ref)"
-                                ><Trash2
-                            /></Button>
-                        </TooltipWrapper>
-                        <TooltipWrapper
-                            v-if="worldDialog.isFavorite"
-                            side="top"
-                            :content="t('dialog.world.actions.favorites_tooltip')">
-                            <Button class="rounded-full" size="icon-lg" @click="worldDialogCommand('Add Favorite')"
-                                ><Star
-                            /></Button>
-                        </TooltipWrapper>
-                        <TooltipWrapper v-else side="top" :content="t('dialog.world.actions.favorites_tooltip')">
-                            <Button
-                                class="rounded-full"
-                                size="icon-lg"
-                                variant="outline"
-                                @click="worldDialogCommand('Add Favorite')"
-                                ><Star
-                            /></Button>
-                        </TooltipWrapper>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger as-child>
-                                <Button variant="outline" size="icon-lg" class="rounded-full">
-                                    <Ellipsis />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent>
-                                <DropdownMenuItem @click="worldDialogCommand('Refresh')">
-                                    <RefreshCw class="size-4" />
-                                    {{ t('dialog.world.actions.refresh') }}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem @click="worldDialogCommand('Share')">
-                                    <Share2 class="size-4" />
-                                    {{ t('dialog.world.actions.share') }}
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem @click="worldDialogCommand('New Instance')">
-                                    <Flag class="size-4" />
-                                    {{ t('dialog.world.actions.new_instance') }}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem @click="worldDialogCommand('New Instance and Self Invite')">
-                                    <MessageSquare class="size-4" />
-                                    {{
-                                        canOpenInstanceInGame
-                                            ? t('dialog.world.actions.new_instance_and_open_ingame')
-                                            : t('dialog.world.actions.new_instance_and_self_invite')
-                                    }}
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    v-if="
-                                        currentUser.$homeLocation &&
-                                        currentUser.$homeLocation.worldId === worldDialog.id
-                                    "
-                                    @click="worldDialogCommand('Reset Home')">
-                                    <Wand2 class="size-4" />
-                                    {{ t('dialog.world.actions.reset_home') }}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem v-else @click="worldDialogCommand('Make Home')">
-                                    <Home class="size-4" />
-                                    {{ t('dialog.world.actions.make_home') }}
-                                </DropdownMenuItem>
-                                <template v-if="currentUser.id !== worldDialog.ref.authorId">
-                                    <DropdownMenuItem
-                                        :disabled="!worldDialog.hasPersistData"
-                                        @click="worldDialogCommand('Delete Persistent Data')">
-                                        <Upload class="size-4" />
-                                        {{ t('dialog.world.actions.delete_persistent_data') }}
+                                side="top"
+                                :content="t('dialog.world.actions.delete_cache_tooltip')">
+                                <Button
+                                    class="rounded-full"
+                                    size="icon-sm"
+                                    variant="outline"
+                                    :aria-label="t('dialog.world.actions.delete_cache_tooltip')"
+                                    :disabled="isGameRunning && worldDialog.cacheLocked"
+                                    @click="deleteVRChatCache(worldDialog.ref)"
+                                    ><Trash2
+                                /></Button>
+                            </TooltipWrapper>
+                            <TooltipWrapper side="top" :content="t('dialog.world.actions.favorites_tooltip')">
+                                <Button
+                                    class="rounded-full"
+                                    size="icon-sm"
+                                    :variant="worldDialog.isFavorite ? 'default' : 'outline'"
+                                    :aria-label="t('dialog.world.actions.favorites_tooltip')"
+                                    @click="worldDialogCommand('Add Favorite')"
+                                    ><Star
+                                /></Button>
+                            </TooltipWrapper>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger as-child>
+                                    <Button
+                                        variant="outline"
+                                        size="icon-sm"
+                                        class="rounded-full"
+                                        :aria-label="t('table.previous_instances.action')">
+                                        <Ellipsis />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem @click="worldDialogCommand('Refresh')">
+                                        <RefreshCw class="size-4" />
+                                        {{ t('dialog.world.actions.refresh') }}
                                     </DropdownMenuItem>
-                                </template>
-                                <template v-else>
-                                    <DropdownMenuItem @click="worldDialogCommand('Rename')">
-                                        <Pencil class="size-4" />
-                                        {{ t('dialog.world.actions.rename') }}
+                                    <DropdownMenuItem @click="worldDialogCommand('Share')">
+                                        <Share2 class="size-4" />
+                                        {{ t('dialog.world.actions.share') }}
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem @click="worldDialogCommand('Change Description')">
-                                        <Pencil class="size-4" />
-                                        {{ t('dialog.world.actions.change_description') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem @click="worldDialogCommand('Change Capacity')">
-                                        <Pencil class="size-4" />
-                                        {{ t('dialog.world.actions.change_capacity') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem @click="worldDialogCommand('Change Recommended Capacity')">
-                                        <Pencil class="size-4" />
-                                        {{ t('dialog.world.actions.change_recommended_capacity') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem @click="worldDialogCommand('Change YouTube Preview')">
-                                        <Pencil class="size-4" />
-                                        {{ t('dialog.world.actions.change_preview') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem @click="worldDialogCommand('Change Tags')">
-                                        <Pencil class="size-4" />
-                                        {{ t('dialog.world.actions.change_warnings_settings_tags') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem @click="worldDialogCommand('Change Allowed Domains')">
-                                        <Pencil class="size-4" />
-                                        {{ t('dialog.world.actions.change_allowed_video_player_domains') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem @click="worldDialogCommand('Change Image')">
-                                        <Image class="size-4" />
-                                        {{ t('dialog.world.actions.change_image') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        v-if="worldDialog.ref.unityPackageUrl"
-                                        @click="worldDialogCommand('Download Unity Package')">
-                                        <Download class="size-4" />
-                                        {{ t('dialog.world.actions.download_package') }}
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem @click="worldDialogCommand('New Instance and Self Invite')">
+                                        <MessageSquare class="size-4" />
+                                        {{
+                                            canOpenInstanceInGame
+                                                ? t('dialog.world.actions.new_instance_and_open_ingame')
+                                                : t('dialog.world.actions.new_instance_and_self_invite')
+                                        }}
                                     </DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem
                                         v-if="
-                                            worldDialog.ref?.tags?.includes('system_approved') ||
-                                            worldDialog.ref?.tags?.includes('system_labs')
+                                            currentUser.$homeLocation &&
+                                            currentUser.$homeLocation.worldId === worldDialog.id
                                         "
-                                        @click="worldDialogCommand('Unpublish')">
-                                        <Eye class="size-4" />
-                                        {{ t('dialog.world.actions.unpublish') }}
+                                        @click="worldDialogCommand('Reset Home')">
+                                        <Wand2 class="size-4" />
+                                        {{ t('dialog.world.actions.reset_home') }}
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem v-else @click="worldDialogCommand('Publish')">
-                                        <Eye class="size-4" />
-                                        {{ t('dialog.world.actions.publish_to_labs') }}
+                                    <DropdownMenuItem v-else @click="worldDialogCommand('Make Home')">
+                                        <Home class="size-4" />
+                                        {{ t('dialog.world.actions.make_home') }}
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        :disabled="!worldDialog.hasPersistData"
-                                        @click="worldDialogCommand('Delete Persistent Data')">
-                                        <Upload class="size-4" />
-                                        {{ t('dialog.world.actions.delete_persistent_data') }}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem variant="destructive" @click="worldDialogCommand('Delete')">
-                                        <Trash2 class="size-4" />
-                                        {{ t('dialog.world.actions.delete') }}
-                                    </DropdownMenuItem>
-                                </template>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
+                                    <template v-if="currentUser.id !== worldDialog.ref.authorId">
+                                        <DropdownMenuItem
+                                            :disabled="!worldDialog.hasPersistData"
+                                            @click="worldDialogCommand('Delete Persistent Data')">
+                                            <Upload class="size-4" />
+                                            {{ t('dialog.world.actions.delete_persistent_data') }}
+                                        </DropdownMenuItem>
+                                    </template>
+                                    <template v-else>
+                                        <DropdownMenuItem @click="worldDialogCommand('Rename')">
+                                            <Pencil class="size-4" />
+                                            {{ t('dialog.world.actions.rename') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="worldDialogCommand('Change Description')">
+                                            <Pencil class="size-4" />
+                                            {{ t('dialog.world.actions.change_description') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="worldDialogCommand('Change Capacity')">
+                                            <Pencil class="size-4" />
+                                            {{ t('dialog.world.actions.change_capacity') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="worldDialogCommand('Change Recommended Capacity')">
+                                            <Pencil class="size-4" />
+                                            {{ t('dialog.world.actions.change_recommended_capacity') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="worldDialogCommand('Change YouTube Preview')">
+                                            <Pencil class="size-4" />
+                                            {{ t('dialog.world.actions.change_preview') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="worldDialogCommand('Change Tags')">
+                                            <Pencil class="size-4" />
+                                            {{ t('dialog.world.actions.change_warnings_settings_tags') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="worldDialogCommand('Change Allowed Domains')">
+                                            <Pencil class="size-4" />
+                                            {{ t('dialog.world.actions.change_allowed_video_player_domains') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem @click="worldDialogCommand('Change Image')">
+                                            <Image class="size-4" />
+                                            {{ t('dialog.world.actions.change_image') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            v-if="worldDialog.ref.unityPackageUrl"
+                                            @click="worldDialogCommand('Download Unity Package')">
+                                            <Download class="size-4" />
+                                            {{ t('dialog.world.actions.download_package') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            v-if="
+                                                worldDialog.ref?.tags?.includes('system_approved') ||
+                                                worldDialog.ref?.tags?.includes('system_labs')
+                                            "
+                                            @click="worldDialogCommand('Unpublish')">
+                                            <Eye class="size-4" />
+                                            {{ t('dialog.world.actions.unpublish') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem v-else @click="worldDialogCommand('Publish')">
+                                            <Eye class="size-4" />
+                                            {{ t('dialog.world.actions.publish_to_labs') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            :disabled="!worldDialog.hasPersistData"
+                                            @click="worldDialogCommand('Delete Persistent Data')">
+                                            <Upload class="size-4" />
+                                            {{ t('dialog.world.actions.delete_persistent_data') }}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem variant="destructive" @click="worldDialogCommand('Delete')">
+                                            <Trash2 class="size-4" />
+                                            {{ t('dialog.world.actions.delete') }}
+                                        </DropdownMenuItem>
+                                    </template>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <Badge v-if="worldDialog.ref.$isLabs" variant="outline">
+                            {{ t('dialog.world.tags.labs') }}
+                        </Badge>
+                        <Badge v-else-if="worldDialog.ref.releaseStatus === 'public'" variant="outline">
+                            {{ t('dialog.world.tags.public') }}
+                        </Badge>
+                        <Badge v-else variant="outline">
+                            {{ t('dialog.world.tags.private') }}
+                        </Badge>
+                        <TooltipWrapper v-if="worldDialog.isPC" side="top" content="PC">
+                            <Badge class="text-platform-pc border-platform-pc!" variant="outline">
+                                <Monitor class="h-4 w-4 text-platform-pc" />
+                                <span
+                                    v-if="worldDialog.fileAnalysis.standalonewindows?._fileSize"
+                                    class="x-grey text-platform-pc border-l-[0.8px] border-solid ml-1.5 pl-1.5">
+                                    {{ worldDialog.fileAnalysis.standalonewindows._fileSize }}
+                                </span>
+                            </Badge>
+                        </TooltipWrapper>
+
+                        <TooltipWrapper v-if="worldDialog.isQuest" side="top" content="Quest">
+                            <Badge class="text-platform-quest border-platform-quest!" variant="outline">
+                                <Smartphone class="h-4 w-4 text-platform-quest" />
+                                <span
+                                    v-if="worldDialog.fileAnalysis.android?._fileSize"
+                                    class="x-grey text-platform-quest border-l-[0.8px] border-solid ml-1.5 pl-1.5">
+                                    {{ worldDialog.fileAnalysis.android._fileSize }}
+                                </span>
+                            </Badge>
+                        </TooltipWrapper>
+
+                        <TooltipWrapper v-if="worldDialog.isIos" side="top" content="iOS">
+                            <Badge class="text-platform-ios border-platform-ios" variant="outline">
+                                <Apple class="h-4 w-4 text-platform-ios" />
+                                <span
+                                    v-if="worldDialog.fileAnalysis.ios?._fileSize"
+                                    class="x-grey text-platform-ios border-platform-ios border-l-[0.8px] border-solid ml-1.5 pl-1.5">
+                                    {{ worldDialog.fileAnalysis.ios._fileSize }}
+                                </span>
+                            </Badge>
+                        </TooltipWrapper>
+
+                        <Badge v-if="worldDialog.avatarScalingDisabled" variant="outline">
+                            {{ t('dialog.world.tags.avatar_scaling_disabled') }}
+                        </Badge>
+                        <Badge v-if="worldDialog.focusViewDisabled" variant="outline">
+                            {{ t('dialog.world.tags.focus_view_disabled') }}
+                        </Badge>
+                        <Badge v-if="worldDialog.ref.unityPackageUrl" variant="outline">
+                            {{ t('dialog.world.tags.future_proofing') }}
+                        </Badge>
+                        <Badge
+                            v-if="worldDialog.inCache"
+                            variant="outline"
+                            class="cursor-pointer"
+                            @click="openFolderGeneric(worldDialog.cachePath)">
+                            <span v-text="worldDialog.cacheSize" />
+                            | {{ t('dialog.world.tags.cache') }}
+                        </Badge>
+                        <template v-for="tag in worldDialog.ref.tags" :key="tag">
+                            <Badge v-if="tag.startsWith('content_')" variant="outline">
+                                <span v-if="tag === 'content_horror'">
+                                    {{ t('dialog.world.tags.content_horror') }}
+                                </span>
+                                <span v-else-if="tag === 'content_gore'">
+                                    {{ t('dialog.world.tags.content_gore') }}
+                                </span>
+                                <span v-else-if="tag === 'content_violence'">
+                                    {{ t('dialog.world.tags.content_violence') }}
+                                </span>
+                                <span v-else-if="tag === 'content_adult'">
+                                    {{ t('dialog.world.tags.content_adult') }}
+                                </span>
+                                <span v-else-if="tag === 'content_sex'">
+                                    {{ t('dialog.world.tags.content_sex') }}
+                                </span>
+                                <span v-else>
+                                    {{ tag.replace('content_', '') }}
+                                </span>
+                            </Badge>
+                        </template>
+                    </div>
+                    <div
+                        v-if="worldDialog.ref.description && worldDialog.ref.name !== worldDialog.ref.description"
+                        class="flex min-w-0 items-start gap-1.5">
+                        <p
+                            class="min-w-0 flex-1 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+                            {{ translatedDescription || worldDialog.ref.description }}
+                        </p>
+                        <Button v-if="translationApi" size="icon-sm" variant="ghost" @click="translateDescription">
+                            <Spinner v-if="isTranslating" class="size-3.5" />
+                            <Languages v-else class="size-3.5" />
+                        </Button>
                     </div>
                 </div>
-            </div>
+            </aside>
             <TabsUnderline
                 class="world-dialog__tabs"
                 v-model="worldDialog.activeTab"
@@ -334,7 +317,7 @@
                     </Popover>
                 </template>
                 <template #Instances>
-                    <WorldDialogInstancesTab />
+                    <WorldDialogInstancesTab @create-instance="worldDialogCommand('New Instance')" />
                 </template>
                 <template #Info>
                     <WorldDialogInfoTab @show-previous-instances="worldDialogCommand('Previous Instances')" />
@@ -394,7 +377,6 @@
         Download,
         Ellipsis,
         Eye,
-        Flag,
         Home,
         Image,
         Languages,
@@ -513,7 +495,6 @@
         ...(worldDialog.value.ref.storeId ? [{ value: 'Store', label: t('dialog.world.store.header') }] : []),
         { value: 'JSON', label: t('dialog.world.json.header') }
     ]);
-
     const isWorldHistoryActive = computed(
         () => worldDialog.value.activeTab === 'PreviousInstances' && !!worldDialog.value.id && !worldDialog.value.loading
     );
@@ -525,7 +506,7 @@
     const imageError = ref(false);
 
     watch(
-        () => worldDialog.value.id,
+        () => [worldDialog.value.id, worldDialog.value.ref.thumbnailImageUrl],
         () => {
             imageError.value = false;
         }
@@ -641,6 +622,37 @@
 </script>
 
 <style scoped>
+    .world-dialog {
+        container: world-dialog / inline-size;
+    }
+
+    .world-dialog__layout {
+        display: grid;
+        flex: 1;
+        min-height: 0;
+        grid-template-columns: 18rem minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        gap: 1rem;
+    }
+
+    .world-dialog__summary {
+        min-width: 0;
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: 0.75rem;
+        border-right: 1px solid var(--border);
+        scrollbar-width: thin;
+    }
+
+    .world-dialog__cover {
+        display: grid;
+        aspect-ratio: 4 / 3;
+        place-items: center;
+        overflow: hidden;
+        border-radius: var(--radius-xl);
+        background: var(--muted);
+    }
+
     .world-dialog__tabs :deep(.tabs-underline-header) {
         padding: 0.25rem 0.375rem;
         border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
@@ -653,4 +665,40 @@
         border: 0;
     }
 
+    .world-dialog__tabs :deep([role='tab']) {
+        min-height: 2.375rem;
+        padding-inline: 0.75rem;
+        border-radius: var(--radius-md);
+    }
+
+    .world-dialog__tabs :deep([role='tab'][data-state='active']) {
+        background: color-mix(in srgb, var(--primary) 10%, transparent);
+    }
+
+    .world-dialog__tabs :deep([role='tabpanel']) {
+        padding-top: 0.75rem;
+        scrollbar-width: thin;
+    }
+
+    @container world-dialog (max-width: 58rem) {
+        .world-dialog__layout {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: auto minmax(0, 1fr);
+            gap: 0.75rem;
+        }
+
+        .world-dialog__summary {
+            display: grid;
+            max-height: min(38dvh, 14rem);
+            grid-template-columns: clamp(5rem, 25%, 9rem) minmax(0, 1fr);
+            align-items: start;
+            padding-right: 0;
+            border-right: 0;
+        }
+
+        .world-dialog__cover {
+            margin: 0.75rem 0 0.75rem 0.75rem;
+            border-radius: var(--radius-md);
+        }
+    }
 </style>

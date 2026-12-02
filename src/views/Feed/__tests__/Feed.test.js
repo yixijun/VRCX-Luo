@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     feedTableData: null,
     feedTableLookup: vi.fn(),
     setPageIndex: vi.fn(),
+    resetExpanded: vi.fn(),
     setSorting: vi.fn(),
     scrollToTop: vi.fn(),
     scrollTop: 0,
@@ -19,8 +20,9 @@ const mocks = vi.hoisted(() => ({
     maxTableSize: 100
 }));
 
+const viewMode = ref('primary');
 vi.mock('../../../services/accountHub.js', () => ({
-    accountHub: { viewMode: 'primary' }
+    accountHub: { get viewMode() { return viewMode.value; } }
 }));
 
 mocks.feedTable = ref({
@@ -79,6 +81,7 @@ vi.mock('../../../lib/table/useVrcxVueTable', () => ({
         return {
             table: {
                 setPageIndex: mocks.setPageIndex,
+                resetExpanded: mocks.resetExpanded,
                 setSorting: mocks.setSorting,
                 getFilteredRowModel: () => ({ rows: mocks.filteredRows })
             },
@@ -209,6 +212,8 @@ function clickButtonByText(wrapper, text) {
 describe('Feed.vue', () => {
     beforeEach(() => {
         mocks.scrollTop = 0;
+        viewMode.value = 'primary';
+        mocks.resetExpanded.mockClear();
         mocks.feedTable.value = {
             loading: false,
             vip: false,
@@ -230,6 +235,16 @@ describe('Feed.vue', () => {
         mocks.sorting.value = [{ id: 'created_at', desc: true }];
         mocks.filteredRows = [{ id: 'r1' }];
         mocks.maxTableSize = 100;
+    });
+
+    test('resets expanded rows and returns to page one when changing account view', async () => {
+        const wrapper = mount(Feed);
+        await wrapper.get('[data-testid="next-page"]').trigger('click');
+        viewMode.value = 'merged';
+        await nextTick();
+        expect(mocks.resetExpanded).toHaveBeenCalledOnce();
+        expect(mocks.pagination.value.pageIndex).toBe(0);
+        expect(mocks.scrollToTop).toHaveBeenCalled();
     });
 
     test('applies date filter from calendar and triggers lookup', async () => {

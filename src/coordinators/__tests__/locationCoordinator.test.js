@@ -17,6 +17,11 @@ const mocks = vi.hoisted(() => ({
     gameStore: { isGameRunning: true },
     advancedSettingsStore: { gameLogDisabled: false },
     locationStore: {
+        isLeavingInstance: false,
+        setIsLeavingInstance: vi.fn(),
+        setLastLocation: vi.fn(),
+        setLastLocationDestination: vi.fn(),
+        setLastLocationDestinationTime: vi.fn(),
         lastLocation: {
             date: 2000,
             location: 'wrld_test:instance_1',
@@ -26,6 +31,8 @@ const mocks = vi.hoisted(() => ({
         lastLocationDestinationTime: 0
     },
     instanceStore: {
+        updateCurrentInstanceWorld: vi.fn(),
+        getCurrentInstanceUserList: vi.fn(),
         applyWorldDialogInstances: vi.fn(),
         applyGroupDialogInstances: vi.fn()
     }
@@ -38,15 +45,27 @@ vi.mock('../../shared/utils', () => ({
     parseLocation: (tag) => ({ tag, isTraveling: false })
 }));
 
-vi.mock('../../services/database', () => ({ database: {} }));
+vi.mock('../../services/database', () => ({
+    database: {
+        addGamelogJoinLeaveBulk: vi.fn().mockResolvedValue([]),
+        updateGamelogLocationTimeToDatabase: vi.fn()
+    }
+}));
 vi.mock('../../stores/settings/advanced', () => ({
     useAdvancedSettingsStore: () => mocks.advancedSettingsStore
 }));
-vi.mock('../../stores/gameLog', () => ({ useGameLogStore: () => ({}) }));
+vi.mock('../../stores/gameLog', () => ({
+    useGameLogStore: () => ({
+        addGameLog: vi.fn(),
+        resetLastMediaUrls: vi.fn()
+    })
+}));
 vi.mock('../../stores/game', () => ({
     useGameStore: () => mocks.gameStore
 }));
-vi.mock('../../stores/friend', () => ({ useFriendStore: () => ({ updateFriendLastSeen: vi.fn() }) }));
+vi.mock('../../stores/friend', () => ({
+    useFriendStore: () => ({ updateFriendLastSeen: vi.fn() })
+}));
 vi.mock('../../stores/instance', () => ({
     useInstanceStore: () => mocks.instanceStore
 }));
@@ -56,13 +75,21 @@ vi.mock('../../stores/location', () => ({
 vi.mock('../../stores/notification', () => ({
     useNotificationStore: () => ({})
 }));
-vi.mock('../../stores/photon', () => ({ usePhotonStore: () => ({}) }));
+vi.mock('../../stores/photon', () => ({
+    usePhotonStore: () => ({ resetLocationPhotonState: vi.fn() })
+}));
 vi.mock('../../stores/user', () => ({
     useUserStore: () => mocks.userStore
 }));
-vi.mock('../../stores/vr', () => ({ useVrStore: () => ({}) }));
+vi.mock('../../stores/vr', () => ({
+    useVrStore: () => ({ updateVRLastLocation: vi.fn() })
+}));
 
-import { runUpdateCurrentUserLocationFlow } from '../locationCoordinator';
+import {
+    runLastLocationResetFlow,
+    runUpdateCurrentUserLocationFlow
+} from '../locationCoordinator';
+import { database } from '../../services/database';
 
 describe('runUpdateCurrentUserLocationFlow', () => {
     beforeEach(() => {
@@ -77,6 +104,26 @@ describe('runUpdateCurrentUserLocationFlow', () => {
 
         expect(mocks.userStore.setCurrentUserLocationAt).toHaveBeenCalledWith(
             2000
+        );
+    });
+
+    test('invalidates leave notifications before a slow room-history write completes', async () => {
+        let finishWrite;
+        vi.mocked(database.addGamelogJoinLeaveBulk).mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishWrite = resolve;
+                })
+        );
+        const reset = runLastLocationResetFlow('2026-11-15T08:00:00Z');
+        expect(mocks.locationStore.setIsLeavingInstance).toHaveBeenCalledWith(
+            true
+        );
+        expect(mocks.locationStore.setLastLocation).not.toHaveBeenCalled();
+        finishWrite([]);
+        await reset;
+        expect(mocks.locationStore.setLastLocation).toHaveBeenCalledWith(
+            expect.objectContaining({ location: '' })
         );
     });
 });

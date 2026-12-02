@@ -111,6 +111,8 @@
                     required
                     variant="outline"
                     size="sm"
+                    :spacing="1"
+                    class="min-w-0 max-w-full flex-wrap justify-end gap-1"
                     :disabled="!desktopNotificationsEnabled"
                     :model-value="desktopToast"
                     @update:model-value="setDesktopToast(String($event))">
@@ -194,6 +196,8 @@
                     required
                     variant="outline"
                     size="sm"
+                    :spacing="1"
+                    class="min-w-0 max-w-full flex-wrap justify-end gap-1"
                     :model-value="notificationTTS"
                     @update:model-value="saveNotificationTTS">
                     <ToggleGroupItem value="Never">{{
@@ -263,6 +267,7 @@
 <script setup>
     import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Switch } from '@/components/ui/switch';
+    import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
     import { computed, onMounted, ref } from 'vue';
     import { Button } from '@/components/ui/button';
     import { InputGroupTextareaField } from '@/components/ui/input-group';

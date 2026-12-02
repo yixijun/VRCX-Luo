@@ -266,6 +266,17 @@ describe('useUserDialogCommands', () => {
     });
 
     describe('userDialogCommand — string callback commands', () => {
+        it('opens the unified cosmetics editor through its registered callback', () => {
+            const showProfileCosmeticsDialog = vi.fn();
+            const { userDialogCommand, registerCallbacks } =
+                useUserDialogCommands(userDialog, deps);
+            registerCallbacks({ showProfileCosmeticsDialog });
+
+            userDialogCommand('Edit Cosmetics');
+
+            expect(showProfileCosmeticsDialog).toHaveBeenCalledExactlyOnceWith();
+        });
+
         it('should delegate string-type commands to registered callbacks', () => {
             const showSocialStatusDialog = vi.fn();
             const { userDialogCommand, registerCallbacks } =

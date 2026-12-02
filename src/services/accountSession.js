@@ -36,6 +36,7 @@ import { computeUserPrefix } from './accountDatabaseScope.js';
  *   state: string,
  *   name?: string,
  *   ref?: any,
+ *   $accountId?: string,
  *   $accountIds?: string[],
  *   isVIP?: boolean,
  *   memo?: string,
@@ -45,7 +46,8 @@ import { computeUserPrefix } from './accountDatabaseScope.js';
  */
 
 function isDetailedLoc(loc) {
-    return loc && loc !== 'private' && !(typeof loc === 'string' && loc.startsWith('offline')) && loc !== ':';
+    const { worldId, instanceId } = parseLocation(loc);
+    return worldId.startsWith('wrld_') && Boolean(instanceId);
 }
 
 function nowIso() {
@@ -66,6 +68,7 @@ export class AccountSession {
         this.label = '?';
         /** @type {Map<string, SecondaryFriendContext>} */
         this.friendsCache = reactive(new Map());
+        this._worldNames = new Map();
         this._feedRevision = ref(0);
         this._clientId = `${userId}:${++nextClientId}`;
         this._clientReady = null;
@@ -197,6 +200,7 @@ export class AccountSession {
             this._reconnectTimer = null;
         }
         this.friendsCache.clear();
+        this._worldNames.clear();
         this._cleanup = this._clientReady
             ? this._clientReady.catch(() => {}).then(() => webApiService.destroySecondaryClient(this._clientId))
                   .catch((error) => console.warn('[AccountSession] Client cleanup failed', error))
@@ -205,6 +209,19 @@ export class AccountSession {
     }
 
     // ── HTTP helpers ──────────────────────────────────────────────────────────
+
+    getWorldName(worldId) {
+        if (!this._worldNames.has(worldId)) {
+            const result = this._requestRaw(`worlds/${encodeURIComponent(worldId)}`)
+                .then((world) => typeof world?.name === 'string' ? world.name : '')
+                .catch(() => '');
+            this._worldNames.set(worldId, result);
+            if (this._worldNames.size > 256) {
+                this._worldNames.delete(this._worldNames.keys().next().value);
+            }
+        }
+        return this._worldNames.get(worldId);
+    }
 
     /**
      * Makes an API request using this account's secondary HTTP client.
@@ -385,6 +402,10 @@ export class AccountSession {
 
     // ── Friends loading ────────────────────────────────────────────────────────
 
+    refreshFriends() {
+        return this._loadFriends();
+    }
+
     async _loadFriends() {
         if (this._friendChanges) return;
         const changes = new Set();
@@ -421,19 +442,27 @@ export class AccountSession {
         }
     }
 
-    _applyFriendUser(user, defaultState) {
+    _applyFriendUser(user, defaultState, locationObservedAt) {
         if (!user || !user.id) return;
         const existing = this.friendsCache.get(user.id);
         const state = user.state || defaultState || existing?.state || 'offline';
         if (existing) {
+            if (typeof user.location === 'string' && user.location !== existing.ref.location) {
+                existing.ref.$location_at = locationObservedAt;
+                if (parseLocation(user.location).worldId !== parseLocation(existing.ref.location).worldId) {
+                    existing.ref.worldName = '';
+                }
+            }
             Object.assign(existing.ref, user);
+            if (user.displayName) existing.name = user.displayName;
             existing.state = state;
         } else {
             this.friendsCache.set(user.id, {
                 id: user.id,
                 name: user.displayName,
                 state,
-                ref: reactive({ ...user }),
+                ref: reactive({ ...user, $location_at: locationObservedAt }),
+                $accountId: this.userId,
                 $accountIds: [this.userId],
                 isVIP: false,
                 memo: '',
@@ -507,16 +536,16 @@ export class AccountSession {
         switch (type) {
             case 'friend-online': {
                 const user = {
-                    id: content.userId,
-                    platform: content.platform,
+                    ...content.user,
+                    id: friendId,
+                    platform: content.platform || content.user?.platform,
                     state: 'online',
-                    location: content.location,
-                    ...(content.user || {})
+                    location: content.location ?? content.user?.location ?? ''
                 };
                 const prev = this.friendsCache.get(user.id);
                 const prevLoc = prev?.ref?.location || '';
-                this._applyFriendUser(user, 'online');
-                if (isDetailedLoc(user.location)) {
+                this._applyFriendUser(user, 'online', isDetailedLoc(user.location) ? Date.now() : undefined);
+                if (isDetailedLoc(user.location) && user.location !== prevLoc) {
                     this._writeGPS(user.id, user.displayName, user.location, '', prevLoc, '');
                 }
                 this._writeOnlineOffline(user.id, user.displayName || '', 'Online', user.location, '', '');
@@ -524,22 +553,22 @@ export class AccountSession {
             }
             case 'friend-active': {
                 const user = {
-                    id: content.userId,
-                    platform: content.platform,
+                    ...content.user,
+                    id: friendId,
+                    platform: content.platform || content.user?.platform,
                     state: 'active',
-                    location: 'offline',
-                    ...(content.user || {})
+                    location: 'offline'
                 };
                 this._applyFriendUser(user, 'active');
                 break;
             }
             case 'friend-offline': {
-                const ctx = this.friendsCache.get(content.userId);
+                const ctx = this.friendsCache.get(friendId);
                 if (ctx) {
                     const prevLoc = ctx.ref?.location || '';
                     ctx.state = 'offline';
                     ctx.ref.location = 'offline';
-                    this._writeOnlineOffline(content.userId, ctx.ref?.displayName || '', 'Offline', prevLoc, '', '');
+                    this._writeOnlineOffline(friendId, ctx.ref?.displayName || '', 'Offline', prevLoc, '', '');
                 }
                 break;
             }
@@ -556,16 +585,17 @@ export class AccountSession {
                 this.friendsCache.delete(friendId);
                 break;
             case 'friend-location': {
-                const $loc = parseLocation(content.location);
+                const location = content.location ?? content.user?.location ?? '';
                 const user = {
-                    id: content.userId,
-                    location: content.location,
-                    worldId: $loc.worldId,
-                    ...(content.user || {})
+                    ...content.user,
+                    id: friendId,
+                    location,
+                    state: 'online',
+                    worldId: parseLocation(location).worldId
                 };
                 const prev = this.friendsCache.get(user.id);
                 const prevLoc = prev?.ref?.location || '';
-                this._applyFriendUser(user, 'online');
+                this._applyFriendUser(user, 'online', isDetailedLoc(user.location) ? Date.now() : undefined);
                 if (isDetailedLoc(user.location) && user.location !== prevLoc) {
                     this._writeGPS(user.id, user.displayName || user.id, user.location, '', prevLoc, '');
                 }

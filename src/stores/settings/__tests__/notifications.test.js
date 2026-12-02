@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { reactive } from 'vue';
+import { flushPromises } from '@vue/test-utils';
+
+const accountState = reactive({ scope: undefined, isLoggedIn: false });
+vi.mock('../../../services/accountHub.js', () => ({
+    accountHub: {
+        get primarySession() { return { databaseScope: accountState.scope }; }
+    }
+}));
+vi.mock('../../../services/watchState', () => ({ watchState: accountState }));
 
 const mocks = vi.hoisted(() => ({
     openFileDialog: vi.fn(),
@@ -34,7 +44,7 @@ vi.mock('vue-i18n', () => ({
     useI18n: () => ({ t: (key) => key })
 }));
 
-import { useNotificationsSettingsStore } from '../notifications';
+const { useNotificationsSettingsStore } = await import('../notifications');
 
 describe('useNotificationsSettingsStore file selection', () => {
     let store;
@@ -42,6 +52,8 @@ describe('useNotificationsSettingsStore file selection', () => {
     beforeEach(() => {
         setActivePinia(createPinia());
         vi.clearAllMocks();
+        accountState.isLoggedIn = false;
+        accountState.scope = undefined;
         mocks.config.getString.mockImplementation(
             async (_key, defaultValue = '') => defaultValue
         );
@@ -58,6 +70,50 @@ describe('useNotificationsSettingsStore file selection', () => {
             }
         };
         store = useNotificationsSettingsStore();
+    });
+
+    it('saves tracked non-friend alerts separately for each signed-in account', async () => {
+        const settings = new Map();
+        mocks.config.getBool.mockImplementation(async (key, fallback) =>
+            settings.get(key) ?? fallback
+        );
+        mocks.config.setBool.mockImplementation(async (key, value) => {
+            settings.set(key, value);
+        });
+        expect(store.canSetTrackedNonFriendVrNotifications).toBe(false);
+        accountState.scope = 'scope-a';
+        accountState.isLoggedIn = true;
+        await flushPromises();
+        expect(store.trackedNonFriendVrNotifications).toBe(false);
+        await store.setTrackedNonFriendVrNotifications(true);
+        expect(store.trackedNonFriendVrNotifications).toBe(true);
+
+        accountState.scope = 'scope-b';
+        expect(store.trackedNonFriendVrNotifications).toBe(false);
+        await flushPromises();
+        expect(store.trackedNonFriendVrNotifications).toBe(false);
+        accountState.scope = 'scope-a';
+        await flushPromises();
+        expect(store.trackedNonFriendVrNotifications).toBe(true);
+        expect(settings.get('VRCX_trackedNonFriendVrNotifications_scope-a')).toBe(true);
+        expect(settings.has('VRCX_trackedNonFriendVrNotifications_scope-b')).toBe(false);
+        store.$dispose();
+    });
+
+    it('discards the previous account preference when its read finishes late', async () => {
+        const previous = Promise.withResolvers();
+        mocks.config.getBool.mockImplementation(async (key, fallback) =>
+            key === 'VRCX_trackedNonFriendVrNotifications_scope-a' ? previous.promise : fallback
+        );
+        accountState.scope = 'scope-a';
+        accountState.isLoggedIn = true;
+        accountState.scope = 'scope-b';
+        await flushPromises();
+        expect(store.canSetTrackedNonFriendVrNotifications).toBe(true);
+        previous.resolve(true);
+        await flushPromises();
+        expect(store.trackedNonFriendVrNotifications).toBe(false);
+        store.$dispose();
     });
 
     it('persists the selected custom notification sound through the adapter', async () => {

@@ -136,13 +136,23 @@
 
                         <template v-else-if="item.row.type === 'instance-header'">
                             <div class="mb-1 flex items-center">
-                                <Location class="inline text-xs" :location="item.row.location" />
+                                <AccountLocationText
+                                    v-if="item.row.accountId && item.row.accountId !== accountHub.primaryId"
+                                    class="truncate text-xs"
+                                    :account-id="item.row.accountId"
+                                    :location="item.row.location" />
+                                <Location v-else class="inline text-xs" :location="item.row.location" />
                                 <span class="text-xs ml-1.5">{{ `(${item.row.count})` }}</span>
                             </div>
                         </template>
 
                         <template v-else-if="item.row.type === 'friend-item'">
-                            <FriendItem v-if="isAccountProjection" :friend="item.row.friend" read-only />
+                            <FriendItem
+                                v-if="isAccountProjection && (!item.row.friend.$accountId || item.row.friend.$accountId !== accountHub.primaryId)"
+                                :friend="item.row.friend"
+                                :is-group-by-instance="item.row.isGroupByInstance"
+                                @open-account-profile="openAccountProfile"
+                                read-only />
                             <ContextMenu v-else @update:open="(open) => open && (lastFriendMenuKey = item.row.key)">
                                 <ContextMenuTrigger as-child>
                                     <FriendItem
@@ -201,6 +211,10 @@
                 </div>
             </div>
         </div>
+        <AccountFriendProfileDialog
+            v-if="accountProfileFriend"
+            :friend="accountProfileFriend"
+            @close="accountProfileSelection = null" />
         <QuickLaunchButton v-if="active" :target="scrollViewportRef" :teleport="false" />
         <BackToTop
             v-if="active"
@@ -266,15 +280,34 @@
     import QuickLaunchButton from '../../../components/QuickLaunchButton.vue';
     import FriendItem from './FriendItem.vue';
     import { desktopFriendActionsKey, desktopSidebarToastId } from '../desktopFriendActions';
+    import AccountFriendProfileDialog from './AccountFriendProfileDialog.vue';
+    import AccountLocationText from '../../../components/AccountLocationText.vue';
     import Location from '../../../components/Location.vue';
     import configRepository from '../../../services/config';
     import { useStatusPresets } from '../../../components/dialogs/UserDialog/composables/useStatusPresets';
     import { accountHub } from '../../../services/accountHub.js';
-    import { mergeFriends } from '../../../services/aggregatedView.js';
     import { showUserDialog } from '../../../coordinators/userCoordinator';
     import { openAutoFollowDialog } from '../../../coordinators/autoFollowCoordinator';
-    defineProps({
-        active: { type: Boolean, default: true }
+    const props = defineProps({
+        active: { type: Boolean, default: true },
+        accountFriends: { type: Map, default: null }
+    });
+    const isAccountProjection = computed(() => Boolean(props.accountFriends));
+    const accountProfileSelection = ref(null);
+    const accountProfileFriend = computed(() => {
+        const selected = accountProfileSelection.value;
+        if (!selected) return undefined;
+        const friend = props.accountFriends?.get(selected.id);
+        return friend?.$accountId === selected.accountId ? friend : undefined;
+    });
+
+    function openAccountProfile(id) {
+        const friend = props.accountFriends?.get(id);
+        if (friend) accountProfileSelection.value = { id, accountId: friend.$accountId };
+    }
+
+    watch(accountProfileFriend, (friend) => {
+        if (!friend) accountProfileSelection.value = null;
     });
 
     const { t } = useI18n();
@@ -296,13 +329,12 @@
         onlineFriends,
         activeFriends,
         offlineFriends,
-        friendsInSameInstance,
-        sortedFriends
+        friendsInSameInstance
     } = storeToRefs(friendStore);
     const appearanceSettingsStore = useAppearanceSettingsStore();
     const vFriendPresence = useFriendPresenceMotion(
         () => [...onlineFriends.value, ...activeFriends.value, ...offlineFriends.value],
-        () => appearanceSettingsStore.animationsEnabled && !accountHub.isMergedView && !accountHub.selectedSecondary
+        () => appearanceSettingsStore.animationsEnabled && !isAccountProjection.value
     );
     const {
         isSidebarGroupByInstance,
@@ -566,17 +598,55 @@
         }
     }
 
-    const isAccountProjection = computed(() => Boolean(accountHub.selectedSecondary || accountHub.isMergedView));
+    watch(() => accountHub.viewMode, () => {
+        accountProfileSelection.value = null;
+        if (scrollViewportRef.value) scrollViewportRef.value.scrollTop = 0;
+    });
+
+    function appendAccountOnlineRows(rows, friends) {
+        const groups = new Map();
+        const orderedGroups = [];
+        for (const friend of friends) {
+            const location = friend.ref?.location ?? '';
+            const parsed = parseLocation(location);
+            if (!isSidebarGroupByInstance.value || !friend.$accountId ||
+                !parsed.worldId?.startsWith('wrld_') || !parsed.instanceId) {
+                orderedGroups.push({ members: [friend] });
+                continue;
+            }
+            if (!groups.has(location)) {
+                const group = { location, members: [] };
+                groups.set(location, group);
+                orderedGroups.push(group);
+            }
+            groups.get(location).members.push(friend);
+        }
+
+        for (const { location, members } of orderedGroups) {
+            const grouped = members.length > 1;
+            if (grouped) {
+                rows.push({
+                    ...buildInstanceHeaderRow(location, members.length, `merged-room:${location}`),
+                    accountId: members.find((friend) => friend.$accountId === accountHub.primaryId)?.$accountId ??
+                        members[0].$accountId
+                });
+            }
+            for (const friend of members) {
+                rows.push(buildFriendRow(friend, `merged-online:${friend.id}`, { isGroupByInstance: grouped }));
+            }
+        }
+    }
 
     function buildAccountRows() {
         const rows = [];
-        const account = accountHub.selectedSecondary;
-        const friends = account ? account.friendsCache : mergeFriends(sortedFriends.value);
+        const friends = [...props.accountFriends.values()].sort(
+            getFriendsSortFunction(sidebarSortMethods.value)
+        );
         const online = [];
         const active = [];
         const offline = [];
 
-        for (const ctx of friends.values()) {
+        for (const ctx of friends) {
             const state = ctx.state || 'offline';
             if (state === 'online') online.push(ctx);
             else if (state === 'active') active.push(ctx);
@@ -594,9 +664,7 @@
                 })
             );
             if (isOnlineFriends.value) {
-                online.forEach((friend, idx) => {
-                    rows.push(buildFriendRow(friend, `merged-online:${friend?.id ?? idx}`));
-                });
+                appendAccountOnlineRows(rows, online);
             }
         }
 

@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { ref } from 'vue';
+import { reactive, ref } from 'vue';
+
+const accountHub = reactive({
+    isMergedView: false,
+    selectedSecondary: undefined,
+    secondarySessions: [],
+    primaryId: 'usr_primary',
+    getAccountColor: () => '#ffffff'
+});
+const primaryFriends = ref([]);
+vi.mock('../../../services/accountHub.js', () => ({ accountHub }));
+vi.mock('../../../services/sqlite.js', () => ({ default: {} }));
 
 const mocks = vi.hoisted(() => ({
     openSearch: vi.fn(),
@@ -23,6 +34,7 @@ vi.mock('@vueuse/core', async (importOriginal) => {
 vi.mock('../../../stores', () => ({
     useFriendStore: () => ({
         friends: ref(new Map()),
+        sortedFriends: primaryFriends,
         inactiveFriends: ref([]),
         isRefreshFriendsLoading: ref(false),
         onlineFriendCount: ref(0)
@@ -110,7 +122,7 @@ vi.mock('@/components/ui/field', () => ({
 }));
 vi.mock('@/components/ui/tabs', () => ({
     TabsUnderline: {
-        template: '<div><slot name="friends" /><slot name="groups" /></div>'
+        template: '<div><slot name="label-friends" /><slot name="friends" /><slot name="groups" /></div>'
     }
 }));
 vi.mock('@/components/ui/switch', () => ({ Switch: { template: '<div />' } }));
@@ -163,12 +175,37 @@ vi.mock('../../../components/QuickSearchDialog.vue', () => ({
     default: { template: '<div />' }
 }));
 
-import Sidebar from '../Sidebar.vue';
+const { default: Sidebar } = await import('../Sidebar.vue');
 
 describe('Sidebar.vue', () => {
     beforeEach(() => {
         mocks.openSearch.mockClear();
         mocks.markAllAsSeen.mockClear();
+        accountHub.isMergedView = false;
+        accountHub.selectedSecondary = undefined;
+        accountHub.secondarySessions = [];
+        primaryFriends.value = [];
+    });
+
+    it('counts unique friends and online presence from the view being displayed', async () => {
+        const shared = { id: 'shared', state: 'offline' };
+        primaryFriends.value = [shared, { id: 'primary', state: 'offline' }];
+        const other = {
+            userId: 'usr_secondary',
+            friendsCache: new Map([
+                ['shared', { ...shared, state: 'online' }]
+            ])
+        };
+        accountHub.secondarySessions = [other];
+        accountHub.isMergedView = true;
+        const wrapper = mount(Sidebar);
+        expect(wrapper.get('.sidebar-tab-count').text()).toBe('(1/2)');
+
+        accountHub.isMergedView = false;
+        accountHub.selectedSecondary = other;
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('.sidebar-tab-count').text()).toBe('(1/1)');
+        wrapper.unmount();
     });
 
     it('opens quick search and marks notifications read', async () => {

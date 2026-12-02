@@ -233,7 +233,7 @@
     const dialogClass = computed(() => {
         switch (effectiveType.value) {
             case 'world':
-                return 'x-dialog main-entity-dialog sm:max-w-235 overflow-hidden flex flex-col';
+                return 'x-dialog main-entity-dialog world-main-dialog sm:max-w-[68rem] overflow-hidden flex flex-col';
             case 'avatar':
                 return 'x-dialog main-entity-dialog sm:max-w-235 overflow-hidden flex flex-col';
             case 'group':
@@ -287,10 +287,17 @@
             :style="[dialogMotionStyle, dialogProfileStyle]"
             :show-close-button="false"
             @pointerDownOutside="handlePointerDownOutside">
-            <Breadcrumb v-if="shouldShowBreadcrumbs" class="shrink-0">
+            <Breadcrumb
+                v-if="shouldShowBreadcrumbs"
+                class="shrink-0"
+                :class="{ 'world-dialog-breadcrumb': effectiveType === 'world' }">
                 <BreadcrumbList>
                     <TooltipWrapper :content="backCrumbLabel" :disabled="!backCrumbLabel" :delayDuration="500">
-                        <Button variant="ghost" size="icon-sm" @click="handleBreadcrumbClick(dialogCrumbs.length - 2)">
+                        <Button
+                            class="dialog-breadcrumb-back"
+                            variant="ghost"
+                            size="icon-sm"
+                            @click="handleBreadcrumbClick(dialogCrumbs.length - 2)">
                             <ArrowLeft />
                             <span class="sr-only">{{ backCrumbLabel }}</span>
                         </Button>
@@ -424,6 +431,28 @@
         height: calc(100dvh - 3rem);
     }
 
+    :global(.world-main-dialog) {
+        width: min(68rem, calc(100vw - 2rem));
+        height: calc(100dvh - 3rem);
+    }
+
+    .world-dialog-breadcrumb :deep([data-slot='breadcrumb-list']) {
+        gap: 0.375rem;
+        font-size: 0.8125rem;
+    }
+
+    .world-dialog-breadcrumb :deep([data-slot='button']) {
+        min-height: 1.75rem;
+        padding: 0 0.375rem;
+        font-size: inherit;
+    }
+
+    .world-dialog-breadcrumb :deep(.dialog-breadcrumb-back) {
+        width: 1.75rem;
+        min-width: 1.75rem;
+        height: 1.75rem;
+    }
+
     :deep(.previous-instances-dialog) {
         max-height: calc(100dvh - 3rem);
         background: var(--background);
@@ -453,6 +482,10 @@
 
     @media (max-height: 42rem) {
         :global(.user-main-dialog) {
+            height: calc(100dvh - 1.5rem);
+        }
+
+        :global(.world-main-dialog) {
             height: calc(100dvh - 1.5rem);
         }
 

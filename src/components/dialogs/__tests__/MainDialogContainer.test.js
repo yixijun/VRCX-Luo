@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
         ]
     },
     userVisible: { value: true },
+    worldVisible: { value: false },
     dialogMotionOrigin: { value: null },
     previousInstancesInfoVisible: { value: false },
     previousInstancesVisible: { value: false },
@@ -26,7 +27,10 @@ vi.mock('@/stores', () => ({
         handleBreadcrumbClick: (...a) => mocks.handleBreadcrumbClick(...a)
     }),
     useUserStore: () => ({ userDialog: { visible: mocks.userVisible.value } }),
-    useWorldStore: () => ({ worldDialog: { visible: false } }),
+    useWorldStore: () => ({
+        worldDialog: { visible: mocks.worldVisible.value }
+    }),
+    useAppearanceSettingsStore: () => ({ displayVRCProfileBackgrounds: false }),
     useAvatarStore: () => ({ avatarDialog: { visible: false } }),
     useGroupStore: () => ({ groupDialog: { visible: false } }),
     useInstanceStore: () => ({
@@ -99,7 +103,7 @@ vi.mock('../UserDialog/UserDialog.vue', () => ({
     default: { template: '<div data-testid="user-dialog" />' }
 }));
 vi.mock('../WorldDialog/WorldDialog.vue', () => ({
-    default: { template: '<div />' }
+    default: { template: '<div data-testid="world-dialog" />' }
 }));
 
 import MainDialogContainer from '../MainDialogContainer.vue';
@@ -108,6 +112,7 @@ describe('MainDialogContainer.vue', () => {
     beforeEach(() => {
         mocks.handleBreadcrumbClick.mockClear();
         mocks.userVisible.value = true;
+        mocks.worldVisible.value = false;
         mocks.previousInstancesInfoVisible.value = false;
         mocks.previousInstancesVisible.value = false;
         mocks.previousInstancesVariant.value = 'user';
@@ -139,6 +144,19 @@ describe('MainDialogContainer.vue', () => {
             ])
         );
         expect(dialog.classes()).not.toContain('translate-y-0');
+    });
+
+    it('uses the world layout for the profile card and tab scroll area', () => {
+        mocks.userVisible.value = false;
+        mocks.worldVisible.value = true;
+
+        const wrapper = mount(MainDialogContainer);
+        const dialog = wrapper.get('[data-testid="dialog-content"]');
+
+        expect(dialog.classes()).toContain('world-main-dialog');
+        expect(dialog.classes()).toContain('gap-2');
+        expect(dialog.find('.world-dialog-breadcrumb').exists()).toBe(true);
+        expect(dialog.get('[data-testid="world-dialog"]').exists()).toBe(true);
     });
 
     it('keeps the previous-instance details on the same bounded scroll layout', () => {

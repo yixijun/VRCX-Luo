@@ -8,8 +8,9 @@ internal sealed record DashboardWorkspaceInput(string Type, double X = 0, double
     string Button = "left", bool Pressed = false, double DeltaX = 0, double DeltaY = 0,
     string Key = "", string Text = "")
 {
-    public const int Width = 1280;
-    public const int Height = 1024;
+    // The 1024px square overlay reserves the top 80px for the controller toolbar.
+    public const int Width = 1024;
+    public const int Height = 944;
 
     internal static DashboardWorkspaceInput? Parse(string json)
     {
@@ -21,7 +22,7 @@ internal sealed record DashboardWorkspaceInput(string Type, double X = 0, double
             if (input.Button is not ("left" or "right" or "middle")) return null;
             return input.Type switch
             {
-                "move" or "down" or "up" => input,
+                "move" or "down" or "up" or "cancel" => input,
                 "scroll" when double.IsFinite(input.DeltaX) && double.IsFinite(input.DeltaY) && Math.Abs(input.DeltaX) <= 1200 && Math.Abs(input.DeltaY) <= 1200 => input,
                 "key" when input.Key is "Escape" or "Enter" or "Backspace" or "Tab" or "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight" or "SelectAll" => input,
                 "text" when input.Text?.Length is > 0 and <= 1024 => input,

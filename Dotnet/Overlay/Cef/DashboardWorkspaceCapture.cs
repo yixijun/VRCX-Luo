@@ -93,7 +93,7 @@ internal sealed class DashboardWorkspaceCapture
             {
                 foreach (var button in new[] { MouseButton.Left, MouseButton.Right, MouseButton.Middle })
                     if ((_pressedButtons & (button == MouseButton.Left ? 1 : button == MouseButton.Right ? 2 : 4)) != 0)
-                        await client.Input.DispatchMouseEventAsync(DispatchMouseEventType.MouseReleased, _lastX * _viewportWidth, _lastY * _viewportHeight, button: button, buttons: 0, clickCount: _clickCount);
+                        await CancelPress(client, button);
                 _pressedButtons = 0;
             }
             catch { }
@@ -130,16 +130,24 @@ internal sealed class DashboardWorkspaceCapture
                 var type = input.Type switch { "down" => DispatchMouseEventType.MousePressed, "up" => DispatchMouseEventType.MouseReleased, "scroll" => DispatchMouseEventType.MouseWheel, _ => DispatchMouseEventType.MouseMoved };
                 var button = input.Button switch { "right" => MouseButton.Right, "middle" => MouseButton.Middle, _ => MouseButton.Left };
                 var buttonMask = button == MouseButton.Left ? 1 : button == MouseButton.Right ? 2 : 4;
+                if (input.Type == "cancel")
+                {
+                    if ((_pressedButtons & buttonMask) != 0) await CancelPress(client, button);
+                    _pressedButtons &= ~buttonMask;
+                    _lastClick = 0;
+                    return true;
+                }
                 if (input.Type == "down")
                 {
                     var now = Stopwatch.GetTimestamp();
                     _clickCount = _clickCount == 1 && input.Button == _lastButton && (now - _lastClick) < Stopwatch.Frequency / 2 && Math.Abs(input.X - _lastX) < .01 && Math.Abs(input.Y - _lastY) < .01 ? 2 : 1;
                     _lastClick = now;
                     _lastButton = input.Button;
+                    _lastX = input.X;
+                    _lastY = input.Y;
                     _pressedButtons |= buttonMask;
                 }
                 if (input.Type == "up") _pressedButtons &= ~buttonMask;
-                _lastX = input.X; _lastY = input.Y;
                 await client.Input.DispatchMouseEventAsync(type,
                     Math.Min(input.X * Volatile.Read(ref _viewportWidth), Volatile.Read(ref _viewportWidth) - .5),
                     Math.Min(input.Y * Volatile.Read(ref _viewportHeight), Volatile.Read(ref _viewportHeight) - .5),
@@ -152,4 +160,7 @@ internal sealed class DashboardWorkspaceCapture
         catch (Exception error) { Logger.Warn(error, "VR workspace input failed"); return false; }
         finally { _gate.Release(); }
     }
+
+    private static Task CancelPress(DevToolsClient client, MouseButton button) =>
+        client.Input.DispatchMouseEventAsync(DispatchMouseEventType.MouseReleased, -1, -1, button: button, buttons: 0, clickCount: 0);
 }

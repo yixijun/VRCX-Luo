@@ -10,9 +10,9 @@ export const vrWorkspace = reactive({
 });
 
 export function setVrWorkspaceActive(active) {
+    if (active && !vrWorkspace.active) vrWorkspace.home = true;
     vrWorkspace.active = active;
-    if (active) vrWorkspace.home = true;
-    else vrWorkspace.library = '';
+    if (!active) vrWorkspace.library = '';
     document.body.classList.toggle('vr-workspace-active', active);
 }
 
@@ -60,5 +60,10 @@ export async function handleVrWorkspaceCommand(request) {
         await sendVrWorkspaceInput(request.input);
     } else if (request.type === 'keyboard' && vrWorkspace.active) {
         showVrWorkspaceKeyboard();
+    } else if (request.type === 'paste' && vrWorkspace.active) {
+        const text = await AppApi.GetClipboard();
+        if (text && text.length <= 1024) {
+            await sendVrWorkspaceInput({ type: 'text', text });
+        }
     }
 }

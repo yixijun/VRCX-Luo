@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 
 const mocks = vi.hoisted(() => ({
     appearanceStore: {
@@ -11,7 +11,25 @@ const mocks = vi.hoisted(() => ({
     },
     userStore: {},
     showUserDialog: vi.fn(),
-    confirmDeleteFriend: vi.fn()
+    confirmDeleteFriend: vi.fn(),
+    getWorldName: vi.fn(),
+    getSecondaryWorldName: vi.fn()
+}));
+
+vi.mock('../../../../shared/utils/world', () => ({
+    getWorldName: mocks.getWorldName
+}));
+
+vi.mock('../../../../services/accountHub.js', () => ({
+    accountHub: {
+        primaryId: 'usr_primary',
+        hasSecondarySessions: true,
+        sessions: new Map([
+            ['usr_primary', {}],
+            ['usr_secondary', { getWorldName: mocks.getSecondaryWorldName }]
+        ]),
+        getAccountColor: () => '#4ade80'
+    }
 }));
 
 vi.mock('pinia', async (importOriginal) => {
@@ -59,6 +77,10 @@ vi.mock('@/components/ui/avatar', () => ({
     AvatarFallback: {
         template: '<span data-testid="avatar-fallback"><slot /></span>'
     }
+}));
+
+vi.mock('@/components/IconFrame.vue', () => ({
+    default: { template: '<span />' }
 }));
 
 vi.mock('@/components/ui/button', () => ({
@@ -137,6 +159,8 @@ describe('FriendItem.vue', () => {
         mocks.friendStore.allFavoriteFriendIds = new Set();
         mocks.confirmDeleteFriend.mockReset();
         mocks.showUserDialog.mockReset();
+        mocks.getWorldName.mockReset();
+        mocks.getSecondaryWorldName.mockReset();
     });
 
     test('renders nickname when hideNicknames is false', () => {
@@ -150,7 +174,8 @@ describe('FriendItem.vue', () => {
 
         const wrapper = mountItem({
             friend: makeFriend({ $nickName: '' }),
-            isGroupByInstance: true
+            isGroupByInstance: true,
+            isFavorite: true
         });
 
         expect(wrapper.text()).toContain('Alice ⭐');
@@ -160,6 +185,34 @@ describe('FriendItem.vue', () => {
         const wrapper = mountItem();
         await wrapper.get('div').trigger('click');
         expect(mocks.showUserDialog).toHaveBeenCalledWith('usr_1');
+    });
+
+    test('opens account-scoped details from a projected row without using the primary profile', async () => {
+        const friend = makeFriend({ $accountId: 'usr_secondary' });
+        const wrapper = mountItem({ friend, readOnly: true });
+        await wrapper.get('div').trigger('click');
+
+        expect(wrapper.emitted('open-account-profile')).toEqual([[friend.id]]);
+        expect(mocks.showUserDialog).not.toHaveBeenCalled();
+    });
+
+    test('resolves a secondary friend world using that account and ignores an old result', async () => {
+        const oldWorld = Promise.withResolvers();
+        mocks.getSecondaryWorldName.mockReturnValueOnce(oldWorld.promise).mockResolvedValueOnce('New world');
+        const friend = makeFriend({ state: 'online', $accountId: 'usr_secondary' });
+        const wrapper = mountItem({ friend, readOnly: true });
+        expect(wrapper.text()).toContain('side_panel.unknown_world');
+        expect(wrapper.text()).not.toContain('wrld_abc');
+
+        await wrapper.setProps({ friend: { ...friend, ref: { ...friend.ref, location: 'wrld_new:456' } } });
+        await flushPromises();
+        oldWorld.resolve('Old world');
+        await flushPromises();
+
+        expect(wrapper.text()).toContain('New world');
+        expect(wrapper.text()).not.toContain('Old world');
+        expect(mocks.getSecondaryWorldName.mock.calls).toEqual([['wrld_abc'], ['wrld_new']]);
+        expect(mocks.getWorldName).not.toHaveBeenCalled();
     });
 
     test('renders delete action for orphan friend and triggers confirmDeleteFriend', async () => {

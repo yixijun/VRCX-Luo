@@ -69,4 +69,24 @@ describe('resolveNotificationPlayback', () => {
         expect(result.playDesktopToast).toBe(false);
         expect(result.playOverlayToast).toBe(true);
     });
+
+    test('VR-only alerts use the enabled VR channels and mute desktop and speech', () => {
+        const result = resolveNotificationPlayback({
+            notificationsSettingsStore: makeSettings({
+                desktopToast: 'Always',
+                notificationTTS: 'Always',
+                xsNotifications: false
+            }),
+            gameStore: makeGame({ isGameRunning: true }),
+            vrOnly: true
+        });
+        expect(result).toMatchObject({
+            playDesktopToast: false,
+            playNotificationTTS: false,
+            playOverlayNotification: true,
+            playXSNotification: false,
+            playOvrtHudNotifications: true,
+            playOvrtWristNotifications: true
+        });
+    });
 });

@@ -8,12 +8,22 @@
 
 import { accountHub } from './accountHub.js';
 import sqliteService from './sqlite.js';
+import { parseLocation } from '../shared/utils/locationParser.js';
+
+function presencePriority(friend) {
+    if (friend.state === 'online') {
+        const ref = friend.ref;
+        const location = parseLocation(ref?.location === 'traveling' ? ref.travelingToLocation : ref?.location);
+        return friend.pendingOffline ? 2 : location.worldId ? 4 : 3;
+    }
+    return friend.state === 'active' ? 1 : 0;
+}
 
 // ── Merged friends list ────────────────────────────────────────────────────────
 
 /**
  * Build a merged Map of friend context objects from all active sessions.
- * For each userId, we pick the "best" location (most specific / most recent).
+ * For each userId, prefer confirmed online presence and a visible world.
  * The resulting ctx objects include a `$accountIds` array indicating which
  * accounts consider this person a friend.
  *
@@ -29,6 +39,7 @@ export function mergeFriends(primarySortedFriends) {
         if (!ctx || !ctx.id) continue;
         const entry = {
             ...ctx,
+            $accountId: accountHub.primaryId,
             $accountIds: [accountHub.primaryId],
             $accountColor: accountHub.getAccountColor(accountHub.primaryId)
         };
@@ -39,15 +50,14 @@ export function mergeFriends(primarySortedFriends) {
     for (const session of accountHub.secondarySessions) {
         for (const [userId, ctx] of session.friendsCache) {
             if (merged.has(userId)) {
-                // Already in map – mark as shared friend, pick online state
                 const existing = merged.get(userId);
                 if (!existing.$accountIds.includes(session.userId)) {
                     existing.$accountIds.push(session.userId);
                 }
-                // Keep the presence and profile from the same observer.
-                if (ctx.state === 'online' && existing.state !== 'online') {
+                if (presencePriority(ctx) > presencePriority(existing)) {
                     merged.set(userId, {
                         ...ctx,
+                        $accountId: session.userId,
                         $accountIds: existing.$accountIds,
                         $accountColor: accountHub.getAccountColor(session.userId)
                     });
@@ -55,6 +65,7 @@ export function mergeFriends(primarySortedFriends) {
             } else {
                 merged.set(userId, {
                     ...ctx,
+                    $accountId: session.userId,
                     $accountIds: [session.userId],
                     $accountColor: accountHub.getAccountColor(session.userId)
                 });

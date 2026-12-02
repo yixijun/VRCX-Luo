@@ -55,6 +55,19 @@ internal sealed class DashboardOverlay
         _keyboardRequested = 0;
     }
 
+    public void Release(CVROverlay overlay)
+    {
+        if (overlay != null && _handle != 0)
+        {
+            if (_visible) overlay.HideKeyboard();
+            overlay.ClearOverlayTexture(_handle);
+            overlay.HideOverlay(_handle);
+            overlay.DestroyOverlay(_handle);
+            if (_thumbnail != 0) overlay.DestroyOverlay(_thumbnail);
+        }
+        Reset();
+    }
+
     public EVROverlayError Update(CVROverlay overlay, string baseDirectory,
         Action<ulong> draw, Action<string, string> publish)
     {
@@ -112,16 +125,25 @@ internal sealed class DashboardOverlay
             }
             if (!active) { _pressed = false; continue; }
             var type = (EVREventType)e.eventType;
+            if (type == EVREventType.VREvent_FocusLeave)
+            {
+                _pressed = false;
+                publish("dashboardInput", "{\"phase\":\"leave\"}");
+                continue;
+            }
             if (type == EVREventType.VREvent_MouseButtonDown && e.data.mouse.button == (uint)EVRMouseButton.Left)
                 _pressed = true;
             if (type == EVREventType.VREvent_MouseMove || type == EVREventType.VREvent_MouseButtonUp || type == EVREventType.VREvent_MouseButtonDown)
             {
                 if (!float.IsFinite(e.data.mouse.x) || !float.IsFinite(e.data.mouse.y)) continue;
                 var click = type == EVREventType.VREvent_MouseButtonUp && _pressed && e.data.mouse.button == (uint)EVRMouseButton.Left;
-                if (type == EVREventType.VREvent_MouseButtonUp) _pressed = false;
-                publish("dashboardInput", JsonSerializer.Serialize(new {
+                if (type == EVREventType.VREvent_MouseButtonUp && e.data.mouse.button == (uint)EVRMouseButton.Left)
+                    _pressed = false;
+                publish("dashboardInput", JsonSerializer.Serialize(new
+                {
                     x = Math.Clamp(e.data.mouse.x / 1024f, 0, 1),
-                    y = Math.Clamp(1 - e.data.mouse.y / 1024f, 0, 1), click,
+                    y = Math.Clamp(1 - e.data.mouse.y / 1024f, 0, 1),
+                    click,
                     phase = type == EVREventType.VREvent_MouseButtonDown ? "down" : type == EVREventType.VREvent_MouseButtonUp ? "up" : "move",
                     button = e.data.mouse.button == (uint)EVRMouseButton.Right ? "right" : e.data.mouse.button == (uint)EVRMouseButton.Middle ? "middle" : "left",
                     pressed = _pressed

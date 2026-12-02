@@ -15,7 +15,7 @@
                     :style="{ background: viewModeColor }" />
             </Button>
         </PopoverTrigger>
-        <PopoverContent side="bottom" align="end" class="w-56 p-1">
+        <PopoverContent side="bottom" align="end" class="w-72 p-1">
             <p class="px-2 py-1.5 text-xs text-muted-foreground">{{ t('status_bar.account_view_scope') }}</p>
             <button
                 type="button"
@@ -32,7 +32,9 @@
                     type="button"
                     class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 rounded text-left text-xs cursor-pointer hover:bg-accent"
                     :class="{ 'bg-accent': currentViewMode === `account:${id}` || (id === primaryId && currentViewMode === 'primary') }"
-                    @click="selectViewMode(id)">
+                    @click="id === primaryId ? selectViewMode(id) : makePrimary(id)"
+                    :disabled="authStore.loginForm.loading"
+                    :title="id === primaryId ? undefined : t('status_bar.make_primary_account')">
                     <Avatar class="size-7">
                         <AvatarImage v-if="sessionAvatar(session)" :src="sessionAvatar(session)" class="object-cover" />
                         <AvatarFallback class="text-[10px]">{{ sessionInitial(session) }}</AvatarFallback>
@@ -41,6 +43,15 @@
                     <span class="min-w-0 flex-1 truncate">{{ sessionLabel(session, id) }}</span>
                     <span v-if="id === primaryId" class="text-muted-foreground text-[10px]">P</span>
                 </button>
+                <Button
+                    v-if="id !== primaryId"
+                    size="sm"
+                    variant="ghost"
+                    class="shrink-0 px-2 text-xs"
+                    :disabled="authStore.loginForm.loading"
+                    @click="selectViewMode(id)">
+                    {{ t('status_bar.view_account_friends') }}
+                </Button>
                 <Button
                     v-if="id !== primaryId"
                     size="icon-sm"
@@ -64,9 +75,11 @@
     import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
     import { useUserDisplay } from '../composables/useUserDisplay';
     import { accountHub } from '../services/accountHub.js';
+    import { useAuthStore } from '../stores/auth';
 
     const { t } = useI18n();
     const { userImage } = useUserDisplay();
+    const authStore = useAuthStore();
     const open = ref(false);
 
     const hasSecondarySessions = computed(() => accountHub.hasSecondarySessions);
@@ -122,5 +135,10 @@
             accountHub.switchToAccount(idOrMerged);
         }
         open.value = false;
+    }
+
+    function makePrimary(userId) {
+        open.value = false;
+        void authStore.switchPrimaryAccount(userId);
     }
 </script>

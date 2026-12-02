@@ -452,6 +452,11 @@
         showLanguageDialog,
         showBioDialog,
         showPronounsDialog,
+        showProfileCosmeticsDialog: () => {
+            if (currentUser.value.id && userDialog.value.id === currentUser.value.id) {
+                useUserStore().showEditProfileDialog('cosmetics');
+            }
+        },
         showEditNoteAndMemoDialog: () => {
             infoTabRef.value?.showEditNoteAndMemoDialog();
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using System.Threading;
 using System.Windows.Forms;
 using NLog;
 
@@ -10,6 +11,7 @@ internal static class OverlayProgram
     private static readonly Logger logger = LogManager.GetCurrentClassLogger();
 
     public static VRCXVRInterface VRCXVRInstance;
+    private static int _exiting;
 
     public static void OverlayMain()
     {
@@ -32,6 +34,7 @@ internal static class OverlayProgram
 
     private static void Exit()
     {
+        if (Interlocked.Exchange(ref _exiting, 1) != 0) return;
         logger.Info("VRCX Overlay exiting...");
         // CefService.Instance.Exit();
         OverlayClient.Exit();

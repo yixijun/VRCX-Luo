@@ -34,18 +34,13 @@ internal sealed class VrWorkspaceDialogHandler : DialogHandler
                     filename = mode == CefFileDialogMode.Save ? Path.GetFileName(defaultFilePath) : "",
                     filters = new[] { new { extensions } }
                 };
-                var response = await MainForm.Instance.Browser.EvaluateScriptAsPromiseAsync($"return window.chooseVrUploadFiles({JsonSerializer.Serialize(pickerMode)}, {JsonSerializer.Serialize(options)});", timeout: TimeSpan.FromMinutes(10));
+                var files = await ChoosePaths(pickerMode, options);
                 if (callback.IsDisposed) return;
-                var files = response.Success ? JsonSerializer.Deserialize<List<string>>(JsonSerializer.Serialize(response.Result)) : null;
                 if (files is not { Count: > 0 }) { callback.Cancel(); return; }
                 if (mode == CefFileDialogMode.Save)
                 {
-                    var target = files[0];
-                    var folder = Path.GetDirectoryName(target);
-                    if (!Directory.Exists(folder)) { callback.Cancel(); return; }
-                    var name = Path.GetFileName(target);
-                    var suffix = 1;
-                    while (File.Exists(target) || Directory.Exists(target)) target = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(name)} ({suffix++}){Path.GetExtension(name)}");
+                    var target = GetAvailableSavePath(files[0]);
+                    if (target == null) { callback.Cancel(); return; }
                     files[0] = target;
                 }
                 callback.Continue(files);
@@ -56,5 +51,31 @@ internal sealed class VrWorkspaceDialogHandler : DialogHandler
                 NLog.LogManager.GetCurrentClassLogger().Warn(error, "VR file dialog cancelled or unavailable");
             }
         }
+    }
+
+    internal static async Task<string> ChooseDownloadPath(string suggestedFilename)
+    {
+        var paths = await ChoosePaths("save", new { filename = Path.GetFileName(suggestedFilename) });
+        return paths is { Count: > 0 } ? GetAvailableSavePath(paths[0]) : null;
+    }
+
+    private static async Task<List<string>> ChoosePaths(string mode, object options)
+    {
+        var response = await MainForm.Instance.Browser.EvaluateScriptAsPromiseAsync(
+            $"return window.chooseVrUploadFiles({JsonSerializer.Serialize(mode)}, {JsonSerializer.Serialize(options)});",
+            timeout: TimeSpan.FromMinutes(10));
+        return response.Success ? JsonSerializer.Deserialize<List<string>>(JsonSerializer.Serialize(response.Result)) : null;
+    }
+
+    private static string GetAvailableSavePath(string target)
+    {
+        var folder = Path.GetDirectoryName(target);
+        if (!Directory.Exists(folder)) return null;
+        var name = Path.GetFileNameWithoutExtension(target);
+        var extension = Path.GetExtension(target);
+        var suffix = 1;
+        while (File.Exists(target) || Directory.Exists(target))
+            target = Path.Combine(folder, $"{name} ({suffix++}){extension}");
+        return target;
     }
 }

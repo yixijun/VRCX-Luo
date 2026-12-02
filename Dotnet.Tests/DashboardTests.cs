@@ -65,6 +65,14 @@ public class DashboardTests
                 Assert.Equal(1-y/1024f, data.RootElement.GetProperty("y").GetSingle());
             }
             events.Enqueue(Mouse(EVREventType.VREvent_MouseButtonDown, 512));
+            events.Enqueue(new VREvent_t { eventType = (uint)EVREventType.VREvent_FocusLeave });
+            events.Enqueue(Mouse(EVREventType.VREvent_MouseButtonUp, 512));
+            Update();
+            Assert.Equal(("dashboardInput", "{\"phase\":\"leave\"}"), published[^2]);
+            using var unfocusedRelease = JsonDocument.Parse(published[^1].json);
+            Assert.False(unfocusedRelease.RootElement.GetProperty("click").GetBoolean());
+
+            events.Enqueue(Mouse(EVREventType.VREvent_MouseButtonDown, 512));
             Update();
             visible = false;
             Update();

@@ -140,7 +140,7 @@ describe('runUpdateFriendDelayedCheckFlow', () => {
         expect(mocks.sharedFeedStore.addEntry).toHaveBeenCalledWith(
             expectedFeed
         );
-        expect(mocks.feedStore.addFeedEntry).toHaveBeenCalledWith(expectedFeed);
+        expect(mocks.feedStore.addFeedEntry).toHaveBeenCalledWith(expectedFeed, undefined);
         expect(mocks.database.addOnlineOfflineToDatabase).toHaveBeenCalledWith(
             expectedFeed
         );
@@ -190,7 +190,7 @@ describe('runUpdateFriendDelayedCheckFlow', () => {
         expect(mocks.sharedFeedStore.addEntry).toHaveBeenCalledWith(
             expectedFeed
         );
-        expect(mocks.feedStore.addFeedEntry).toHaveBeenCalledWith(expectedFeed);
+        expect(mocks.feedStore.addFeedEntry).toHaveBeenCalledWith(expectedFeed, undefined);
         expect(mocks.database.addOnlineOfflineToDatabase).toHaveBeenCalledWith(
             expectedFeed
         );
@@ -254,8 +254,8 @@ describe('runUpdateFriendDelayedCheckFlow', () => {
         expect(sideEffectOrder).toEqual([
             'notification',
             'shared-feed',
-            'feed',
-            'database'
+            'database',
+            'feed'
         ]);
         expect(injectedNotificationStore.queueFeedNoty).toHaveBeenCalledOnce();
         expect(

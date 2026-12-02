@@ -442,7 +442,7 @@ export function showUserDialog(userId) {
     D.memo = '';
     D.note = '';
     getUserMemo(userId).then((memo) => {
-        if (memo.userId === userId) {
+        if (D.id === userId && memo.userId === userId) {
             D.memo = memo.memo;
         }
     });
@@ -1469,11 +1469,11 @@ export function getCurrentUser() {
     const authStore = useAuthStore();
     return request('auth/user', {
         method: 'GET'
-    }).then((json) => {
+    }).then(async (json) => {
         const args = {
             json
         };
-        authStore.handleCurrentUserUpdate(json);
+        await authStore.handleCurrentUserUpdate(json);
         return args;
     });
 }

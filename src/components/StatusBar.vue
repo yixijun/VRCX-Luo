@@ -5,7 +5,7 @@
         @contextmenu.prevent>
         <ContextMenu>
             <ContextMenuTrigger as-child>
-                <div class="flex items-center w-full h-full px-2">
+                <div data-status-items class="flex items-center w-full h-full px-2">
                     <!-- Multi-account view mode switcher (only when secondary sessions are active) -->
                     <template v-if="false && hasSecondarySessions">
                         <Popover v-model:open="viewModePopoverOpen">
@@ -50,6 +50,7 @@
                     </template>
                     <!-- Left section -->
                     <div
+                        data-status-group
                         class="flex items-center flex-1 min-w-0 overflow-hidden [&>*:first-child]:pl-0.5"
                         style="
                             mask-image: linear-gradient(to right, black calc(100% - 20px), transparent 100%);
@@ -284,7 +285,7 @@
                     </div>
 
                     <!-- Right section -->
-                    <div class="flex items-center shrink-0 ml-auto [&>*:last-child]:border-r-0 [&>*:last-child]:pr-0.5">
+                    <div data-status-group class="flex items-center shrink-0 ml-auto [&>*:last-child]:border-r-0 [&>*:last-child]:pr-0.5">
                         <template v-if="visibility.clocks">
                             <Popover
                                 v-for="(clock, idx) in visibleClocks"

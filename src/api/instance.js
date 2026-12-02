@@ -150,6 +150,16 @@ const instanceReq = {
                 ref: instanceStore.applyInstance(json)
             };
         });
+    },
+    getInstanceCategories() {
+        return request('instanceCategories', {
+            method: 'GET'
+        }).then((json) => ({ json }));
+    },
+    getInstanceVibes() {
+        return request('instanceVibes', {
+            method: 'GET'
+        }).then((json) => ({ json }));
     }
 };
 

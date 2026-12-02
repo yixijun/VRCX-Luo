@@ -33,10 +33,10 @@ const resolveBool = (maybeRef) => {
     return !!maybeRef;
 };
 
-const baseDateColumn = () => ({
+const baseDateColumn = (size = 170) => ({
     id: 'created_at',
     accessorFn: (row) => (row?.created_at ? Date.parse(row.created_at) : 0),
-    size: 170,
+    size,
     header: ({ column }) =>
         sortButton({
             column,
@@ -48,28 +48,31 @@ const baseDateColumn = () => ({
     )
 });
 
-const timeColumn = () => ({
+const timeColumn = (size = 100) => ({
     id: 'time',
     accessorFn: (row) => row?.time ?? 0,
-    size: 100,
+    size,
     header: ({ column }) =>
         sortButton({ column, label: t('table.previous_instances.time') }),
-    cell: ({ row }) => <span>{row.original?.timer ?? ''}</span>
+    cell: ({ row }) => (
+        <span title={row.original?.timer}>{row.original?.timer ?? ''}</span>
+    )
 });
 
 /**
- * @param {{shiftHeld?: unknown, onShowInfo?: Function, onDelete?: Function, onDeletePrompt?: Function, onLaunch?: Function}} options
+ * @param {{shiftHeld?: unknown, onShowInfo?: Function, onDelete?: Function, onDeletePrompt?: Function, onLaunch?: Function, size?: number}} options
  */
 const actionsColumn = ({
     shiftHeld,
     onShowInfo,
     onDelete,
     onDeletePrompt,
-    onLaunch = null
+    onLaunch = null,
+    size = onLaunch ? 140 : 120
 }) => ({
     id: 'actions',
     enableSorting: false,
-    size: onLaunch ? 140 : 120,
+    size,
     header: () => t('table.previous_instances.action'),
     meta: {
         thClass: 'text-right',
@@ -175,8 +178,9 @@ export const createPreviousInstancesColumns = (variant, config) => {
     }
 
     if (variant === 'world') {
+        const { compact } = config;
         return [
-            baseDateColumn(),
+            baseDateColumn(compact ? 156 : undefined),
             {
                 id: 'instance',
                 accessorFn: (row) => row?.$location?.tag ?? row?.location ?? '',
@@ -195,7 +199,7 @@ export const createPreviousInstancesColumns = (variant, config) => {
             {
                 id: 'creator',
                 accessorFn: (row) => row?.$location?.userId ?? '',
-                size: 170,
+                size: compact ? 122 : 170,
                 header: () => t('table.previous_instances.instance_creator'),
                 cell: ({ row }) => (
                     <DisplayName
@@ -205,8 +209,9 @@ export const createPreviousInstancesColumns = (variant, config) => {
                     />
                 )
             },
-            timeColumn(),
+            timeColumn(compact ? 112 : undefined),
             actionsColumn({
+                size: compact ? 72 : undefined,
                 shiftHeld: config.shiftHeld,
                 onShowInfo: config.onShowInfo,
                 onDelete: config.onDelete,

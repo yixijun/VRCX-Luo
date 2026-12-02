@@ -1,7 +1,11 @@
 <template>
     <template v-if="watchState.isLoggedIn">
         <div v-if="vrWorkspace.active" v-show="!vrWorkspace.home && !vrWorkspace.library" class="vr-workspace-content">
-            <RouterView v-slot="{ Component, route }"><component :is="Component" :key="route.path" /></RouterView>
+            <RouterView v-slot="{ Component, route }">
+                <KeepAlive exclude="ChartsInstance, ChartsMutual">
+                    <component :is="Component" :key="route.path" />
+                </KeepAlive>
+            </RouterView>
         </div>
         <div v-else class="flex flex-col flex-1 h-full min-h-0 min-w-0 overflow-hidden">
             <Teleport v-if="desktopSidebarTarget" :to="desktopSidebarTarget">

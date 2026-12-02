@@ -283,6 +283,7 @@ export const useUserStore = defineStore('User', () => {
     const editProfileDialog = ref({
         visible: false,
         loading: false,
+        cosmeticsOnly: false,
         selfProfileRef: {},
         status: '',
         statusDescription: '',
@@ -930,9 +931,13 @@ export const useUserStore = defineStore('User', () => {
         subsetOfLanguages.value = value;
     }
 
-    /** Open and hydrate the local VRChat profile editor. */
-    function showEditProfileDialog() {
+    /**
+     * Open and hydrate the local VRChat profile editor.
+     * @param {string} [view] Use 'cosmetics' for the dedicated cosmetic editor.
+     */
+    function showEditProfileDialog(view = '') {
         const D = editProfileDialog.value;
+        D.cosmeticsOnly = view === 'cosmetics';
         const statusHistory = currentUser.value?.statusHistory || [];
         D.socialStatusHistoryTable = statusHistory.map((status, index) => ({
             no: index + 1,

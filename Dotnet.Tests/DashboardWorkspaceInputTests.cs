@@ -8,6 +8,7 @@ public class DashboardWorkspaceInputTests
     [Theory]
     [InlineData("{\"type\":\"down\",\"x\":0,\"y\":0}")]
     [InlineData("{\"type\":\"up\",\"x\":1,\"y\":1,\"button\":\"right\"}")]
+    [InlineData("{\"type\":\"cancel\",\"button\":\"right\"}")]
     [InlineData("{\"type\":\"move\",\"x\":0.4,\"y\":0.8,\"pressed\":true}")]
     [InlineData("{\"type\":\"scroll\",\"x\":0.5,\"y\":0.5,\"deltaY\":-120}")]
     [InlineData("{\"type\":\"key\",\"key\":\"Escape\"}")]

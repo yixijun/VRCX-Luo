@@ -7,12 +7,14 @@
  * @param {object} deps.notificationsSettingsStore
  * @param {object} deps.gameStore
  * @param {boolean} [deps.forceDisplay]
+ * @param {boolean} [deps.vrOnly]
  * @returns {{playNotificationTTS: boolean, playDesktopToast: boolean, playOverlayToast: boolean, playOverlayNotification: boolean, playXSNotification: boolean, playOvrtHudNotifications: boolean, playOvrtWristNotifications: boolean}}
  */
 export function resolveNotificationPlayback({
     notificationsSettingsStore,
     gameStore,
-    forceDisplay = false
+    forceDisplay = false,
+    vrOnly = false
 }) {
     const notiConditions = {
         Always: () => true,
@@ -42,8 +44,8 @@ export function resolveNotificationPlayback({
         : matchesCondition(notificationsSettingsStore.overlayToast);
 
     return {
-        playNotificationTTS,
-        playDesktopToast,
+        playNotificationTTS: !vrOnly && playNotificationTTS,
+        playDesktopToast: !vrOnly && playDesktopToast,
         playOverlayToast,
         playOverlayNotification:
             notificationsSettingsStore.overlayNotifications && playOverlayToast,

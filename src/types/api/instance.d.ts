@@ -18,7 +18,11 @@ export type CreateInstance = (params: {
     roleIds?: string[];
     groupAccessType?: string;
     queueEnabled?: boolean;
-    minimumAvatarPerformance?: 'Poor' | 'Medium' | 'Good';
+    minimumAvatarPerformance?: 'None' | 'Poor' | 'Medium' | 'Good';
+    description?: string;
+    languages?: string[];
+    categoryId?: string;
+    vibeIds?: string[];
 }) => Promise<{
     json: any;
     params: any;

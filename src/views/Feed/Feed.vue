@@ -337,6 +337,12 @@
 
     void showLatest();
 
+    watch(() => accountHub.viewMode, () => {
+        table.resetExpanded();
+        table.setPageIndex(0);
+        feedLayoutRef.value?.scrollToTop();
+    });
+
     // Explicit searches and filters must show their results immediately.
     watch(
         () => [accountHub.viewMode, feedTable.value.search, feedTable.value.vip,

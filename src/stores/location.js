@@ -11,6 +11,11 @@ export const useLocationStore = defineStore('Location', () => {
     });
     const lastLocationDestination = ref('');
     const lastLocationDestinationTime = ref(0);
+    const isLeavingInstance = ref(false);
+
+    function setIsLeavingInstance(value) {
+        isLeavingInstance.value = value;
+    }
 
     /**
      * @param {{date: number|null, location: string, name: string, playerList: Map<any, any>, friendList: Map<any, any>}} value
@@ -44,6 +49,8 @@ export const useLocationStore = defineStore('Location', () => {
         lastLocation,
         lastLocationDestination,
         lastLocationDestinationTime,
+        isLeavingInstance,
+        setIsLeavingInstance,
         setLastLocation,
         setLastLocationLocation,
         setLastLocationDestination,

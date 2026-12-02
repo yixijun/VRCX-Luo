@@ -56,15 +56,27 @@ describe('VR workspace hit region', () => {
             root,
             image,
             px / 1024,
-            (py - 512) / 1024
+            (py - 512) / 1024,
+            1280,
+            1024
         );
         expect(mapped.x).toBeCloseTo(x);
         expect(mapped.y).toBeCloseTo(y);
     });
     it('rejects toolbar, blank borders and invalid coordinates', () => {
         expect(mapWorkspacePoint(root, image, 0.5, 0.01)).toBeNull();
-        expect(mapWorkspacePoint(root, image, 0.5, 0.11)).toBeNull();
+        expect(
+            mapWorkspacePoint(root, image, 0.5, 0.11, 1280, 1024)
+        ).toBeNull();
         expect(mapWorkspacePoint(root, image, NaN, 0.5)).toBeNull();
         expect(mapWorkspacePoint(root, image, 1.1, 0.5)).toBeNull();
+    });
+    it('fills the content region below the toolbar at native size', () => {
+        const frame = { left: 0, top: 592, width: 1024, height: 944 };
+        expect(mapWorkspacePoint(root, frame, 0, 80 / 1024)).toEqual({
+            x: 0,
+            y: 0
+        });
+        expect(mapWorkspacePoint(root, frame, 1, 1)).toEqual({ x: 1, y: 1 });
     });
 });

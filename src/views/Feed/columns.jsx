@@ -1,4 +1,5 @@
 import AvatarInfo from '../../components/AvatarInfo.vue';
+import AccountLocationText from '../../components/AccountLocationText.vue';
 import Location from '../../components/Location.vue';
 import UserIdentityInline from '../../components/UserIdentityInline.vue';
 import { Badge } from '../../components/ui/badge';
@@ -50,9 +51,20 @@ const expandedRow = ({ row }) => {
     const type = original.type;
     if (original.$accountId && ['GPS', 'Online', 'Offline'].includes(type)) {
         return (
-            <div class="space-y-1 break-all pl-5 text-sm">
-                {original.previousLocation ? <div>{original.previousLocation}</div> : null}
-                <div>{original.location}</div>
+            <div class="space-y-1 break-words pl-5 text-sm">
+                {original.previousLocation ? (
+                    <div class="flex items-center gap-2">
+                        <AccountLocationText accountId={original.$accountId} location={original.previousLocation} />
+                        <ArrowRight class="size-4 shrink-0" />
+                    </div>
+                ) : null}
+                <AccountLocationText
+                    accountId={original.$accountId}
+                    location={original.location}
+                    worldName={original.worldName}
+                    groupName={original.groupName}
+                />
+                {original.time > 0 ? <Badge variant="secondary" class="ml-1">{timeToText(original.time)}</Badge> : null}
             </div>
         );
     }
@@ -384,7 +396,15 @@ export const columns = [
             const original = row.original;
             const type = original.type;
             if (original.$accountId && original.location && ['GPS', 'Online', 'Offline'].includes(type)) {
-                return <span class="block truncate" title={original.location}>{original.worldName || original.location}</span>;
+                return (
+                    <AccountLocationText
+                        class="block truncate"
+                        accountId={original.$accountId}
+                        location={original.location}
+                        worldName={original.worldName}
+                        groupName={original.groupName}
+                    />
+                );
             }
             if (type === 'GPS') {
                 return original.location ? (

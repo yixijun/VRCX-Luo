@@ -78,9 +78,9 @@ export async function runGameRunningChangedFlow(isGameRunning) {
         runCheckIfGameCrashedFlow();
         updateLoopStore.setIpcTimeout(0);
         addAvatarWearTime(userStore.currentUser.currentAvatar);
+        await runLastLocationResetFlow();
     }
 
-    await runLastLocationResetFlow();
     gameLogStore.clearNowPlaying();
     gameLogStore.resetNowPlayingProducers();
     vrStore.updateVRLastLocation();

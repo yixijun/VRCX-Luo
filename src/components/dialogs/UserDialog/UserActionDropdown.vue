@@ -60,6 +60,10 @@
                         <Pencil class="size-4" />
                         {{ t('dialog.user.actions.edit_pronouns') }}
                     </DropdownMenuItem>
+                    <DropdownMenuItem @click="onCommand('Edit Cosmetics')">
+                        <Pencil class="size-4" />
+                        {{ t('dialog.edit_profile.cosmetics') }}
+                    </DropdownMenuItem>
                 </template>
                 <template v-else>
                     <template v-if="userDialog.isFriend">

@@ -1995,12 +1995,15 @@
         if (image) {
             img = `<img class="noty-img" src="${image}"></img>`;
         }
+        const playerName = noty.trackedNonFriendVr
+            ? t('notifications.tracked_non_friend_name', { name: noty.displayName })
+            : noty.displayName;
         switch (noty.type) {
             case 'OnPlayerJoined':
-                text = `<strong>${noty.displayName}</strong> ${t('notifications.has_joined')}`;
+                text = `<strong>${playerName}</strong> ${t('notifications.has_joined')}`;
                 break;
             case 'OnPlayerLeft':
-                text = `<strong>${noty.displayName}</strong> ${t('notifications.has_left')}`;
+                text = `<strong>${playerName}</strong> ${t('notifications.has_left')}`;
                 break;
             case 'OnPlayerJoining':
                 text = `<strong>${noty.displayName}</strong> ${t('notifications.is_joining')}`;

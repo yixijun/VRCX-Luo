@@ -56,6 +56,11 @@ import { createNotificationPreferences } from './notificationPreferences';
 import { createNotificationSeenQueue } from './notificationSeenQueue';
 import { appendPendingNotification } from './notificationPendingEntry';
 import { resolveNotificationPlayback } from './notificationPlayback';
+import { isTrackedNonFriendRoomEvent, selectGameLogNotification } from './trackedNonFriendNotifications';
+import {
+    createPlayerLeaveNotifications,
+    PLAYER_LEAVE_TYPES
+} from './playerLeaveNotifications';
 import { useAdvancedSettingsStore } from '../settings/advanced';
 import { useAppearanceSettingsStore } from '../settings/appearance';
 import { useFavoriteStore } from '../favorite';
@@ -76,10 +81,12 @@ import { useNotificationsSettingsStore } from '../settings/notifications';
 import { useSharedFeedStore } from '../sharedFeed';
 import { useUiStore } from '../ui';
 import { useUserStore } from '../user';
+import { useTrackedNonFriendsStore } from '../trackedNonFriends';
 import { useWristOverlaySettingsStore } from '../settings/wristOverlay';
 import { watchState } from '../../services/watchState';
 import { useLaunchStore } from '../launch';
 import configRepository from '../../services/config';
+import { accountHub } from '../../services/accountHub.js';
 import {
     captureMarketplaceAccount,
     isPrimaryMarketplaceAccount
@@ -94,6 +101,7 @@ export const useNotificationStore = defineStore('Notification', () => {
     const notificationsSettingsStore = useNotificationsSettingsStore();
     const advancedSettingsStore = useAdvancedSettingsStore();
     const userStore = useUserStore();
+    const trackedNonFriendsStore = useTrackedNonFriendsStore();
     const wristOverlaySettingsStore = useWristOverlaySettingsStore();
     const uiStore = useUiStore();
     const gameStore = useGameStore();
@@ -1097,11 +1105,15 @@ export const useNotificationStore = defineStore('Notification', () => {
     }
 
     /**
-     *
-     * @param noty
+     * @param {any} noty
+     * @param {{ forceDisplay?: boolean, vrOnly?: boolean, shouldDisplay?: () => boolean }} [options]
      */
-    function playNoty(noty, { forceDisplay = false } = {}) {
+    function playNoty(
+        noty,
+        { forceDisplay = false, vrOnly = false, shouldDisplay = () => true } = {}
+    ) {
         if (
+            !shouldDisplay() ||
             userStore.currentUser.status === 'busy' ||
             !watchState.isFriendsLoaded
         ) {
@@ -1119,7 +1131,7 @@ export const useNotificationStore = defineStore('Notification', () => {
         }
         if (displayName) {
             // don't play noty twice
-            const notyId = `${noty.type},${displayName}`;
+            const notyId = `${noty.type},${noty.trackedNonFriendVr ? noty.userId : displayName}`;
             if (notyMap[notyId] && notyMap[notyId] >= noty.created_at) {
                 return;
             }
@@ -1146,7 +1158,8 @@ export const useNotificationStore = defineStore('Notification', () => {
         } = resolveNotificationPlayback({
             notificationsSettingsStore,
             gameStore,
-            forceDisplay
+            forceDisplay,
+            vrOnly
         });
 
         let message = '';
@@ -1169,7 +1182,7 @@ export const useNotificationStore = defineStore('Notification', () => {
             }
         }
         if (playNotificationTTS) {
-            playNotyTTS(noty, displayName, message);
+            playNotyTTS(noty, displayName, message, shouldDisplay);
         }
         if (
             playDesktopToast ||
@@ -1180,6 +1193,7 @@ export const useNotificationStore = defineStore('Notification', () => {
         ) {
             if (notificationsSettingsStore.imageNotifications) {
                 notySaveImage(noty).then((image) => {
+                    if (!shouldDisplay()) return;
                     if (playXSNotification) {
                         displayXSNotification(noty, message, image);
                     }
@@ -1230,8 +1244,14 @@ export const useNotificationStore = defineStore('Notification', () => {
      * @param {object} noty
      * @param {string} displayName
      * @param {string} message
+     * @param {() => boolean} shouldDisplay
      */
-    async function playNotyTTS(noty, displayName, message) {
+    async function playNotyTTS(
+        noty,
+        displayName,
+        message,
+        shouldDisplay = () => true
+    ) {
         if (notificationsSettingsStore.notificationTTSNickName) {
             const userId = getUserIdFromNoty(noty);
             const memo = await getUserMemo(userId);
@@ -1241,6 +1261,7 @@ export const useNotificationStore = defineStore('Notification', () => {
                 displayName = nickName;
             }
         }
+        if (!shouldDisplay()) return;
         const msg = getNotificationMessage(noty, message, displayName);
         if (msg) {
             notificationsSettingsStore.speak(
@@ -1286,11 +1307,52 @@ export const useNotificationStore = defineStore('Notification', () => {
         return '';
     }
 
+    function getGameLogRoom() {
+        return {
+            location: locationStore.lastLocation.location,
+            date: locationStore.lastLocation.date,
+            leaving: locationStore.isLeavingInstance,
+            running: gameStore.isGameRunning,
+            userId: userStore.currentUser.id
+        };
+    }
+
+    function isTrackedRoomEvent(noty, observedPlayerId) {
+        return isTrackedNonFriendRoomEvent(noty, observedPlayerId, {
+            ...getGameLogRoom(),
+            enabled: watchState.isLoggedIn && notificationsSettingsStore.trackedNonFriendVrNotifications,
+            friends: friendStore.friends,
+            tracked: trackedNonFriendsStore.trackedSet
+        });
+    }
+
+    function playGameLogNoty(noty, shouldDisplay = () => true) {
+        if (!noty.trackedNonFriendVr) {
+            playNoty(noty, { shouldDisplay });
+            return;
+        }
+        const session = accountHub.primarySession;
+        const room = getGameLogRoom();
+        playNoty(noty, {
+            vrOnly: true,
+            shouldDisplay: () =>
+                shouldDisplay() &&
+                accountHub.primarySession === session &&
+                locationStore.lastLocation.date === room.date &&
+                isTrackedRoomEvent(noty, noty.userId)
+        });
+    }
+
+    const queuePlayerLeaveNotification = createPlayerLeaveNotifications({
+        getContext: getGameLogRoom,
+        notify: playGameLogNoty
+    });
+
     /**
-     *
      * @param gamelog
+     * @param {string} [observedPlayerId] User ID present in the live game log.
      */
-    function queueGameLogNoty(gamelog) {
+    function queueGameLogNoty(gamelog, observedPlayerId = '') {
         const noty = structuredClone(gamelog);
         let bias;
         // remove join/leave notifications when switching worlds
@@ -1334,7 +1396,9 @@ export const useNotificationStore = defineStore('Notification', () => {
         }
         if (
             noty.type !== 'VideoPlay' &&
-            noty.displayName === userStore.currentUser.displayName
+            (noty.userId
+                ? noty.userId === userStore.currentUser.id
+                : noty.displayName === userStore.currentUser.displayName)
         ) {
             // remove current user
             return;
@@ -1355,15 +1419,17 @@ export const useNotificationStore = defineStore('Notification', () => {
                 noty.isFavorite = friendStore.localFavoriteFriends.has(ref.id);
             }
         }
-        const notyFilter = notificationsSettingsStore.sharedFeedFilters.noty;
-        if (
-            notyFilter[noty.type] &&
-            (notyFilter[noty.type] === 'On' ||
-                notyFilter[noty.type] === 'Everyone' ||
-                (notyFilter[noty.type] === 'Friends' && noty.isFriend) ||
-                (notyFilter[noty.type] === 'VIP' && noty.isFavorite))
-        ) {
-            playNoty(noty);
+        const route = selectGameLogNotification(
+            noty,
+            notificationsSettingsStore.sharedFeedFilters.noty[noty.type],
+            isTrackedRoomEvent(noty, observedPlayerId)
+        );
+        if (!route) return;
+        if (route === 'tracked-vr') noty.trackedNonFriendVr = true;
+        if (PLAYER_LEAVE_TYPES.has(noty.type)) {
+            queuePlayerLeaveNotification(noty);
+        } else {
+            playGameLogNoty(noty);
         }
     }
 

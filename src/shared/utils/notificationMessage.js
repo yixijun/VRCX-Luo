@@ -19,9 +19,11 @@ export function getNotificationMessage(noty, message, displayNameOverride) {
 
     switch (noty.type) {
         case 'OnPlayerJoined':
-            return { title: name, body: t('notifications.has_joined') };
         case 'OnPlayerLeft':
-            return { title: name, body: t('notifications.has_left') };
+            return {
+                title: noty.trackedNonFriendVr ? t('notifications.tracked_non_friend_name', { name }) : name,
+                body: t(noty.type === 'OnPlayerJoined' ? 'notifications.has_joined' : 'notifications.has_left')
+            };
         case 'OnPlayerJoining':
             return { title: name, body: t('notifications.is_joining') };
         case 'GPS':

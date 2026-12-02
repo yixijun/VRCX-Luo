@@ -1,6 +1,11 @@
 /* global module */
-const WIDTH = 1280;
-const HEIGHT = 1024;
+const { constants, mkdtempSync, promises: fs } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { basename, dirname, extname, isAbsolute, join } = require('node:path');
+
+// The 1024px square overlay reserves the top 80px for the controller toolbar.
+const WIDTH = 1024;
+const HEIGHT = 944;
 
 function validateInput(input) {
     if (!input || typeof input !== 'object') return false;
@@ -22,12 +27,13 @@ function validateInput(input) {
             'ArrowRight',
             'SelectAll'
         ].includes(input.key);
+    if (input.button && !['left', 'right', 'middle'].includes(input.button))
+        return false;
+    if (input.type === 'cancel') return true;
     if (!['move', 'down', 'up', 'scroll'].includes(input.type)) return false;
     if (
         ![input.x, input.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
     )
-        return false;
-    if (input.button && !['left', 'right', 'middle'].includes(input.button))
         return false;
     return (
         input.type !== 'scroll' ||
@@ -45,7 +51,96 @@ function createVrWorkspaceCapture({ getWindow, publish }) {
         timer;
     let viewportWidth = WIDTH,
         viewportHeight = HEIGHT;
+    let pressedButton = null;
+    let lastClick = null;
+    let downloadSession = null;
+    let pendingSaves = Promise.resolve();
     const debuggerClient = () => getWindow()?.webContents?.debugger;
+
+    async function saveWithoutOverwrite(staged, target) {
+        const extension = extname(target);
+        const filename = basename(target, extension);
+        for (let suffix = 0; ; suffix++) {
+            const destination = suffix
+                ? join(dirname(target), `${filename} (${suffix})${extension}`)
+                : target;
+            try {
+                await fs.copyFile(staged, destination, constants.COPYFILE_EXCL);
+                return;
+            } catch (error) {
+                if (error.code !== 'EEXIST') throw error;
+            }
+        }
+    }
+
+    function onDownload(_event, item, contents) {
+        if (!active || contents !== getWindow()?.webContents) return;
+        const generation = session;
+        let folder;
+        try {
+            folder = mkdtempSync(join(tmpdir(), 'vrcx-workspace-download-'));
+            const staged = join(folder, 'download');
+            const filename = basename(item.getFilename()) || 'download';
+            item.setSavePath(staged);
+            item.once('done', (_event, state) => {
+                pendingSaves = pendingSaves.then(async () => {
+                    try {
+                        if (
+                            state !== 'completed' ||
+                            !active ||
+                            session !== generation
+                        )
+                            return;
+                        const paths = await contents.executeJavaScript(
+                            `window.chooseVrUploadFiles('save', ${JSON.stringify({ filename })})`
+                        );
+                        if (
+                            typeof paths?.[0] === 'string' &&
+                            isAbsolute(paths[0])
+                        ) {
+                            await saveWithoutOverwrite(staged, paths[0]);
+                        }
+                    } catch {
+                        if (!contents.isDestroyed()) {
+                            await contents
+                                .executeJavaScript(
+                                    'window.reportVrDownloadFailure?.()'
+                                )
+                                .catch(() => {});
+                        }
+                    } finally {
+                        await fs
+                            .rm(folder, { recursive: true, force: true })
+                            .catch(() => {});
+                    }
+                });
+                return pendingSaves;
+            });
+        } catch {
+            if (folder)
+                void fs
+                    .rm(folder, { recursive: true, force: true })
+                    .catch(() => {});
+            item.cancel();
+            void contents
+                .executeJavaScript('window.reportVrDownloadFailure?.()')
+                .catch(() => {});
+        }
+    }
+
+    async function cancelPress(client, button) {
+        if (pressedButton !== button || !button) return;
+        pressedButton = null;
+        lastClick = null;
+        await client.sendCommand('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            x: -1,
+            y: -1,
+            button,
+            buttons: 0,
+            clickCount: 0
+        });
+    }
     async function onProtocolMessage(_event, method, data) {
         if (!active || method !== 'Page.fileChooserOpened') return;
         try {
@@ -65,10 +160,13 @@ function createVrWorkspaceCapture({ getWindow, publish }) {
         active = false;
         session++;
         clearTimeout(timer);
+        downloadSession?.removeListener('will-download', onDownload);
+        downloadSession = null;
         const client = debuggerClient();
         if (client?.isAttached()) {
             client.removeListener('message', onProtocolMessage);
             try {
+                await cancelPress(client, pressedButton).catch(() => {});
                 await client.sendCommand('Page.setInterceptFileChooserDialog', {
                     enabled: false
                 });
@@ -84,6 +182,8 @@ function createVrWorkspaceCapture({ getWindow, publish }) {
             }
             if (ownsDebugger) client.detach();
         }
+        pressedButton = null;
+        lastClick = null;
         ownsDebugger = false;
         const contents = getWindow()?.webContents;
         if (contents && !contents.isDestroyed())
@@ -154,6 +254,8 @@ function createVrWorkspaceCapture({ getWindow, publish }) {
                 mobile: false
             });
             active = true;
+            downloadSession = getWindow()?.webContents?.session;
+            downloadSession?.on('will-download', onDownload);
             frame(++session);
             return true;
         } catch {
@@ -192,7 +294,29 @@ function createVrWorkspaceCapture({ getWindow, publish }) {
                 key,
                 windowsVirtualKeyCode: code
             });
+        } else if (event.type === 'cancel') {
+            await cancelPress(client, event.button || 'left');
         } else {
+            const button = event.button || 'left';
+            if (event.type === 'down') {
+                const now = Date.now();
+                const isDoubleClick =
+                    lastClick?.count === 1 &&
+                    lastClick.button === button &&
+                    now - lastClick.time < 500 &&
+                    Math.abs(event.x - lastClick.x) < 0.01 &&
+                    Math.abs(event.y - lastClick.y) < 0.01;
+                lastClick = {
+                    button,
+                    time: now,
+                    x: event.x,
+                    y: event.y,
+                    count: isDoubleClick ? 2 : 1
+                };
+                pressedButton = button;
+            }
+            if (event.type === 'up' && pressedButton === button)
+                pressedButton = null;
             const params = {
                 type: {
                     move: 'mouseMoved',
@@ -206,11 +330,13 @@ function createVrWorkspaceCapture({ getWindow, publish }) {
                     event.type === 'scroll' ||
                     (event.type === 'move' && !event.pressed)
                         ? 'none'
-                        : event.button || 'left',
+                        : button,
                 buttons: event.pressed
-                    ? { left: 1, right: 2, middle: 4 }[event.button || 'left']
+                    ? { left: 1, right: 2, middle: 4 }[button]
                     : 0,
-                clickCount: ['down', 'up'].includes(event.type) ? 1 : 0
+                clickCount: ['down', 'up'].includes(event.type)
+                    ? lastClick?.count || 1
+                    : 0
             };
             if (event.type === 'scroll') {
                 params.deltaX = event.deltaX || 0;

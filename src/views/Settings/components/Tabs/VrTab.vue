@@ -107,12 +107,23 @@
         <!-- VR Notifications -->
         <SettingsGroup :title="t('view.settings.vr.vr_notifications.header')">
             <SettingsItem
+                item-id="tracked-non-friend-vr-notifications"
+                :label="t('view.settings.vr.vr_notifications.tracked_non_friend')"
+                :description="t('view.settings.vr.vr_notifications.tracked_non_friend_description')">
+                <Switch
+                    :model-value="trackedNonFriendVrNotifications"
+                    :disabled="!canSetTrackedNonFriendVrNotifications"
+                    @update:model-value="setTrackedNonFriendVrNotifications" />
+            </SettingsItem>
+            <SettingsItem
                 :label="t('view.settings.notifications.notifications.desktop_notifications.when_to_display_vr')">
                 <ToggleGroup
                     type="single"
                     required
                     variant="outline"
                     size="sm"
+                    :spacing="1"
+                    class="min-w-0 max-w-full flex-wrap justify-end gap-1"
                     :model-value="overlayToast"
                     :disabled="
                         (!overlayNotifications || !openVR) &&
@@ -241,6 +252,7 @@
     } from '@/components/ui/number-field';
     import { Button } from '@/components/ui/button';
     import { Switch } from '@/components/ui/switch';
+    import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
     import { TooltipWrapper } from '@/components/ui/tooltip';
     import { Slider } from '@/components/ui/slider';
     import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -272,6 +284,8 @@
         xsNotifications,
         ovrtHudNotifications,
         ovrtWristNotifications,
+        trackedNonFriendVrNotifications,
+        canSetTrackedNonFriendVrNotifications,
         imageNotifications,
         notificationTimeout
     } = storeToRefs(notificationsSettingsStore);
@@ -290,6 +304,7 @@
         setXsNotifications,
         setOvrtHudNotifications,
         setOvrtWristNotifications,
+        setTrackedNonFriendVrNotifications,
         setImageNotifications,
         setNotificationTimeout
     } = notificationsSettingsStore;

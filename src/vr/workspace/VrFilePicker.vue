@@ -59,7 +59,13 @@
                     ><button :disabled="busy || !listing.hasMore" @click="load(listing.path, offset + 64)">
                         下一页</button
                     ><button class="vr-picker-confirm" :disabled="busy || !canConfirm" @click="confirm">
-                        {{ request.mode === 'directory' ? '选择此文件夹' : '确认选择' }}
+                        {{
+                            request.mode === 'directory'
+                                ? '选择此文件夹'
+                                : request.mode === 'save'
+                                  ? '保存'
+                                  : '确认选择'
+                        }}
                     </button>
                 </footer>
             </section>
@@ -164,7 +170,7 @@
         padding: 24px;
     }
     .vr-file-picker {
-        width: 1160px;
+        width: min(100%, 1000px);
         height: 900px;
         max-height: calc(100vh - 48px);
         display: flex;
@@ -206,6 +212,7 @@
     }
     input {
         flex: 1;
+        min-width: 0;
         min-width: 0;
     }
     button:hover,

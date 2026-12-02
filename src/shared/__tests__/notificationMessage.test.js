@@ -34,6 +34,14 @@ describe('getNotificationMessage', () => {
         expect(result).toEqual({ title: 'Bob', body: 'has left' });
     });
 
+    test('labels a tracked player without changing a normal room notification', () => {
+        const result = getNotificationMessage(
+            { type: 'OnPlayerJoined', displayName: 'Alice', trackedNonFriendVr: true },
+            ''
+        );
+        expect(result).toEqual({ title: 'Alice (tracked)', body: 'has joined' });
+    });
+
     test('OnPlayerJoining', () => {
         const result = getNotificationMessage(
             { type: 'OnPlayerJoining', displayName: 'Alice' },

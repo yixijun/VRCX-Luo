@@ -300,8 +300,9 @@ vi.mock('lucide-vue-next', () => ({
 
 import NavMenu from '../NavMenu.vue';
 
-function mountComponent() {
+function mountComponent(props = {}) {
     return mount(NavMenu, {
+        props,
         global: {
             stubs: {
                 CustomNavDialog: {
@@ -344,6 +345,13 @@ describe('NavMenu.vue', () => {
         await vi.waitFor(() => {
             expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'feed' });
         });
+    });
+
+    it('keeps the current route when loaded as the VR management panel', async () => {
+        const wrapper = mountComponent({ embedded: true });
+        await vi.waitFor(() => expect(wrapper.find('[data-testid="menu-btn"]').exists()).toBe(true));
+        expect(mocks.routerPush).not.toHaveBeenCalled();
+        wrapper.unmount();
     });
 
     it('runs direct access action when direct-access menu is clicked', async () => {

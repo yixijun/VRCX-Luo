@@ -240,7 +240,7 @@ function compareByTimeInInstance(a, b) {
     }
 
     // sort by time in instance (newer first)
-    return b.ref.$location_at - a.ref.$location_at;
+    return (b.ref.$location_at ?? 0) - (a.ref.$location_at ?? 0);
 }
 
 /**
@@ -275,14 +275,14 @@ function compareByLocationAt(a, b) {
  * @returns
  */
 function compareByLocation(a, b) {
-    if (typeof a.ref === 'undefined' || typeof b.ref === 'undefined') {
+    if (!a.ref || !b.ref) {
         return 0;
     }
     if (a.state !== 'online' || b.state !== 'online') {
         return 0;
     }
 
-    return a.ref.location.localeCompare(b.ref.location);
+    return (a.ref.location ?? '').localeCompare(b.ref.location ?? '');
 }
 
 /**

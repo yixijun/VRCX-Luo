@@ -72,6 +72,13 @@ export const settingsSearchCatalog = Object.freeze([
         aliases: ['vr overlay', 'steamvr', 'wayvr', 'overlay', '叠加层', '腕部']
     },
     {
+        id: 'tracked-non-friend-vr-notifications',
+        tab: 'vr',
+        labelKey: 'view.settings.vr.vr_notifications.tracked_non_friend',
+        groupKey: 'view.settings.vr.vr_notifications.header',
+        aliases: ['tracked non-friends', 'player notification', '追踪非好友', '追蹤非好友', '进出房', '進出房']
+    },
+    {
         id: 'steamvr-dashboard',
         tab: 'vr',
         labelKey: 'view.settings.vr.vr_core.dashboard',

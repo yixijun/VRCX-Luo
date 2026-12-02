@@ -196,8 +196,7 @@ export async function runHandleUserUpdateFlowWithDependencies(
             };
             notificationStore.queueFeedNoty(feed);
             sharedFeedStore.addEntry(feed);
-            feedStore.addFeedEntry(feed);
-            databaseApi.addGPSToDatabase(feed);
+            feedStore.addFeedEntry(feed, databaseApi.addGPSToDatabase(feed));
             // clear previousLocation after GPS
             ref.$previousLocation = '';
             ref.$travelingToTime = now();
@@ -250,8 +249,7 @@ export async function runHandleUserUpdateFlowWithDependencies(
             };
             notificationStore.queueFeedNoty(feed);
             sharedFeedStore.addEntry(feed);
-            feedStore.addFeedEntry(feed);
-            databaseApi.addAvatarToDatabase(feed);
+            feedStore.addFeedEntry(feed, databaseApi.addAvatarToDatabase(feed));
         }
     }
 
@@ -350,8 +348,7 @@ export async function runHandleUserUpdateFlowWithDependencies(
             };
             notificationStore.queueFeedNoty(feed);
             sharedFeedStore.addEntry(feed);
-            feedStore.addFeedEntry(feed);
-            databaseApi.addAvatarToDatabase(feed);
+            feedStore.addFeedEntry(feed, databaseApi.addAvatarToDatabase(feed));
         }
     }
     // if status is offline, ignore status and statusDescription
@@ -399,8 +396,7 @@ export async function runHandleUserUpdateFlowWithDependencies(
         };
         notificationStore.queueFeedNoty(feed);
         sharedFeedStore.addEntry(feed);
-        feedStore.addFeedEntry(feed);
-        databaseApi.addStatusToDatabase(feed);
+        feedStore.addFeedEntry(feed, databaseApi.addStatusToDatabase(feed));
     }
     if (
         Array.isArray(props.bio) &&
@@ -419,10 +415,7 @@ export async function runHandleUserUpdateFlowWithDependencies(
         };
         notificationStore.queueFeedNoty(feed);
         sharedFeedStore.addEntry(feed);
-        feedStore.addFeedEntry(feed);
-        if (!skipBioDatabase) {
-            databaseApi.addBioToDatabase(feed);
-        }
+        feedStore.addFeedEntry(feed, skipBioDatabase ? undefined : databaseApi.addBioToDatabase(feed));
     }
     if (
         props.note &&

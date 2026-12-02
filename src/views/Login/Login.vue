@@ -257,6 +257,7 @@
     import { useUserDisplay } from '../../composables/useUserDisplay';
     import { watchState } from '../../services/watchState';
     import { accountHub } from '../../services/accountHub.js';
+    import { loginAccountSelection } from '../../services/accountSelection.js';
     import LoginSettingsDialog from './Dialog/LoginSettingsDialog.vue';
     import ResetPasswordDialog from './Dialog/ResetPasswordDialog.vue';
     import QrLogin from './components/QrLogin.vue';
@@ -385,31 +386,13 @@
         if (multiLoginLoading.value || selectedAccountOrder.value.length < 2) return;
         multiLoginLoading.value = true;
         try {
-            const creds = Object.values(savedCredentials.value);
-            const [primaryId, ...secondaryIds] = selectedAccountOrder.value;
-            const primaryEntry = creds.find((c) => c.user.id === primaryId);
-            if (!primaryEntry) return;
-
-            // Login primary account the normal way
-            await relogin(primaryEntry);
-            if (!(await waitForLoginComplete(primaryId))) return;
-            const primarySession = accountHub.primarySession;
-
-            // Login secondary accounts via accountHub
-            for (const secId of secondaryIds) {
-                if (accountHub.primarySession !== primarySession) return;
-                const secEntry = creds.find((c) => c.user.id === secId);
-                if (secEntry) {
-                    try {
-                        await accountHub.addSession(secEntry, checkPrimaryPassword);
-                    } catch (e) {
-                        if (accountHub.primarySession !== primarySession) return;
-                        toast.error(t('view.login.secondaryLoginFailed', { name: secEntry.user.displayName || secId }));
-                    }
-                }
-            }
-
-            if (accountHub.primarySession === primarySession && accountHub.hasSecondarySessions) {
+            const ready = await loginAccountSelection(selectedAccountOrder.value, savedCredentials.value, {
+                accountHub, relogin, waitForLoginComplete,
+                resolvePassword: checkPrimaryPassword,
+                onSecondaryFailure: (entry) =>
+                    toast.error(t('view.login.secondaryLoginFailed', { name: entry.user.displayName || entry.user.id }))
+            });
+            if (ready && accountHub.hasSecondarySessions) {
                 accountHub.switchToMerged();
             }
         } catch (error) {

@@ -7,7 +7,10 @@ describe('profile editor seed', () => {
         const seed = getProfileEditorSeed(
             { id: 'usr_self', bio: '', status: 'active' },
             {
-                ref: { bio: 'cached fallback', bioLinks: ['https://example.com'] },
+                ref: {
+                    bio: 'cached fallback',
+                    bioLinks: ['https://example.com']
+                },
                 publicProfileRef: {
                     bio: 'current public profile',
                     bioLinks: ['https://vrchat.com'],
@@ -23,7 +26,10 @@ describe('profile editor seed', () => {
     });
 
     test('falls back to the user resource when no public profile is cached', () => {
-        const seed = getProfileEditorSeed({ bio: 'legacy bio', pronouns: 'they/them' });
+        const seed = getProfileEditorSeed({
+            bio: 'legacy bio',
+            pronouns: 'they/them'
+        });
 
         expect(seed.bio).toBe('legacy bio');
         expect(seed.pronouns).toBe('they/them');
@@ -45,5 +51,27 @@ describe('profile editor seed', () => {
             bio: 'profile bio',
             bioLinks: ['https://vrchat.com']
         });
+    });
+
+    test('keeps equipped cosmetics and explicit clears from the public profile', () => {
+        const seed = getProfileEditorSeed(
+            {},
+            {
+                ref: {
+                    iconFrame: 'cached-frame',
+                    nameplateEffect: 'cached-nameplate',
+                    profileEffect: 'cached-profile'
+                },
+                publicProfileRef: {
+                    iconFrame: 'equipped-frame',
+                    nameplateEffect: '',
+                    profileEffect: 'equipped-profile'
+                }
+            }
+        );
+
+        expect(seed.iconFrame).toBe('equipped-frame');
+        expect(seed.nameplateEffect).toBe('');
+        expect(seed.profileEffect).toBe('equipped-profile');
     });
 });

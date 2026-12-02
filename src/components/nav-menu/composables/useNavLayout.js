@@ -36,7 +36,8 @@ export function useNavLayout({
     dashboardStore,
     dashboards,
     directAccessPaste,
-    triggerTool
+    triggerTool,
+    navigateOnLoad = true
 }) {
     const navLayout = ref([]);
     const navLayoutReady = ref(false);
@@ -235,7 +236,7 @@ export function useNavLayout({
                 await saveNavLayout(sanitized, normalizedHiddenKeys);
             }
             navLayoutReady.value = true;
-            navigateToFirstNavEntry();
+            if (navigateOnLoad) navigateToFirstNavEntry();
         }
     };
 

@@ -8,7 +8,7 @@ import {
     parseLocation
 } from '../../../shared/utils';
 import { useGroupStore, useInstanceStore, useUserStore } from '../../../stores';
-import { groupRequest } from '../../../api';
+import { groupRequest, instanceRequest } from '../../../api';
 import { handleGroupPermissions } from '../../../coordinators/groupCoordinator';
 
 import configRepository from '../../../services/config';
@@ -46,8 +46,7 @@ function setVerticalLayout(enabled) {
  */
 export function useNewInstanceBuilder(locationTagRef) {
     const { cachedGroups } = useGroupStore();
-    const { currentUser, isLocalUserVrcPlusSupporter } =
-        storeToRefs(useUserStore());
+    const { currentUser } = storeToRefs(useUserStore());
     const { createNewInstance } = useInstanceStore();
 
     const newInstanceDialog = ref({
@@ -77,8 +76,38 @@ export function useNewInstanceBuilder(locationTagRef) {
         selectedGroupRoles: [],
         roleIds: [],
         groupRef: {},
-        minimumAvatarPerformance: ''
+        minimumAvatarPerformance: '',
+        description: '',
+        languages: [],
+        categoryId: '',
+        vibeIds: []
     });
+
+    const instanceCategories = ref([]);
+    const instanceVibes = ref([]);
+
+    async function loadInstanceCategoriesAndVibes() {
+        if (instanceCategories.value.length === 0) {
+            try {
+                const args = await instanceRequest.getInstanceCategories();
+                instanceCategories.value = (args.json ?? [])
+                    .filter((category) => !category.deleted)
+                    .sort((a, b) => a.order - b.order);
+            } catch (error) {
+                console.error('Failed to load instance categories:', error);
+            }
+        }
+        if (instanceVibes.value.length === 0) {
+            try {
+                const args = await instanceRequest.getInstanceVibes();
+                instanceVibes.value = (args.json ?? []).filter(
+                    (vibe) => !vibe.deleted
+                );
+            } catch (error) {
+                console.error('Failed to load instance vibes:', error);
+            }
+        }
+    }
 
     // --- Config persistence ---
 
@@ -128,6 +157,19 @@ export function useNewInstanceBuilder(locationTagRef) {
                 (value) =>
                     (newInstanceDialog.value.minimumAvatarPerformance = value)
             );
+
+        configRepository
+            .getString('instanceDialogDescription', '')
+            .then((value) => (newInstanceDialog.value.description = value));
+        configRepository
+            .getArray('instanceDialogLanguages', [])
+            .then((value) => (newInstanceDialog.value.languages = value ?? []));
+        configRepository
+            .getString('instanceDialogCategoryId', '')
+            .then((value) => (newInstanceDialog.value.categoryId = value));
+        configRepository
+            .getArray('instanceDialogVibeIds', [])
+            .then((value) => (newInstanceDialog.value.vibeIds = value ?? []));
     }
     /**
      *
@@ -143,7 +185,11 @@ export function useNewInstanceBuilder(locationTagRef) {
             queueEnabled,
             ageGate,
             displayName,
-            minimumAvatarPerformance
+            minimumAvatarPerformance,
+            description,
+            languages,
+            categoryId,
+            vibeIds
         } = newInstanceDialog.value;
 
         configRepository.setString('instanceDialogAccessType', accessType);
@@ -165,6 +211,10 @@ export function useNewInstanceBuilder(locationTagRef) {
             'instanceDialogMinimumAvatarPerformance',
             minimumAvatarPerformance
         );
+        configRepository.setString('instanceDialogDescription', description);
+        configRepository.setArray('instanceDialogLanguages', languages);
+        configRepository.setString('instanceDialogCategoryId', categoryId);
+        configRepository.setArray('instanceDialogVibeIds', vibeIds);
     }
 
     // --- Group role loading (shared between buildInstance & buildLegacyInstance) ---
@@ -298,9 +348,7 @@ export function useNewInstanceBuilder(locationTagRef) {
         D.strict = false;
         D.shortName = '';
         D.secureOrShortName = '';
-        if (!isLocalUserVrcPlusSupporter.value) {
-            D.displayName = '';
-        }
+        loadInstanceCategoriesAndVibes();
         const args = await groupRequest.getGroupPermissions({
             userId: currentUser.value.id
         });
@@ -354,6 +402,26 @@ export function useNewInstanceBuilder(locationTagRef) {
         buildInstance();
     }
 
+    function handleLanguagesChange(value) {
+        newInstanceDialog.value.languages = Array.isArray(value)
+            ? value.slice(0, 3)
+            : [];
+        buildInstance();
+    }
+
+    function handleVibeIdsChange(value) {
+        newInstanceDialog.value.vibeIds = Array.isArray(value)
+            ? value.slice(0, 3)
+            : [];
+        buildInstance();
+    }
+
+    function handleCategoryIdChange(value) {
+        newInstanceDialog.value.categoryId =
+            value === 'none' ? '' : String(value ?? '');
+        buildInstance();
+    }
+
     // --- Init ---
 
     watch(
@@ -367,7 +435,6 @@ export function useNewInstanceBuilder(locationTagRef) {
 
     return {
         newInstanceDialog,
-        isLocalUserVrcPlusSupporter,
         buildInstance,
         buildLegacyInstance,
         updateNewInstanceDialog,
@@ -375,6 +442,11 @@ export function useNewInstanceBuilder(locationTagRef) {
         newInstanceTabClick,
         verticalLayout,
         setVerticalLayout,
-        handleRoleIdsChange
+        handleRoleIdsChange,
+        handleLanguagesChange,
+        handleVibeIdsChange,
+        handleCategoryIdChange,
+        instanceCategories,
+        instanceVibes
     };
 }

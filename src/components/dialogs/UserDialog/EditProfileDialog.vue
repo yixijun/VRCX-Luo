@@ -2,12 +2,17 @@
     <Dialog v-model:open="editProfileDialog.visible">
         <DialogContent class="x-dialog sm:max-w-150 max-h-[85vh] overflow-hidden p-0 gap-0 flex flex-col">
             <DialogHeader class="px-6 pt-6 pb-4">
-                <DialogTitle>{{ t('dialog.user.actions.edit_profile') }}</DialogTitle>
+                <DialogTitle>
+                    {{ t(cosmeticsOnly ? 'dialog.edit_profile.cosmetics' : 'dialog.user.actions.edit_profile') }}
+                </DialogTitle>
+                <p v-if="cosmeticsOnly" class="text-sm text-muted-foreground">
+                    {{ t('dialog.edit_profile.owned_cosmetics_hint') }}
+                </p>
             </DialogHeader>
 
             <div
                 class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-6 py-2 space-y-4 [&>section]:rounded-lg [&>section]:border [&>section]:border-border [&>section]:bg-muted/20 [&>section]:p-4">
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.social_status.header') }}</h3>
 
                     <div class="flex items-center gap-2 min-w-0">
@@ -97,7 +102,7 @@
                     </Button>
                 </section>
 
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.edit_profile.icon') }}</h3>
 
                     <div class="flex items-center gap-2">
@@ -121,7 +126,7 @@
                     </div>
                 </section>
 
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.edit_profile.banner') }}</h3>
 
                     <Select
@@ -170,7 +175,7 @@
                     </div>
                 </section>
 
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.pronouns.header') }}</h3>
                     <InputGroupTextareaField
                         v-model="editProfileDialog.pronouns"
@@ -181,7 +186,7 @@
                         show-count />
                 </section>
 
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.bio.header') }}</h3>
 
                     <InputGroupTextareaField
@@ -225,7 +230,7 @@
                     </Button>
                 </section>
 
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.language.header') }}</h3>
 
                     <div class="my-2" v-for="item in currentLanguages" :key="item.key">
@@ -277,7 +282,7 @@
                     </Select>
                 </section>
 
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.edit_profile.profile_theme') }}</h3>
                     <div class="flex items-center gap-2">
                         <Select
@@ -375,7 +380,7 @@
                     </div>
                 </section>
 
-                <section class="space-y-3">
+                <section v-if="!cosmeticsOnly" class="space-y-3">
                     <h3 class="text-sm font-semibold">{{ t('dialog.edit_profile.profile_background') }}</h3>
                     <div class="flex items-center gap-2">
                         <Select
@@ -469,7 +474,7 @@
                     </div>
                 </section>
 
-                <section class="space-y-3">
+                <section class="space-y-3" data-profile-section="nameplateEffect">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="text-sm font-semibold">{{ t('dialog.edit_profile.nameplate_effect') }}</h3>
                         <Button
@@ -535,7 +540,7 @@
                     </Popover>
                 </section>
 
-                <section class="space-y-3">
+                <section class="space-y-3" data-profile-section="profileEffect">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="text-sm font-semibold">{{ t('dialog.edit_profile.profile_effect') }}</h3>
                         <Button
@@ -599,7 +604,7 @@
                     </Popover>
                 </section>
 
-                <section class="space-y-3">
+                <section class="space-y-3" data-profile-section="iconFrame">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="text-sm font-semibold">{{ t('dialog.edit_profile.icon_frame') }}</h3>
                         <Button
@@ -730,6 +735,7 @@
     });
 
     const selectedLanguageToAdd = ref('');
+    const cosmeticsOnly = computed(() => props.editProfileDialog.cosmeticsOnly === true);
     const nameplateEffectsOpen = ref(false);
     const profileEffectsOpen = ref(false);
     const iconFramesOpen = ref(false);
@@ -743,6 +749,9 @@
     watch(
         () => props.editProfileDialog.visible,
         (visible) => {
+            nameplateEffectsOpen.value = false;
+            profileEffectsOpen.value = false;
+            iconFramesOpen.value = false;
             if (visible) {
                 getInventory();
             }
@@ -1205,59 +1214,61 @@
         }
 
         const userPayload = {};
-        if (D.status !== currentUser.value.status) {
-            userPayload.status = D.status;
-        }
-        if (D.statusDescription !== currentUser.value.statusDescription) {
-            userPayload.statusDescription = D.statusDescription;
-        }
-        if (D.pronouns !== currentUser.value.pronouns) {
-            userPayload.pronouns = D.pronouns;
-        }
-
         const profilePayload = {};
-        if (D.bio !== D.selfProfileRef.bio) {
-            profilePayload.bio = D.bio;
-        }
-        if (!arraysMatch(D.bioLinks, D.selfProfileRef.bioLinks)) {
-            profilePayload.bioLinks = D.bioLinks;
-        }
-        if (D.bannerColor !== D.selfProfileRef.bannerColor) {
-            profilePayload.bannerColor = D.bannerColor;
-        }
-        if (D.bannerUrl !== D.selfProfileRef.bannerUrl) {
-            profilePayload.bannerCustomUrl = D.bannerUrl;
-        }
-        if (D.bannerType !== D.selfProfileRef.bannerType) {
-            profilePayload.bannerType = D.bannerType;
-            if (D.bannerType === 'avatarBanner') {
-                profilePayload.bannerCustomUrl = undefined;
-                profilePayload.bannerColor = undefined;
+        if (!cosmeticsOnly.value) {
+            if (D.status !== currentUser.value.status) {
+                userPayload.status = D.status;
             }
-            if (D.bannerType === 'color') {
-                profilePayload.bannerCustomUrl = undefined;
+            if (D.statusDescription !== currentUser.value.statusDescription) {
+                userPayload.statusDescription = D.statusDescription;
             }
-            if (D.bannerType === 'customImage') {
-                profilePayload.bannerColor = undefined;
+            if (D.pronouns !== currentUser.value.pronouns) {
+                userPayload.pronouns = D.pronouns;
             }
-        }
-        if (D.iconUrl !== D.selfProfileRef.iconUrl) {
-            profilePayload.userIcon = D.iconUrl;
-        }
-        if (D.themeId !== D.selfProfileRef.themeId) {
-            profilePayload.themeId = D.themeId;
-        }
-        if (D.backgroundType !== D.selfProfileRef.backgroundType) {
-            profilePayload.backgroundType = D.backgroundType;
-        }
-        if (D.backgroundTextureId !== D.selfProfileRef.backgroundTextureId) {
-            profilePayload.backgroundTextureId = D.backgroundTextureId;
-        }
-        if (D.backgroundGradientBottom !== D.selfProfileRef.backgroundGradientBottom) {
-            profilePayload.backgroundGradientBottom = D.backgroundGradientBottom;
-        }
-        if (D.backgroundGradientTop !== D.selfProfileRef.backgroundGradientTop) {
-            profilePayload.backgroundGradientTop = D.backgroundGradientTop;
+
+            if (D.bio !== D.selfProfileRef.bio) {
+                profilePayload.bio = D.bio;
+            }
+            if (!arraysMatch(D.bioLinks, D.selfProfileRef.bioLinks)) {
+                profilePayload.bioLinks = D.bioLinks;
+            }
+            if (D.bannerColor !== D.selfProfileRef.bannerColor) {
+                profilePayload.bannerColor = D.bannerColor;
+            }
+            if (D.bannerUrl !== D.selfProfileRef.bannerUrl) {
+                profilePayload.bannerCustomUrl = D.bannerUrl;
+            }
+            if (D.bannerType !== D.selfProfileRef.bannerType) {
+                profilePayload.bannerType = D.bannerType;
+                if (D.bannerType === 'avatarBanner') {
+                    profilePayload.bannerCustomUrl = undefined;
+                    profilePayload.bannerColor = undefined;
+                }
+                if (D.bannerType === 'color') {
+                    profilePayload.bannerCustomUrl = undefined;
+                }
+                if (D.bannerType === 'customImage') {
+                    profilePayload.bannerColor = undefined;
+                }
+            }
+            if (D.iconUrl !== D.selfProfileRef.iconUrl) {
+                profilePayload.userIcon = D.iconUrl;
+            }
+            if (D.themeId !== D.selfProfileRef.themeId) {
+                profilePayload.themeId = D.themeId;
+            }
+            if (D.backgroundType !== D.selfProfileRef.backgroundType) {
+                profilePayload.backgroundType = D.backgroundType;
+            }
+            if (D.backgroundTextureId !== D.selfProfileRef.backgroundTextureId) {
+                profilePayload.backgroundTextureId = D.backgroundTextureId;
+            }
+            if (D.backgroundGradientBottom !== D.selfProfileRef.backgroundGradientBottom) {
+                profilePayload.backgroundGradientBottom = D.backgroundGradientBottom;
+            }
+            if (D.backgroundGradientTop !== D.selfProfileRef.backgroundGradientTop) {
+                profilePayload.backgroundGradientTop = D.backgroundGradientTop;
+            }
         }
         if (D.nameplateEffect !== D.selfProfileRef.nameplateEffect) {
             profilePayload.nameplateEffect = D.nameplateEffect;

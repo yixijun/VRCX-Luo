@@ -1,29 +1,36 @@
 <template>
     <section ref="root" class="workspace-panel">
-        <header>
-            <div>
-                <strong>VRCX-Luo · VR 工作区</strong
-                ><span>{{ error || (image ? '扳机选择 · 摇杆滚动 · 按住扳机拖动' : '正在载入 VR 工作区…') }}</span>
+        <header class="workspace-toolbar">
+            <strong><i class="ri-layout-grid-line" aria-hidden="true" /> VR 工作区</strong>
+            <div class="workspace-tools" aria-label="手柄输入工具">
+                <template v-if="inputTools">
+                    <button data-workspace-button :disabled="!connected" @click="command('paste')">粘贴</button>
+                    <button data-workspace-button :disabled="!connected" @click="key('SelectAll')">全选</button>
+                    <button data-workspace-button :disabled="!connected" @click="key('Backspace')">退格</button>
+                    <button data-workspace-button :disabled="!connected" @click="key('Enter')">回车</button>
+                </template>
+                <template v-else>
+                    <button data-workspace-button :disabled="!connected" @click="command('keyboard')">
+                        <i class="ri-keyboard-line" aria-hidden="true" /> 键盘
+                    </button>
+                    <button data-workspace-button :disabled="!connected" @click="rightClick">右键</button>
+                    <button data-workspace-button :disabled="!connected" @click="key('Escape')">关闭弹窗</button>
+                </template>
+                <button data-workspace-button :aria-pressed="inputTools" @click="inputTools = !inputTools">
+                    输入工具
+                </button>
             </div>
-            <button data-workspace-button @click="command('keyboard')">键盘</button
-            ><button data-workspace-button @click="rightClick">右键</button
-            ><button data-workspace-button @click="key('Escape')">关闭弹窗</button
-            ><button data-workspace-button :aria-expanded="inputTools" @click="inputTools = !inputTools">
-                输入工具</button
-            ><button data-workspace-button @click="$emit('close')">快捷控制</button>
+            <button class="workspace-exit" data-workspace-button @click="$emit('close')">
+                <i class="ri-arrow-left-line" aria-hidden="true" /> 快捷控制
+            </button>
         </header>
-        <div v-if="inputTools" class="workspace-input-tools">
-            <span>输入辅助</span><button data-workspace-button @click="key('SelectAll')">全选</button
-            ><button data-workspace-button @click="key('Backspace')">退格</button
-            ><button data-workspace-button @click="key('Enter')">回车</button>
-        </div>
         <div ref="imageArea" class="workspace-image">
-            <img v-if="image" :src="image" alt="VRCX-Luo VR 工作区" draggable="false" />
-            <div v-else class="workspace-loading">
-                <i class="ri-apps-2-line" />
-                <h2>VR 工作区</h2>
-                <p>{{ error || '正在连接当前账户与功能页面' }}</p>
-                <button v-if="error" data-workspace-button @click="command('open')">重试</button>
+            <img v-if="connected" :src="image" alt="VRCX-Luo VR 工作区" draggable="false" />
+            <div v-else class="workspace-loading" role="status">
+                <i :class="error ? 'ri-link-unlink-m' : 'ri-layout-grid-line'" aria-hidden="true" />
+                <h2>{{ error ? '连接中断' : '正在打开工作区' }}</h2>
+                <p v-if="error">{{ error }}</p>
+                <button v-if="error" data-workspace-button @click="open">重试</button>
             </div>
         </div>
         <span
@@ -34,21 +41,22 @@
 </template>
 
 <script setup>
-    import { onBeforeUnmount, onMounted, ref } from 'vue';
-    import { mapWorkspacePoint } from '../workspace/input';
+    import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+    import { createVrButtonPointer, isVrPointerPoint, mapWorkspacePoint } from '../workspace/input';
     defineEmits(['close']);
     const root = ref(null);
     const imageArea = ref(null);
     const image = ref('');
     const error = ref('');
     const inputTools = ref(false);
+    const connected = computed(() => !!image.value && !error.value);
     const pointer = ref({ x: 0.5, y: 0.5, visible: false });
+    const toolbarPointer = createVrButtonPointer('[data-workspace-button]');
     let heartbeat, timeout;
-    let pressed = false;
     let last = { x: 0.5, y: 0.5 };
     let lastMove = 0;
-    let pressedButton = 'left';
-    let viewport = { width: 1280, height: 1024 };
+    let pressedButton = '';
+    let viewport = { width: 1024, height: 944 };
     async function command(type, input) {
         try {
             const ok = await AppApiVr.SubmitDashboardAction(
@@ -68,8 +76,14 @@
         command('input', { type: 'key', key });
     }
     function rightClick() {
+        if (!connected.value || pressedButton) return;
         command('input', { type: 'down', ...last, button: 'right', pressed: true });
         command('input', { type: 'up', ...last, button: 'right' });
+    }
+    function cancelPress() {
+        if (!pressedButton) return;
+        command('input', { type: 'cancel', button: pressedButton });
+        pressedButton = '';
     }
     function frame(json) {
         const data = JSON.parse(json);
@@ -77,23 +91,34 @@
         image.value = data.image;
         if (data.width > 0 && data.height > 0) viewport = { width: data.width, height: data.height };
         error.value = '';
-        clearTimeout(timeout);
+        waitForFrame();
     }
     function status(json) {
         const result = JSON.parse(json);
         error.value = result.error || '';
-        if (result.closed) image.value = '';
+        if (result.closed || result.error) {
+            clearTimeout(timeout);
+            cancelPress();
+            image.value = '';
+        }
     }
     function input(json) {
         const event = JSON.parse(json);
         if (!root.value) return;
         if (Number.isFinite(event.scroll)) {
+            if (!connected.value) return;
             command('input', {
                 type: 'scroll',
                 ...last,
                 deltaY: Math.max(-1200, Math.min(1200, event.scroll)),
                 deltaX: Math.max(-1200, Math.min(1200, event.scrollX || 0))
             });
+            return;
+        }
+        toolbarPointer.update(root.value, event);
+        if (event.phase === 'leave' || !isVrPointerPoint(event)) {
+            pointer.value.visible = false;
+            cancelPress();
             return;
         }
         pointer.value = { ...event, visible: true };
@@ -106,48 +131,50 @@
             viewport.width,
             viewport.height
         );
-        if (!mapped) {
-            if (event.phase === 'up' && pressed) {
-                command('input', { type: 'up', ...last, button: pressedButton });
-                pressed = false;
-            }
-            if (event.click) {
-                const target = document
-                    .elementFromPoint(rect.left + event.x * rect.width, rect.top + event.y * rect.height)
-                    ?.closest('[data-workspace-button]');
-                if (target && root.value.contains(target) && !target.disabled) target.click();
-            }
+        const button = event.button || 'left';
+        if (!mapped || !connected.value) {
+            if (event.phase === 'up' && pressedButton === button) cancelPress();
             return;
         }
-        if (!image.value || error.value) return;
         last = mapped;
-        const button = event.button || 'left';
         if (event.phase === 'down') {
-            pressed = true;
+            if (pressedButton) return;
             pressedButton = button;
             command('input', { type: 'down', ...mapped, button, pressed: true });
         } else if (event.phase === 'up') {
-            if (pressed) command('input', { type: 'up', ...mapped, button: pressedButton });
-            pressed = false;
-        } else if (event.click) {
-            command('input', { type: 'down', ...mapped, button, pressed: true });
+            if (pressedButton !== button) return;
             command('input', { type: 'up', ...mapped, button });
+            pressedButton = '';
         } else if (Date.now() - lastMove >= 30) {
             lastMove = Date.now();
-            command('input', { type: 'move', ...mapped, pressed, button: pressed ? pressedButton : button });
+            command('input', { type: 'move', ...mapped, pressed: !!pressedButton, button: pressedButton || button });
         }
     }
-    onMounted(() => {
-        command('open');
-        heartbeat = setInterval(() => command('ping'), 3000);
+    function waitForFrame() {
+        clearTimeout(timeout);
         timeout = setTimeout(() => {
-            if (!image.value) error.value = '工作区未响应，请重试';
+            cancelPress();
+            image.value = '';
+            error.value = '工作区未响应，请重试';
         }, 12000);
+    }
+    function open() {
+        error.value = '';
+        image.value = '';
+        waitForFrame();
+        command('open');
+    }
+    onMounted(() => {
+        open();
+        heartbeat = setInterval(() => {
+            if (!error.value) command('ping');
+        }, 3000);
     });
     onBeforeUnmount(() => {
         clearInterval(heartbeat);
         clearTimeout(timeout);
-        if (pressed) command('input', { type: 'up', ...last, button: pressedButton });
+        toolbarPointer.clear();
+        cancelPress();
         command('close');
     });
     defineExpose({ frame, status, input });
@@ -166,67 +193,66 @@
         border-radius: 18px;
         display: flex;
         flex-direction: column;
-        border: 1px solid var(--vr-border-strong);
         box-sizing: border-box;
     }
-    header {
+    .workspace-toolbar {
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding: 18px 20px;
-        min-height: 86px;
+        justify-content: space-between;
+        flex: 0 0 80px;
+        gap: 16px;
+        padding: 0 20px;
         box-sizing: border-box;
-        border-bottom: 1px solid var(--vr-border-strong);
+        background: var(--vr-bg-surface);
+        box-shadow: inset 0 -1px var(--vr-border-strong);
     }
-    header > div {
+    .workspace-toolbar strong {
+        display: flex;
+        align-items: center;
+        gap: 10px;
         flex: 1;
-        min-width: 0;
-    }
-    strong {
         font-size: 22px;
-        display: block;
+        white-space: nowrap;
     }
-    header span {
-        font-size: 15px;
-        color: var(--vr-text-secondary);
-        display: block;
-        margin-top: 6px;
+    .workspace-toolbar strong i {
+        color: var(--status-joinme);
+        font-size: 26px;
+    }
+    .workspace-tools {
+        display: flex;
+        gap: 8px;
     }
     button {
-        min-height: 50px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 52px;
         border: 1px solid var(--vr-border-strong);
-        border-radius: 10px;
-        background: var(--vr-bg-surface);
+        border-radius: 12px;
+        background: var(--vr-bg);
         color: var(--vr-text);
         font-size: 18px;
+        white-space: nowrap;
         padding: 10px 14px;
         cursor: pointer;
     }
-    button:hover {
+    button:not(:disabled):is(:hover, [data-vr-pointed], [aria-pressed='true']) {
         border-color: var(--status-joinme);
+        background: color-mix(in oklab, var(--status-joinme) 12%, var(--vr-bg));
     }
-    button:active {
-        transform: scale(0.98);
+    button:not(:disabled)[data-vr-pressed][data-vr-pointed] {
+        box-shadow: inset 0 0 0 2px var(--status-joinme);
+    }
+    button:disabled {
+        opacity: 0.45;
+        cursor: default;
     }
     .workspace-image {
         flex: 1;
         min-height: 0;
         position: relative;
         overflow: hidden;
-    }
-    .workspace-input-tools {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 12px 20px;
-        border-bottom: 1px solid var(--vr-border-strong);
-        flex-shrink: 0;
-        background: var(--vr-bg-surface);
-    }
-    .workspace-input-tools > span {
-        color: var(--vr-text-secondary);
-        font-size: 18px;
-        margin-right: auto;
     }
     img {
         display: block;

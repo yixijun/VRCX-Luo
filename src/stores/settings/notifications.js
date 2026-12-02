@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { sharedFeedFiltersDefaults } from '../../shared/constants';
 import {
@@ -9,6 +9,8 @@ import {
 import { useModalStore } from '../modal';
 import { useVrStore } from '../vr';
 import configRepository from '../../services/config';
+import { accountHub } from '../../services/accountHub.js';
+import { watchState } from '../../services/watchState';
 import { openFileDialog } from '../../services/fileDialogAdapter';
 export const useNotificationsSettingsStore = defineStore(
     'NotificationsSettings',
@@ -24,6 +26,50 @@ export const useNotificationsSettingsStore = defineStore(
         const xsNotifications = ref(true);
         const ovrtHudNotifications = ref(true);
         const ovrtWristNotifications = ref(false);
+        const trackedVrScope = computed(() =>
+            watchState.isLoggedIn ? accountHub.primarySession?.databaseScope : undefined
+        );
+        const trackedVrPreference = shallowRef(null);
+        const savingTrackedVrPreference = shallowRef(null);
+        const trackedNonFriendVrNotifications = computed(() =>
+            Boolean(trackedVrScope.value &&
+                trackedVrPreference.value?.scope === trackedVrScope.value &&
+                trackedVrPreference.value.enabled)
+        );
+        const canSetTrackedNonFriendVrNotifications = computed(() =>
+            Boolean(trackedVrScope.value &&
+                trackedVrPreference.value?.scope === trackedVrScope.value &&
+                savingTrackedVrPreference.value !== trackedVrPreference.value)
+        );
+
+        watch(trackedVrScope, async (scope, _, onCleanup) => {
+            trackedVrPreference.value = null;
+            if (!scope) return;
+            let current = true;
+            onCleanup(() => { current = false; });
+            try {
+                const enabled = await configRepository.getBool(`VRCX_trackedNonFriendVrNotifications_${scope}`, false);
+                if (current) trackedVrPreference.value = { scope, enabled };
+            } catch (error) {
+                console.error('[Notifications] Could not load the tracked player VR preference', error);
+            }
+        }, { immediate: true, flush: 'sync' });
+
+        async function setTrackedNonFriendVrNotifications(enabled) {
+            if (!canSetTrackedNonFriendVrNotifications.value) return;
+            const preference = trackedVrPreference.value;
+            savingTrackedVrPreference.value = preference;
+            try {
+                await configRepository.setBool(`VRCX_trackedNonFriendVrNotifications_${preference.scope}`, enabled);
+                if (trackedVrPreference.value === preference) {
+                    trackedVrPreference.value = { ...preference, enabled };
+                }
+            } catch (error) {
+                console.error('[Notifications] Could not save the tracked player VR preference', error);
+            } finally {
+                if (savingTrackedVrPreference.value === preference) savingTrackedVrPreference.value = null;
+            }
+        }
         const imageNotifications = ref(true);
         const desktopNotificationsEnabled = ref(true);
         const traySilentMode = ref(false);
@@ -802,6 +848,8 @@ export const useNotificationsSettingsStore = defineStore(
             xsNotifications,
             ovrtHudNotifications,
             ovrtWristNotifications,
+            trackedNonFriendVrNotifications,
+            canSetTrackedNonFriendVrNotifications,
             imageNotifications,
             desktopNotificationsEnabled,
             traySilentMode,
@@ -831,6 +879,7 @@ export const useNotificationsSettingsStore = defineStore(
             setXsNotifications,
             setOvrtHudNotifications,
             setOvrtWristNotifications,
+            setTrackedNonFriendVrNotifications,
             setImageNotifications,
             setDesktopNotificationsEnabled,
             setTraySilentMode,

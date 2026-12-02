@@ -9,7 +9,7 @@ vi.mock('../sqlite.js', () => ({
 }));
 
 import { accountHub } from '../accountHub.js';
-import { lookupAggregatedFeed } from '../aggregatedView.js';
+import { lookupAggregatedFeed, mergeFriends } from '../aggregatedView.js';
 
 const secondaryAccount = {
     userId: 'usr-secondary',
@@ -21,6 +21,36 @@ describe('aggregated view account metadata', () => {
     afterEach(() => {
         vi.resetAllMocks();
         accountHub.reset();
+    });
+
+    it('merges each friend once and uses the account with the more useful presence', () => {
+        accountHub.setPrimary('usr-primary', 'usrprimary', 'primary-file');
+        const primaryFriends = [
+            { id: 'active-friend', state: 'offline' },
+            { id: 'visible-friend', state: 'online', ref: { location: 'private' } },
+            { id: 'primary-only', state: 'online' }
+        ];
+        const secondaryFriends = [
+            { id: 'active-friend', state: 'active' },
+            { id: 'visible-friend', state: 'online', ref: { location: 'wrld_lobby:42' } },
+            { id: 'secondary-only', state: 'online' }
+        ];
+        accountHub.sessions.set(secondaryAccount.userId, {
+            ...secondaryAccount,
+            friendsCache: new Map(secondaryFriends.map((friend) => [friend.id, friend]))
+        });
+
+        const merged = mergeFriends(primaryFriends);
+        expect(merged.size).toBe(4);
+        expect(merged.get('active-friend')).toMatchObject({
+            state: 'active',
+            $accountId: secondaryAccount.userId
+        });
+        expect(merged.get('visible-friend')).toMatchObject({
+            $accountId: secondaryAccount.userId,
+            $accountIds: ['usr-primary', secondaryAccount.userId],
+            ref: { location: 'wrld_lobby:42' }
+        });
     });
 
     it('maps feed rows to the primary and secondary session metadata', async () => {

@@ -31,7 +31,7 @@ namespace VRCX
         private GLTextureWriter _overlayTextureWriter;
         private GLTextureWriter _dashboardTextureWriter;
         private byte[] _dashboardFrame = new byte[HMD_FRAME_SIZE];
-        private Thread _thread;
+        private volatile Thread _thread;
         private DateTime _nextOverlayUpdate;
 
         private ulong _hmdOverlayHandle;
@@ -56,7 +56,7 @@ namespace VRCX
         private readonly WristPointerPoseResolver _wristPointerPoseResolver = new();
         private readonly WristPointerOverlayProjection _wristPointerProjection = new();
         private readonly DashboardOverlay _dashboard = new();
-        private readonly ConcurrentQueue<KeyValuePair<string,string>> _dashboardInputQueue = new();
+        private readonly ConcurrentQueue<KeyValuePair<string, string>> _dashboardInputQueue = new();
 
         private const string OVERLAY_SHM_PATH = "/dev/shm/vrcx_overlay";
         private const int WRIST_FRAME_WIDTH = 512;
@@ -104,18 +104,8 @@ namespace VRCX
 
         public override void Exit()
         {
-            var thread = _thread;
-            _thread = null;
-            thread?.Interrupt();
+            var thread = Interlocked.Exchange(ref _thread, null);
             thread?.Join();
-
-            _overlayAccessor?.Dispose();
-            _overlayAccessor = null;
-            _overlayMMF?.Dispose();
-            _overlayMMF = null;
-
-            GLContextX11.Cleanup();
-            GLContextWayland.Cleanup();
         }
 
         public override void Restart()
@@ -211,154 +201,170 @@ namespace VRCX
             var overlayVisible1 = false;
             var overlayVisible2 = false;
 
-            while (_thread != null)
+            try
             {
-                try
+                while (_thread != null)
                 {
-                    if (_active)
-                        Thread.Sleep(1);
-                    else
-                        Thread.Sleep(32);
-                }
-                catch (ThreadInterruptedException)
-                {
-                }
-
-                if (_active)
-                {
-                    var system = OpenVR.System;
-                    if (system == null)
-                    {
-                        if (DateTime.UtcNow.CompareTo(nextInit) <= 0)
-                        {
-                            continue;
-                        }
-
-                        var _err = EVRInitError.None;
-                        system = OpenVR.Init(ref _err, EVRApplicationType.VRApplication_Background);
-                        nextInit = DateTime.UtcNow.AddSeconds(5);
-                        if (system == null)
-                        {
-                            continue;
-                        }
-
-                        active = true;
-                        SetupTextures();
-                        var dashboardManifest = Path.Join(Program.BaseDirectory, "vrcx-dashboard.vrmanifest");
-                        if (File.Exists(dashboardManifest))
-                        {
-                            OpenVR.Applications?.AddApplicationManifest(dashboardManifest, false);
-                            OpenVR.Applications?.IdentifyApplication((uint)Environment.ProcessId, DashboardOverlay.Key);
-                        }
-                        _isOverlayStarted = true;
-                    }
-
-                    while (system.PollNextEvent(ref e, (uint)Marshal.SizeOf(e)))
-                    {
-                        var type = (EVREventType)e.eventType;
-                        if (type == EVREventType.VREvent_Quit)
-                        {
-                            _isOverlayStarted = false;
-                            active = false;
-                            IsHmdAfk = false;
-                            OpenVR.Shutdown();
-                            nextInit = DateTime.UtcNow.AddSeconds(10);
-                            system = null;
-
-                            ResetWristPointerState();
-                            ExecuteVrOverlayFunction("dashboardVisibility", "false");
-                            _dashboard.Reset();
-                            _wristOverlayHandle = 0;
-                            _hmdOverlayHandle = 0;
-                            break;
-                        }
-                    }
-
-                    if (system != null)
-                    {
-                        if (DateTime.UtcNow.CompareTo(nextDeviceUpdate) >= 0)
-                        {
-                            overlayIndex = OpenVR.k_unTrackedDeviceIndexInvalid;
-                            UpdateDevices(system, ref overlayIndex);
-                            if (overlayIndex != OpenVR.k_unTrackedDeviceIndexInvalid)
-                            {
-                                _nextOverlayUpdate = DateTime.UtcNow.AddSeconds(10);
-                            }
-
-                            nextDeviceUpdate = DateTime.UtcNow.AddSeconds(0.1);
-                        }
-
-                        var overlay = OpenVR.Overlay;
-                        if (overlay != null)
-                        {
-                            var dashboardVisible = overlay.IsDashboardVisible();
-                            var dashboardError = ProcessDashboard(overlay);
-                            if (dashboardError != EVROverlayError.None)
-                                logger.Warn("SteamVR dashboard: {0}", dashboardError);
-
-                            if (_wristOverlayActive)
-                            {
-                                var err = ProcessOverlay1(overlay, ref _wristOverlayHandle, ref overlayVisible1,
-                                    dashboardVisible, overlayIndex);
-                                if (err != EVROverlayError.None &&
-                                    _wristOverlayHandle != 0)
-                                {
-                                    overlay.DestroyOverlay(_wristOverlayHandle);
-                                    ResetWristPointerState();
-                                    _wristOverlayHandle = 0;
-                                    logger.Error(err);
-                                }
-                            }
-
-                            if (_hmdOverlayActive)
-                            {
-                                var err = ProcessOverlay2(overlay, ref _hmdOverlayHandle, ref overlayVisible2,
-                                    dashboardVisible);
-                                if (err != EVROverlayError.None &&
-                                    _hmdOverlayHandle != 0)
-                                {
-                                    overlay.DestroyOverlay(_hmdOverlayHandle);
-                                    _hmdOverlayHandle = 0;
-                                    logger.Error(err);
-                                }
-                            }
-
-                            if (DateTime.UtcNow.CompareTo(nextWristPointerUpdate) >= 0)
-                            {
-                                UpdateWristPointer(system, overlay, _wristOverlayHandle, overlayVisible1);
-                                nextWristPointerUpdate = DateTime.UtcNow.AddMilliseconds(16);
-                            }
-                        }
-                    }
-                }
-                else if (active)
-                {
-                    active = false;
-                    _isOverlayStarted = false;
-                    IsHmdAfk = false;
-                    ExecuteVrOverlayFunction("dashboardVisibility", "false");
-                    _dashboard.Reset();
-                    OpenVR.Shutdown();
-                    _deviceListLock.EnterWriteLock();
                     try
                     {
-                        _deviceList.Clear();
+                        if (_active)
+                            Thread.Sleep(1);
+                        else
+                            Thread.Sleep(32);
                     }
-                    finally
+                    catch (ThreadInterruptedException)
                     {
-                        _deviceListLock.ExitWriteLock();
+                    }
+
+                    if (_active)
+                    {
+                        var system = OpenVR.System;
+                        if (system == null)
+                        {
+                            if (DateTime.UtcNow.CompareTo(nextInit) <= 0)
+                            {
+                                continue;
+                            }
+
+                            var _err = EVRInitError.None;
+                            system = OpenVR.Init(ref _err, EVRApplicationType.VRApplication_Background);
+                            nextInit = DateTime.UtcNow.AddSeconds(5);
+                            if (system == null)
+                            {
+                                continue;
+                            }
+
+                            active = true;
+                            SetupTextures();
+                            var dashboardManifest = Path.Join(Program.BaseDirectory, "vrcx-dashboard.vrmanifest");
+                            if (File.Exists(dashboardManifest))
+                            {
+                                OpenVR.Applications?.AddApplicationManifest(dashboardManifest, false);
+                                OpenVR.Applications?.IdentifyApplication((uint)Environment.ProcessId, DashboardOverlay.Key);
+                            }
+                            _isOverlayStarted = true;
+                        }
+
+                        while (system.PollNextEvent(ref e, (uint)Marshal.SizeOf(e)))
+                        {
+                            var type = (EVREventType)e.eventType;
+                            if (type == EVREventType.VREvent_Quit)
+                            {
+                                system.AcknowledgeQuit_Exiting();
+                                _isOverlayStarted = false;
+                                active = false;
+                                IsHmdAfk = false;
+                                ShutdownOverlaySession();
+                                nextInit = DateTime.UtcNow.AddSeconds(10);
+                                system = null;
+
+                                ResetWristPointerState();
+                                ExecuteVrOverlayFunction("dashboardVisibility", "false");
+                                _dashboard.Reset();
+                                _wristOverlayHandle = 0;
+                                _hmdOverlayHandle = 0;
+                                break;
+                            }
+                        }
+
+                        if (system != null)
+                        {
+                            if (DateTime.UtcNow.CompareTo(nextDeviceUpdate) >= 0)
+                            {
+                                overlayIndex = OpenVR.k_unTrackedDeviceIndexInvalid;
+                                UpdateDevices(system, ref overlayIndex);
+                                if (overlayIndex != OpenVR.k_unTrackedDeviceIndexInvalid)
+                                {
+                                    _nextOverlayUpdate = DateTime.UtcNow.AddSeconds(10);
+                                }
+
+                                nextDeviceUpdate = DateTime.UtcNow.AddSeconds(0.1);
+                            }
+
+                            var overlay = OpenVR.Overlay;
+                            if (overlay != null)
+                            {
+                                var dashboardVisible = overlay.IsDashboardVisible();
+                                var dashboardError = ProcessDashboard(overlay);
+                                if (dashboardError != EVROverlayError.None)
+                                    logger.Warn("SteamVR dashboard: {0}", dashboardError);
+
+                                if (_wristOverlayActive)
+                                {
+                                    var err = ProcessOverlay1(overlay, ref _wristOverlayHandle, ref overlayVisible1,
+                                        dashboardVisible, overlayIndex);
+                                    if (err != EVROverlayError.None &&
+                                        _wristOverlayHandle != 0)
+                                    {
+                                        overlay.DestroyOverlay(_wristOverlayHandle);
+                                        ResetWristPointerState();
+                                        _wristOverlayHandle = 0;
+                                        logger.Error(err);
+                                    }
+                                }
+
+                                if (_hmdOverlayActive)
+                                {
+                                    var err = ProcessOverlay2(overlay, ref _hmdOverlayHandle, ref overlayVisible2,
+                                        dashboardVisible);
+                                    if (err != EVROverlayError.None &&
+                                        _hmdOverlayHandle != 0)
+                                    {
+                                        overlay.DestroyOverlay(_hmdOverlayHandle);
+                                        _hmdOverlayHandle = 0;
+                                        logger.Error(err);
+                                    }
+                                }
+
+                                if (DateTime.UtcNow.CompareTo(nextWristPointerUpdate) >= 0)
+                                {
+                                    UpdateWristPointer(system, overlay, _wristOverlayHandle, overlayVisible1);
+                                    nextWristPointerUpdate = DateTime.UtcNow.AddMilliseconds(16);
+                                }
+                            }
+                        }
+                    }
+                    else if (active)
+                    {
+                        active = false;
+                        _isOverlayStarted = false;
+                        IsHmdAfk = false;
+                        ExecuteVrOverlayFunction("dashboardVisibility", "false");
+                        ShutdownOverlaySession();
+                        _deviceListLock.EnterWriteLock();
+                        try
+                        {
+                            _deviceList.Clear();
+                        }
+                        finally
+                        {
+                            _deviceListLock.ExitWriteLock();
+                        }
                     }
                 }
+
             }
+            finally
+            {
+                if (active) ShutdownOverlaySession();
+                _overlayAccessor?.Dispose();
+                _overlayAccessor = null;
+                _overlayMMF?.Dispose();
+                _overlayMMF = null;
 
-            _overlayAccessor?.Dispose();
-            _overlayAccessor = null;
-            _overlayMMF?.Dispose();
-            _overlayMMF = null;
+                _dashboardTextureWriter?.Dispose();
+                GLContextX11.Cleanup();
+                GLContextWayland.Cleanup();
+            }
+        }
 
-            _dashboardTextureWriter?.Dispose();
-            GLContextX11.Cleanup();
-            GLContextWayland.Cleanup();
+        private void ShutdownOverlaySession()
+        {
+            OverlaySession.Shutdown(OpenVR.Overlay, _dashboard,
+                ref _wristOverlayHandle, ref _hmdOverlayHandle, OpenVR.Shutdown);
+            ResetWristPointerState();
+            _isOverlayStarted = false;
+            IsHmdAfk = false;
         }
 
         public override void SetActive(bool active, bool hmdOverlay, bool wristOverlay, bool menuButton, int overlayHand)
@@ -788,7 +794,7 @@ namespace VRCX
                 _dashboardTextureWriter.WriteImageToBuffer(_dashboardFrame);
                 _dashboardTextureWriter.UpdateTexture();
                 var texture = _dashboardTextureWriter.AsTextureT();
-                var bounds = new VRTextureBounds_t { uMin=0, uMax=1, vMin=0, vMax=1 };
+                var bounds = new VRTextureBounds_t { uMin = 0, uMax = 1, vMin = 0, vMax = 1 };
                 overlay.SetOverlayTextureBounds(handle, ref bounds);
                 overlay.SetOverlayTexture(handle, ref texture);
             }, ExecuteVrOverlayFunction);
@@ -1074,7 +1080,7 @@ namespace VRCX
 
             if (function == "dashboardInput")
             {
-                _dashboardInputQueue.Enqueue(new KeyValuePair<string,string>(function,json));
+                _dashboardInputQueue.Enqueue(new KeyValuePair<string, string>(function, json));
                 while (_dashboardInputQueue.Count > 128) _dashboardInputQueue.TryDequeue(out _);
                 return;
             }

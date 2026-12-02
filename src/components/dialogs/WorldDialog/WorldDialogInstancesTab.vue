@@ -22,6 +22,17 @@
                     })
                 }}
             </span>
+            <TooltipWrapper side="top" :content="t('dialog.world.actions.new_instance')">
+                <Button
+                    class="ms-auto rounded-full"
+                    size="icon-sm"
+                    variant="outline"
+                    :aria-label="t('dialog.world.actions.new_instance')"
+                    :disabled="worldDialog.loading"
+                    @click="$emit('create-instance')">
+                    <Plus />
+                </Button>
+            </TooltipWrapper>
         </div>
         <div class="instance-room-list">
             <div v-for="(room, roomIndex) in worldDialog.rooms" :key="room.id">
@@ -116,8 +127,9 @@
 </template>
 
 <script setup>
-    import { Check, LockKeyhole, User } from 'lucide-vue-next';
+    import { Check, LockKeyhole, Plus, User } from 'lucide-vue-next';
     import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+    import { Button } from '@/components/ui/button';
     import { Spinner } from '@/components/ui/spinner';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
@@ -133,6 +145,9 @@
     import InstanceActionBar from '../../InstanceActionBar.vue';
     import { showUserDialog } from '../../../coordinators/userCoordinator';
     import { ref } from 'vue';
+
+    defineEmits(['create-instance']);
+
     const { t } = useI18n();
     const { userImage, userStatusClass } = useUserDisplay();
 
@@ -159,6 +174,7 @@
 
     .instance-summary {
         display: flex;
+        align-items: center;
         flex-wrap: wrap;
         gap: 0.5rem;
         margin-bottom: 0.75rem;

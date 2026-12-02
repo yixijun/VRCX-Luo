@@ -1,6 +1,6 @@
 <template>
     <WorkspacePanel v-if="workspace" ref="workspacePanel" @close="workspace = false" />
-    <section v-else class="dashboard-panel" data-dashboard-root>
+    <section v-else ref="root" class="dashboard-panel" data-dashboard-root>
         <header>
             <div class="dashboard-brand">
                 <span class="dashboard-brand-icon"><i class="ri-apps-2-line" aria-hidden="true" /></span>
@@ -12,11 +12,13 @@
                     </p>
                 </div>
             </div>
-            <button data-dashboard-action :disabled="busy" @click="send('refresh')">刷新</button>
+            <button class="dashboard-refresh" data-dashboard-action :disabled="busy" @click="send('refresh')">
+                <i class="ri-refresh-line" aria-hidden="true" /> 刷新
+            </button>
         </header>
         <button class="dashboard-workspace-entry" data-dashboard-action @click="workspace = true">
             <span class="dashboard-entry-icon"><i class="ri-layout-grid-line" aria-hidden="true" /></span
-            ><span><strong>VR 工作区 · 全部功能</strong><small>好友、世界、收藏、记录与设置</small></span
+            ><span><strong>打开 VR 工作区</strong><small>搜索、收藏、记录和全部设置</small></span
             ><i class="ri-arrow-right-line" aria-hidden="true" />
         </button>
         <nav>
@@ -24,12 +26,13 @@
                 v-for="item in tabs"
                 :key="item.id"
                 data-dashboard-action
+                :aria-pressed="tab === item.id"
                 :class="{ active: tab === item.id }"
                 @click="
                     tab = item.id;
                     page = 0;
                 ">
-                {{ item.label }}
+                <i :class="item.icon" aria-hidden="true" /> {{ item.label }}
             </button>
         </nav>
         <div class="message" role="status">{{ message || (busy ? '正在处理…' : '使用手柄指向按钮，按扳机操作') }}</div>
@@ -163,14 +166,16 @@
 <script setup>
     import { computed, onMounted, onBeforeUnmount, ref } from 'vue';
     import WorkspacePanel from './WorkspacePanel.vue';
+    import { createVrButtonPointer, isVrPointerPoint } from '../workspace/input';
     const workspace = ref(false);
     const workspacePanel = ref(null);
+    const root = ref(null);
     const snapshot = ref({ accountId: '', friends: [], invites: [], settings: {} });
     const tab = ref('controls');
     const tabs = [
-        { id: 'controls', label: '控制与设备' },
-        { id: 'friends', label: '好友' },
-        { id: 'invites', label: '邀请' }
+        { id: 'controls', label: '控制与设备', icon: 'ri-equalizer-line' },
+        { id: 'friends', label: '好友', icon: 'ri-group-line' },
+        { id: 'invites', label: '邀请', icon: 'ri-inbox-line' }
     ];
     const switches = [
         { id: 'wrist', label: '手背 HUD', icon: 'ri-hand-heart-line' },
@@ -186,6 +191,7 @@
     const deviceList = ref([]);
     const confirmAction = ref(null);
     const pointer = ref({ x: 0.5, y: 0.5, visible: false });
+    const shortcutPointer = createVrButtonPointer('[data-dashboard-action]');
     const filteredFriends = computed(() =>
         snapshot.value.friends.filter((f) => (!onlyOnline.value || f.online) && (!onlyFavorite.value || f.favorite))
     );
@@ -232,6 +238,7 @@
             if (result.snapshot.accountId !== snapshot.value.accountId) {
                 confirmAction.value = null;
                 page.value = 0;
+                shortcutPointer.clear();
             }
             snapshot.value = result.snapshot;
             page.value = Math.min(page.value, pageCount.value - 1);
@@ -256,31 +263,13 @@
             return;
         }
         const event = JSON.parse(json);
-        const root = document.querySelector('[data-dashboard-root]');
-        if (!root) return;
         if (Number.isFinite(event.scroll)) {
-            root.querySelector('[data-dashboard-scroll]')?.scrollBy(0, event.scroll);
+            root.value?.querySelector('[data-dashboard-scroll]')?.scrollBy(0, event.scroll);
             return;
         }
-        if (
-            !Number.isFinite(event.x) ||
-            !Number.isFinite(event.y) ||
-            event.x < 0 ||
-            event.x > 1 ||
-            event.y < 0 ||
-            event.y > 1
-        )
-            return;
-        pointer.value = { ...event, visible: true };
-        if (event.click) {
-            const rect = root.getBoundingClientRect();
-            const element = document.elementFromPoint(
-                rect.left + Math.min(event.x * rect.width, rect.width - 0.5),
-                rect.top + Math.min(event.y * rect.height, rect.height - 0.5)
-            );
-            const button = element?.closest('[data-dashboard-action]');
-            if (button && root.contains(button) && !button.disabled) button.click();
-        }
+        const visible = event.phase !== 'leave' && isVrPointerPoint(event);
+        pointer.value = visible ? { ...event, visible } : { ...pointer.value, visible };
+        shortcutPointer.update(root.value, event);
     }
     async function refresh() {
         if (!busy.value) send('refresh');
@@ -297,6 +286,7 @@
     onBeforeUnmount(() => {
         clearInterval(refreshTimer);
         clearTimeout(responseTimer);
+        shortcutPointer.clear();
     });
     function workspaceFrame(json) {
         workspacePanel.value?.frame(json);
@@ -367,13 +357,17 @@
         cursor: pointer;
     }
     button.active,
-    button:hover {
+    button:hover,
+    button:not(:disabled)[data-vr-pointed] {
         background: rgba(0, 184, 255, 0.16);
         border-color: var(--status-joinme, #00b8ff);
     }
     button:disabled {
         opacity: 0.4;
         cursor: default;
+    }
+    button:not(:disabled)[data-vr-pressed][data-vr-pointed] {
+        box-shadow: inset 0 0 0 2px var(--status-joinme, #00b8ff);
     }
     main {
         flex: 1;
@@ -477,6 +471,13 @@
     .dashboard-brand h1 {
         font-size: 30px;
         margin-top: 2px;
+    }
+    .dashboard-refresh,
+    nav button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
     }
     .dashboard-brand p {
         white-space: nowrap;

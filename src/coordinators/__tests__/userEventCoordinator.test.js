@@ -149,8 +149,8 @@ describe('runHandleUserUpdateFlow', () => {
         expect(sideEffectOrder).toEqual([
             'notification',
             'shared-feed',
-            'feed',
-            'database'
+            'database',
+            'feed'
         ]);
         expect(dependencies.database.addBioToDatabase).toHaveBeenCalledWith({
             created_at: '2026-09-04T00:00:02.000Z',

@@ -155,6 +155,8 @@ export async function runLastLocationResetFlow(gameLogDate) {
     const locationStore = useLocationStore();
     const friendStore = useFriendStore();
 
+    // Invalidate pending leave notifications before awaiting database writes.
+    locationStore.setIsLeavingInstance(true);
     let dateTime = gameLogDate;
     if (!gameLogDate) {
         dateTime = new Date().toJSON();

@@ -1,5 +1,5 @@
 <template>
-    <Sidebar side="left" variant="sidebar" collapsible="icon">
+    <Sidebar side="left" variant="sidebar" :collapsible="embedded ? 'none' : 'icon'">
         <SidebarHeader v-if="showNewDashboardButton" class="px-2 py-2">
             <SidebarMenu>
                 <SidebarMenuItem>
@@ -199,7 +199,7 @@
         useUiStore,
         useVRCXUpdaterStore
     } from '../../stores';
-    import { isEntryNotified as checkEntryNotified } from './navMenuUtils';
+    import { isEntryNotified as checkEntryNotified, MERGED_VIEW_HIDDEN_KEYS } from './navMenuUtils';
     import { DASHBOARD_NAV_KEY_PREFIX, links } from '../../shared/constants';
     import { openExternalLink } from '../../shared/utils';
 
@@ -208,6 +208,8 @@
 
     import CustomNavDialog from '../dialogs/CustomNavDialog.vue';
     import { accountHub } from '../../services/accountHub.js';
+
+    const props = defineProps({ embedded: Boolean });
 
     const { t, locale } = useI18n();
     const router = useRouter();
@@ -235,9 +237,10 @@
         themeMode,
         tableDensity,
         isDarkMode,
-        isNavCollapsed: isCollapsed,
+        isNavCollapsed,
         showNewDashboardButton
     } = storeToRefs(appearanceSettingsStore);
+    const isCollapsed = computed(() => !props.embedded && isNavCollapsed.value);
 
     const {
         themes,
@@ -277,7 +280,8 @@
         dashboardStore,
         dashboards,
         directAccessPaste,
-        triggerTool
+        triggerTool,
+        navigateOnLoad: !props.embedded
     });
 
     const collapsedDropdownOpenId = ref(null);
@@ -345,9 +349,6 @@
     const isDashboardItem = (item) => item?.index?.startsWith(DASHBOARD_NAV_KEY_PREFIX);
     const isToolItem = (item) => item?.index?.startsWith('tool-');
 
-    // Items hidden in the merged view (they are per-account pages)
-    const MERGED_VIEW_HIDDEN_KEYS = new Set(['my-avatars', 'moderation']);
-
     const filteredMenuItems = computed(() => {
         if (!accountHub.isMergedView || !accountHub.hasSecondarySessions) {
             return menuItems.value;
@@ -398,7 +399,7 @@
         const dashboardId = item.index.replace(DASHBOARD_NAV_KEY_PREFIX, '');
         dashboardStore.setEditingDashboardId(dashboardId);
         const currentRoute = router.currentRoute.value;
-        if (currentRoute?.name !== 'dashboard' || String(currentRoute?.params?.id || '') !== dashboardId) {
+        if (props.embedded || currentRoute?.name !== 'dashboard' || String(currentRoute?.params?.id || '') !== dashboardId) {
             router.push({ name: 'dashboard', params: { id: dashboardId } });
         }
     };

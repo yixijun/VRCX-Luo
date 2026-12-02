@@ -1,8 +1,11 @@
 <template>
     <div
-        class="box-border flex items-center p-1.5 text-[13px]"
-        :class="{ 'cursor-pointer hover:bg-muted/50 hover:rounded-lg': !readOnly }"
-        @click="!readOnly && showUserDialog(friend.id)">
+        class="box-border flex cursor-pointer items-center rounded-lg p-1.5 text-[13px] hover:bg-muted/50"
+        :role="friend.ref || readOnly ? 'button' : undefined"
+        :tabindex="friend.ref || readOnly ? 0 : undefined"
+        @click="openProfile"
+        @keydown.enter.self.prevent="openProfile"
+        @keydown.space.self.prevent="openProfile">
         <template v-if="friend.ref">
             <div class="relative inline-block flex-none size-9 mr-2.5" :class="friendStatusClass">
                 <Avatar class="size-full rounded-full">
@@ -18,6 +21,7 @@
                         v-for="accountId in friend.$accountIds"
                         :key="accountId"
                         class="inline-block size-2 rounded-full border border-background"
+                        :title="accountHub.sessions.get(accountId)?.label"
                         :style="{ background: getAccountColor(accountId) }" />
                 </div>
             </div>
@@ -46,16 +50,21 @@
                         <div class="flex items-center">
                             <Spinner v-if="isFriendTraveling" class="mr-1" />
                             <Timer
+                                v-if="epoch"
                                 class="text-xs"
                                 :epoch="epoch"
                                 :style="
                                     isFriendTraveling ? { display: 'inline-block', overflow: 'unset' } : undefined
                                 " />
+                            <span v-else class="truncate text-xs">{{ friend.ref.statusDescription }}</span>
                         </div>
                     </template>
-                    <span v-else-if="readOnly" class="extra block truncate text-xs" :title="locationProp">
-                        {{ friend.ref.worldName || locationProp }}
-                    </span>
+                    <AccountLocationText
+                        v-else-if="readOnly"
+                        class="extra block truncate text-xs"
+                        :account-id="friend.$accountId"
+                        :location="isFriendTraveling && travelingProp ? travelingProp : locationProp"
+                        :world-name="isFriendTraveling ? '' : friend.ref.worldName" />
                     <Location
                         v-else
                         class="extra block truncate text-xs!"
@@ -90,6 +99,7 @@
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
     import Location from '@/components/Location.vue';
+    import AccountLocationText from '@/components/AccountLocationText.vue';
     import Timer from '@/components/Timer.vue';
     import { useAppearanceSettingsStore, useFriendStore } from '../../../stores';
     import { useUserDisplay } from '../../../composables/useUserDisplay';
@@ -102,6 +112,12 @@
         isFavorite: Boolean,
         readOnly: Boolean
     });
+    const emit = defineEmits(['open-account-profile']);
+
+    function openProfile() {
+        if (props.readOnly) emit('open-account-profile', props.friend.id);
+        else showUserDialog(props.friend.id);
+    }
 
     const { hideNicknames, sidebarCosmetics } = storeToRefs(useAppearanceSettingsStore());
     const { isRefreshFriendsLoading } = storeToRefs(useFriendStore());

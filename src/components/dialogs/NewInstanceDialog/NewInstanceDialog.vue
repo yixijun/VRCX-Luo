@@ -4,7 +4,7 @@
             class="new-instance-dialog grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4"
             :class="verticalLayout ? 'sm:max-w-2xl sm:p-5' : 'sm:max-w-[62rem]'">
             <DialogHeader class="flex-row flex-wrap items-center justify-between gap-3 pr-10 text-left">
-                <DialogTitle>{{ t('dialog.new_instance.header') }}</DialogTitle>
+                <DialogTitle class="text-xl tracking-tight">{{ t('dialog.new_instance.header') }}</DialogTitle>
                 <DialogDescription class="sr-only">{{ t('dialog.new_instance.header') }}</DialogDescription>
                 <div class="flex items-center gap-2">
                     <Label class="cursor-pointer text-muted-foreground" :for="optionId + '-vertical-layout'">{{
@@ -203,7 +203,9 @@
                                     </Select>
                                 </FieldContent>
                             </Field>
-                            <div class="new-instance-options" v-if="newInstanceDialog.accessType === 'group'">
+                            <div
+                                class="new-instance-options"
+                                v-if="newInstanceDialog.accessType === 'group' || canAgeGate">
                                 <Field
                                     v-if="newInstanceDialog.accessType === 'group'"
                                     orientation="horizontal"
@@ -216,19 +218,10 @@
                                         t('dialog.new_instance.queueEnabled')
                                     }}</FieldLabel>
                                 </Field>
-                                <Field
-                                    v-if="newInstanceDialog.accessType === 'group'"
-                                    orientation="horizontal"
-                                    class="new-instance-option">
+                                <Field v-if="canAgeGate" orientation="horizontal" class="new-instance-option">
                                     <Checkbox
                                         :id="optionId + '-normal-ageGate'"
                                         v-model="newInstanceDialog.ageGate"
-                                        :disabled="
-                                            !hasGroupPermission(
-                                                newInstanceDialog.groupRef,
-                                                'group-instance-age-gated-create'
-                                            )
-                                        "
                                         @update:modelValue="buildInstance" />
                                     <FieldLabel :for="optionId + '-normal-ageGate'">{{
                                         t('dialog.new_instance.ageGate')
@@ -242,49 +235,149 @@
                                     <FieldLabel>{{ t('dialog.new_instance.display_name') }}</FieldLabel>
                                     <FieldContent>
                                         <InputGroupField
-                                            :disabled="!isLocalUserVrcPlusSupporter"
                                             v-model="newInstanceDialog.displayName"
                                             size="sm"
+                                            :maxlength="128"
+                                            show-count
                                             @click="$event.target.tagName === 'INPUT' && $event.target.select()"
                                             @change="buildInstance" />
                                     </FieldContent>
                                 </Field>
+                                <Field class="new-instance-description-field">
+                                    <FieldLabel>{{ t('dialog.new_instance.description') }}</FieldLabel>
+                                    <FieldContent>
+                                        <InputGroupTextareaField
+                                            v-model="newInstanceDialog.description"
+                                            :rows="3"
+                                            :maxlength="256"
+                                            show-count
+                                            @change="buildInstance" />
+                                    </FieldContent>
+                                </Field>
                             </div>
-                            <Field v-if="newInstanceDialog.accessType === 'group'">
-                                <FieldLabel>{{ t('dialog.new_instance.minimum_avatar_performance') }}</FieldLabel>
-                                <FieldContent>
-                                    <Select
-                                        v-model="newInstanceDialog.minimumAvatarPerformance"
-                                        @change="buildInstance">
-                                        <SelectTrigger size="sm" class="w-full">
-                                            <SelectValue>
-                                                <span>
-                                                    {{
-                                                        newInstanceDialog.minimumAvatarPerformance ||
+                            <div class="new-instance-meta-grid">
+                                <Field>
+                                    <FieldLabel>{{ t('dialog.new_instance.category') }}</FieldLabel>
+                                    <FieldContent>
+                                        <Select
+                                            :model-value="newInstanceDialog.categoryId || 'none'"
+                                            @update:modelValue="handleCategoryIdChange">
+                                            <SelectTrigger size="sm" class="w-full">
+                                                <SelectValue>
+                                                    <span class="truncate">{{
+                                                        selectedCategoryName || t('dialog.new_instance.none')
+                                                    }}</span>
+                                                </SelectValue>
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectGroup>
+                                                    <SelectItem value="none">{{
+                                                        t('dialog.new_instance.none')
+                                                    }}</SelectItem>
+                                                    <SelectItem
+                                                        v-for="category in instanceCategories"
+                                                        :key="category.id"
+                                                        :value="category.id">
+                                                        <i
+                                                            v-if="instanceCategoryIcons[category.iconUrl]"
+                                                            :class="instanceCategoryIcons[category.iconUrl]" />
+                                                        {{ category.name }}
+                                                    </SelectItem>
+                                                </SelectGroup>
+                                            </SelectContent>
+                                        </Select>
+                                    </FieldContent>
+                                </Field>
+                                <Field>
+                                    <FieldLabel>{{ t('dialog.new_instance.vibes') }}</FieldLabel>
+                                    <FieldContent>
+                                        <Select
+                                            multiple
+                                            :model-value="newInstanceDialog.vibeIds"
+                                            @update:modelValue="handleVibeIdsChange">
+                                            <SelectTrigger size="sm" class="w-full">
+                                                <SelectValue>
+                                                    <span class="truncate">{{
+                                                        selectedVibeSummary || t('dialog.new_instance.none')
+                                                    }}</span>
+                                                </SelectValue>
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectGroup>
+                                                    <SelectItem
+                                                        v-for="vibe in instanceVibes"
+                                                        :key="vibe.id"
+                                                        :value="vibe.id">
+                                                        {{ vibe.title }}
+                                                    </SelectItem>
+                                                </SelectGroup>
+                                            </SelectContent>
+                                        </Select>
+                                    </FieldContent>
+                                </Field>
+                                <Field>
+                                    <FieldLabel>{{ t('dialog.new_instance.languages') }}</FieldLabel>
+                                    <FieldContent>
+                                        <Select
+                                            multiple
+                                            :model-value="newInstanceDialog.languages"
+                                            @update:modelValue="handleLanguagesChange">
+                                            <SelectTrigger size="sm" class="w-full">
+                                                <SelectValue>
+                                                    <span class="truncate">{{
+                                                        selectedLanguageSummary || t('dialog.group_edit.no_language')
+                                                    }}</span>
+                                                </SelectValue>
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectGroup>
+                                                    <SelectItem
+                                                        v-for="language in languageOptions"
+                                                        :key="language.value"
+                                                        :value="language.value">
+                                                        {{ language.label }}
+                                                    </SelectItem>
+                                                </SelectGroup>
+                                            </SelectContent>
+                                        </Select>
+                                    </FieldContent>
+                                </Field>
+                                <Field>
+                                    <FieldLabel>{{ t('dialog.new_instance.minimum_avatar_performance') }}</FieldLabel>
+                                    <FieldContent>
+                                        <Select
+                                            v-model="newInstanceDialog.minimumAvatarPerformance"
+                                            @change="buildInstance">
+                                            <SelectTrigger size="sm" class="w-full">
+                                                <SelectValue>
+                                                    <span>
+                                                        {{
+                                                            newInstanceDialog.minimumAvatarPerformance ||
+                                                            t('dialog.avatar.tags.performanceRating.None')
+                                                        }}
+                                                    </span>
+                                                </SelectValue>
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectGroup>
+                                                    <SelectItem value="None">{{
                                                         t('dialog.avatar.tags.performanceRating.None')
-                                                    }}
-                                                </span>
-                                            </SelectValue>
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectGroup>
-                                                <SelectItem value="None">{{
-                                                    t('dialog.avatar.tags.performanceRating.None')
-                                                }}</SelectItem>
-                                                <SelectItem value="Poor">{{
-                                                    t('dialog.avatar.tags.performanceRating.Poor')
-                                                }}</SelectItem>
-                                                <SelectItem value="Medium">{{
-                                                    t('dialog.avatar.tags.performanceRating.Medium')
-                                                }}</SelectItem>
-                                                <SelectItem value="Good">{{
-                                                    t('dialog.avatar.tags.performanceRating.Good')
-                                                }}</SelectItem>
-                                            </SelectGroup>
-                                        </SelectContent>
-                                    </Select>
-                                </FieldContent>
-                            </Field>
+                                                    }}</SelectItem>
+                                                    <SelectItem value="Poor">{{
+                                                        t('dialog.avatar.tags.performanceRating.Poor')
+                                                    }}</SelectItem>
+                                                    <SelectItem value="Medium">{{
+                                                        t('dialog.avatar.tags.performanceRating.Medium')
+                                                    }}</SelectItem>
+                                                    <SelectItem value="Good">{{
+                                                        t('dialog.avatar.tags.performanceRating.Good')
+                                                    }}</SelectItem>
+                                                </SelectGroup>
+                                            </SelectContent>
+                                        </Select>
+                                    </FieldContent>
+                                </Field>
+                            </div>
                             <div class="new-instance-results" v-if="newInstanceDialog.instanceCreated">
                                 <Field>
                                     <FieldLabel>{{ t('dialog.new_instance.location') }}</FieldLabel>
@@ -600,7 +693,7 @@
     import { Button } from '@/components/ui/button';
     import { Check as CheckIcon, Globe, Mail, MailPlus, UserRound, UserRoundPlus, UsersRound } from 'lucide-vue-next';
     import { Checkbox } from '@/components/ui/checkbox';
-    import { InputGroupField } from '@/components/ui/input-group';
+    import { InputGroupField, InputGroupTextareaField } from '@/components/ui/input-group';
     import { Label } from '@/components/ui/label';
     import { Switch } from '@/components/ui/switch';
     import { TabsUnderline } from '@/components/ui/tabs';
@@ -620,6 +713,7 @@
     import { instanceRequest, queryRequest } from '../../../api';
     import { VirtualCombobox } from '../../ui/virtual-combobox';
     import { useNewInstanceBuilder } from './useNewInstanceBuilder';
+    import { instanceCategoryIcons } from '../../../shared/constants';
     import InviteDialog from '../InviteDialog/InviteDialog.vue';
     import { useUserDisplay } from '../../../composables/useUserDisplay';
     const { userImage, userStatusClass } = useUserDisplay();
@@ -655,11 +749,10 @@
     const { vipFriends, onlineFriends, activeFriends, offlineFriends } = storeToRefs(useFriendStore());
     const { currentUserGroups } = storeToRefs(useGroupStore());
     const { showLaunchDialog } = useLaunchStore();
-    const { currentUser } = storeToRefs(useUserStore());
+    const { currentUser, subsetOfLanguages } = storeToRefs(useUserStore());
 
     const {
         newInstanceDialog,
-        isLocalUserVrcPlusSupporter,
         buildInstance,
         buildLegacyInstance,
         updateNewInstanceDialog,
@@ -667,8 +760,39 @@
         newInstanceTabClick,
         verticalLayout,
         setVerticalLayout,
-        handleRoleIdsChange
+        handleRoleIdsChange,
+        handleLanguagesChange,
+        handleVibeIdsChange,
+        handleCategoryIdChange,
+        instanceCategories,
+        instanceVibes
     } = useNewInstanceBuilder(toRef(props, 'newInstanceDialogLocationTag'));
+
+    const canAgeGate = computed(() => {
+        if (newInstanceDialog.value.accessType === 'group') {
+            return hasGroupPermission(newInstanceDialog.value.groupRef, 'group-instance-age-gated-create');
+        }
+        return currentUser.value?.ageVerificationStatus === '18+';
+    });
+
+    const languageOptions = computed(() =>
+        Object.entries(subsetOfLanguages.value ?? {}).map(([value, label]) => ({ value, label }))
+    );
+
+    const selectedLanguageSummary = computed(() =>
+        (newInstanceDialog.value.languages ?? [])
+            .map((language) => subsetOfLanguages.value?.[language] ?? language)
+            .join(', ')
+    );
+
+    const selectedCategoryName = computed(
+        () => instanceCategories.value.find((category) => category.id === newInstanceDialog.value.categoryId)?.name
+    );
+
+    const selectedVibeSummary = computed(() => {
+        const vibeById = new Map(instanceVibes.value.map((vibe) => [vibe.id, vibe.title]));
+        return (newInstanceDialog.value.vibeIds ?? []).map((id) => vibeById.get(id) ?? id).join(', ');
+    });
 
     const inviteDialog = ref({
         visible: false,

@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 
 vi.mock('pinia', async (i) => ({ ...(await i()), storeToRefs: (s) => s }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (k) => k }) }));
-vi.mock('../../../../stores', () => ({
-    useUserStore: () => ({
+vi.mock('../../../../stores', () => {
+    const userStore = {
         userDialog: ref({
             ref: { id: 'usr_2', $isModerator: false },
             isFriend: false,
@@ -20,10 +20,15 @@ vi.mock('../../../../stores', () => ({
             isShowAvatar: false
         }),
         currentUser: ref({ id: 'usr_1', isBoopingEnabled: true })
-    }),
-    useGameStore: () => ({ isGameRunning: ref(false) }),
-    useLocationStore: () => ({ lastLocation: ref({ location: 'wrld_1:1' }) })
-}));
+    };
+    return {
+        useUserStore: () => userStore,
+        useGameStore: () => ({ isGameRunning: ref(false) }),
+        useLocationStore: () => ({
+            lastLocation: ref({ location: 'wrld_1:1' })
+        })
+    };
+});
 vi.mock('../../../../composables/useInviteChecks', () => ({
     useInviteChecks: () => ({ checkCanInvite: () => true })
 }));
@@ -63,6 +68,7 @@ vi.mock('lucide-vue-next', () => ({
     CheckCircle: { template: '<i />' },
     Clock: { template: '<i />' },
     Flag: { template: '<i />' },
+    Hand: { template: '<i />' },
     LineChart: { template: '<i />' },
     Mail: { template: '<i />' },
     MessageCircle: { template: '<i />' },
@@ -86,6 +92,25 @@ vi.mock('lucide-vue-next', () => ({
 }));
 
 import UserActionDropdown from '../UserActionDropdown.vue';
+import { useUserStore } from '../../../../stores';
+
+enableAutoUnmount(afterEach);
+
+function mountDropdown(userDialogCommand) {
+    return mount(UserActionDropdown, {
+        props: { userDialogCommand },
+        global: {
+            stubs: Object.fromEntries(
+                [
+                    'TooltipWrapper',
+                    'DropdownMenuSub',
+                    'DropdownMenuSubTrigger',
+                    'DropdownMenuSubContent'
+                ].map((name) => [name, { template: '<div><slot /></div>' }])
+            )
+        }
+    });
+}
 
 describe('UserActionDropdown.vue', () => {
     it('offers each moderation action once without a player management submenu', async () => {
@@ -119,14 +144,45 @@ describe('UserActionDropdown.vue', () => {
         }
         wrapper.unmount();
     });
+    beforeEach(() => {
+        vi.clearAllMocks();
+        useUserStore().userDialog.value.ref.id = 'usr_2';
+    });
+
     it('forwards command callback from dropdown item', async () => {
         const userDialogCommand = vi.fn();
-        const wrapper = mount(UserActionDropdown, {
-            props: { userDialogCommand }
-        });
+        const wrapper = mountDropdown(userDialogCommand);
 
         await wrapper.findAll('[data-testid="dd-item"]')[0].trigger('click');
 
         expect(userDialogCommand).toHaveBeenCalled();
+    });
+
+    it('offers one entry for all personal decorations in the self menu', async () => {
+        useUserStore().userDialog.value.ref.id = 'usr_1';
+        const userDialogCommand = vi.fn();
+        const wrapper = mountDropdown(userDialogCommand);
+        const cosmeticItems = wrapper
+            .findAll('[data-testid="dd-item"]')
+            .filter((item) => item.text() === 'dialog.edit_profile.cosmetics');
+
+        expect(cosmeticItems).toHaveLength(1);
+        for (const key of [
+            'icon_frame',
+            'nameplate_effect',
+            'profile_effect'
+        ]) {
+            expect(wrapper.text()).not.toContain(`dialog.edit_profile.${key}`);
+        }
+        await cosmeticItems[0].trigger('click');
+        expect(userDialogCommand).toHaveBeenCalledExactlyOnceWith(
+            'Edit Cosmetics'
+        );
+    });
+
+    it('does not offer personal decoration editing for other users', () => {
+        const wrapper = mountDropdown(vi.fn());
+
+        expect(wrapper.text()).not.toContain('dialog.edit_profile.cosmetics');
     });
 });

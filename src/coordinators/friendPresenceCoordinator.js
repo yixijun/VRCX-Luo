@@ -134,8 +134,7 @@ export async function runUpdateFriendDelayedCheckFlowWithDependencies(
             });
             notificationStore.queueFeedNoty(feed);
             sharedFeedStore.addEntry(feed);
-            feedStore.addFeedEntry(feed);
-            databaseApi.addOnlineOfflineToDatabase(feed);
+            feedStore.addFeedEntry(feed, databaseApi.addOnlineOfflineToDatabase(feed));
         } else if (
             newState === 'online' &&
             (previousState === 'offline' || previousState === 'active')
@@ -160,8 +159,7 @@ export async function runUpdateFriendDelayedCheckFlowWithDependencies(
             });
             notificationStore.queueFeedNoty(feed);
             sharedFeedStore.addEntry(feed);
-            feedStore.addFeedEntry(feed);
-            databaseApi.addOnlineOfflineToDatabase(feed);
+            feedStore.addFeedEntry(feed, databaseApi.addOnlineOfflineToDatabase(feed));
         }
     }
     if (ref?.displayName) {
