@@ -126,7 +126,7 @@ Function .onInit
     Pop $R1
     ${If} $R1 = 0
         MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "VRCX-Luo 依旧在运行。$\n$\n点击“确定”结束进程，或者“取消”退出安装程序。" /SD IDOK IDCANCEL cancel
-            nsExec::ExecToStack "taskkill /IM VRCX-Luo.exe"
+            nsExec::ExecToStack "taskkill /F /T /IM VRCX-Luo.exe"
     ${Else}
         Goto done
     ${EndIf}
@@ -136,6 +136,10 @@ Function .onInit
     cancel:
         Abort
     done:
+    ; CefSharp keeps renderer subprocesses alive after the main process exits.
+    ; They can keep CEF resources such as bn.pak open during an upgrade.
+    nsExec::ExecToStack "taskkill /F /IM CefSharp.BrowserSubprocess.exe"
+    Sleep 500
 FunctionEnd
 
 Function .onInstSuccess
