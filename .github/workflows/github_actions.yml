@@ -457,9 +457,9 @@ jobs:
                   body: |
                       ## VRCX-Luo ${{ needs.set_version.outputs.version }}
 
-                      本版本以 GitHub 上一正式版 `2026.11.08` 为对照。
+                      本版本以 GitHub 上一正式版 `2026.12.03` 为对照。
                       完整中文日志：[CHANGELOG.md](https://github.com/yixijun/VRCX-Luo/blob/${{ needs.set_version.outputs.version }}/CHANGELOG.md)
-                      提交差异：[2026.11.08 → ${{ needs.set_version.outputs.version }}](https://github.com/yixijun/VRCX-Luo/compare/2026.11.08...${{ needs.set_version.outputs.version }})
+                      提交差异：[2026.12.03 → ${{ needs.set_version.outputs.version }}](https://github.com/yixijun/VRCX-Luo/compare/2026.12.03...${{ needs.set_version.outputs.version }})
 
                       ### 本版本摘要
 

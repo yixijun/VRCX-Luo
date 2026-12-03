@@ -32,7 +32,8 @@ const mocks = vi.hoisted(() => ({
     gameLogStore: {
         resetNowPlayingProducers: vi.fn(),
         clearNowPlaying: vi.fn(),
-        addGameLog: vi.fn()
+        addGameLog: vi.fn(),
+        tryLoadPlayerList: vi.fn()
     },
     vrStore: {
         updateVRLastLocation: vi.fn(),
@@ -189,6 +190,7 @@ describe('runUpdateIsGameRunningFlow', () => {
 
         expect(mocks.gameStore.setIsGameNoVR).toHaveBeenCalledWith(false);
         expect(mocks.configRepository.setBool).toHaveBeenCalledWith('isGameNoVR', false);
+        expect(mocks.gameLogStore.tryLoadPlayerList).toHaveBeenCalledOnce();
         expect(mocks.vrStore.updateOpenVR).toHaveBeenCalledAfter(mocks.gameStore.setIsGameNoVR);
     });
 

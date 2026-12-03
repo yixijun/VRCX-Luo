@@ -98,6 +98,7 @@ export async function runUpdateIsGameRunningFlow(
     isSteamVRRunningArg
 ) {
     const gameStore = useGameStore();
+    const gameLogStore = useGameLogStore();
     const advancedSettingsStore = useAdvancedSettingsStore();
     const vrStore = useVrStore();
 
@@ -134,6 +135,8 @@ export async function runUpdateIsGameRunningFlow(
                 void configRepository.setBool('isGameNoVR', desktopMode).catch((error) => {
                     console.warn('Could not save the current VRChat mode', error);
                 });
+                // The VR mode may be detected after the initial game-start restore ran.
+                void gameLogStore.tryLoadPlayerList();
             }
         }
     }
