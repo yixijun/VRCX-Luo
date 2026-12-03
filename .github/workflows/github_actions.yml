@@ -332,7 +332,19 @@ jobs:
                   restore-keys: |
                       ${{ runner.os }}-node-
             - name: Restore dependencies
-              run: npm ci
+              shell: bash
+              run: |
+                  npm config set fetch-retries 5
+                  npm config set fetch-retry-mintimeout 20000
+                  npm config set fetch-retry-maxtimeout 120000
+                  for attempt in 1 2 3; do
+                      if npm ci; then
+                          exit 0
+                      fi
+                      echo "npm ci failed on attempt ${attempt}; clearing the npm cache before retrying"
+                      npm cache clean --force
+                  done
+                  exit 1
             - name: Build Electron-html
               run: npm run prod-linux --arch=x64
 
